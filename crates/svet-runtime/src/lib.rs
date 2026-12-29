@@ -25,6 +25,7 @@ pub mod entity_pool;
 pub mod far;
 pub mod inspect;
 pub mod light;
+pub mod media;
 pub mod profiler;
 pub mod startup;
 pub mod streaming;

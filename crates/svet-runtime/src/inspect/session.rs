@@ -30,12 +30,13 @@ pub const VERBS: &[&str] = &[
     "dump-profile",
     "belt",
     "specimen",
+    "media",
 ];
 
 /// The first words of the lines a session sends: the protocol's own vocabulary.
 pub const REPLIES: &[&str] = &[
     "ok", "err", "entry", "node", "file", "value", "glance", "notice", "row", "contour", "slot",
-    "specimen", "knob", "stat", "end",
+    "specimen", "knob", "stat", "media", "end",
 ];
 
 /// Default sample grid size and voxel spacing for `contour [SIZE] [STEP]`.
@@ -398,10 +399,34 @@ pub trait Host {
         out.push(err(1, "specimen not supported"));
     }
 
-    /// Handles `specimen\tview\t<single|lifecycle|gallery>`: switches studio layout between
-    /// isolated single-specimen stage, 7-stage lifecycle comparison row, and full showcase gallery.
+    /// Switches studio layout between isolated single-specimen stage, 7-stage lifecycle
+    /// comparison row, and full showcase gallery.
     fn specimen_view(&mut self, _mode: &str, out: &mut Vec<String>) {
         out.push(err(1, "specimen not supported"));
+    }
+
+    /// Pushes `media\t<id>\t<kind>\t<x>\t<y>\t<z>\t<density>\t<r,g,b>\t<peak_temp_k>\t<buoyancy>\t<radius>\t<height>\t<coupled_light>`
+    /// rows for `media\tlist` (`Session` appends `end`; ADR-0133, Plan 0181 Phase 3).
+    fn media_list(&mut self, _out: &mut Vec<String>) {}
+
+    /// Handles `media\tadd\t<fog|smoke|fire>[\t<x>\t<y>\t<z>[\t...]]`.
+    fn media_add(&mut self, _args: &[&str], out: &mut Vec<String>) {
+        out.push(err(1, "media not supported"));
+    }
+
+    /// Handles `media\tmove\t<id>\t<x>\t<y>\t<z>`.
+    fn media_move(&mut self, _args: &[&str], out: &mut Vec<String>) {
+        out.push(err(1, "media not supported"));
+    }
+
+    /// Handles `media\tset\t<id>\t<key>\t<val>`.
+    fn media_set(&mut self, _args: &[&str], out: &mut Vec<String>) {
+        out.push(err(1, "media not supported"));
+    }
+
+    /// Handles `media\tremove\t<id>`.
+    fn media_remove(&mut self, _id: &str, out: &mut Vec<String>) {
+        out.push(err(1, "media not supported"));
     }
 }
 
@@ -453,6 +478,7 @@ impl Session {
             "dump-profile" => out.push(host.dump_profile(arg(1))),
             "belt" => self.belt(arg(1), arg(2), arg(3), host, out),
             "specimen" => self.specimen(arg(1), arg(2), arg(3), host, out),
+            "media" => self.media(&fields[1..], host, out),
             "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
             verb => out.push(err(
                 1,
@@ -644,6 +670,28 @@ impl Session {
             Some(other) => out.push(err(
                 2,
                 format!("no specimen action \"{other}\"; use list, load, set, reset, layout"),
+            )),
+        }
+    }
+
+    fn media(&mut self, rest: &[&str], host: &mut dyn Host, out: &mut Vec<String>) {
+        let sub = rest.first().copied().filter(|s| !s.is_empty());
+        let args = if rest.len() > 1 { &rest[1..] } else { &[] };
+        match sub {
+            None | Some("list") => {
+                host.media_list(out);
+                out.push("end".to_owned());
+            }
+            Some("add") => host.media_add(args, out),
+            Some("move") => host.media_move(args, out),
+            Some("set") => host.media_set(args, out),
+            Some("remove") => match args.first().copied().filter(|s| !s.is_empty()) {
+                Some(id) => host.media_remove(id, out),
+                None => out.push(err(3, "media remove needs a volume id")),
+            },
+            Some(other) => out.push(err(
+                2,
+                format!("no media action \"{other}\"; use add, move, set, remove, list"),
             )),
         }
     }

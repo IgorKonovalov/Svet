@@ -173,6 +173,7 @@ pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn MenuHo
                 Act::Picker
                     | Act::StructurePicker
                     | Act::LightPicker
+                    | Act::MediaPicker
                     | Act::ClipSelect
                     | Act::VariantSelect
             )
@@ -210,6 +211,9 @@ pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn MenuHo
         }
         if a.act == Act::LightPicker {
             return set_light_place(&e, want, host);
+        }
+        if a.act == Act::MediaPicker {
+            return set_media_place(&e, want, host);
         }
         if a.act == Act::ClipSelect {
             return set_clip(&e, want, host);
@@ -320,6 +324,28 @@ fn set_light_place(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
     };
     host.set_light_place(Some(kind));
     host.show(e.label, format!("place light: {}", kind.name()));
+    format!("ok\t{}\t{}", e.label, field(kind.name()))
+}
+
+fn set_media_place(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    if want.eq_ignore_ascii_case("none") || want.eq_ignore_ascii_case("off") {
+        host.set_media_place(None);
+        host.show(e.label, "media placement off".to_owned());
+        return format!("ok\t{}\tnone", e.label);
+    }
+    let Some(kind) = crate::lights::MediaPlaceKind::parse(want) else {
+        return err(
+            3,
+            format!(
+                "no media kind \"{want}\"; available: none, {}, {}, {}",
+                crate::lights::MediaPlaceKind::FogBox.name(),
+                crate::lights::MediaPlaceKind::SmokePlume.name(),
+                crate::lights::MediaPlaceKind::FirePlume.name(),
+            ),
+        );
+    };
+    host.set_media_place(Some(kind));
+    host.show(e.label, format!("place media: {}", kind.name()));
     format!("ok\t{}\t{}", e.label, field(kind.name()))
 }
 

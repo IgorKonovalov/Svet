@@ -248,6 +248,20 @@ impl MenuHost for Run {
                 .get(idx)
                 .ok_or_else(|| format!("no structure \"{id}\""))?;
             svet_render::glam::Vec3::new(corner[0] as f32, corner[1] as f32, corner[2] as f32)
+        } else if let Some(rest) = id.strip_prefix("media-") {
+            let vid: u32 = rest
+                .parse()
+                .map_err(|_| format!("invalid media node \"{id}\""))?;
+            let vol = self
+                .modes
+                .lights
+                .media
+                .items
+                .iter()
+                .find(|v| v.id == vid)
+                .ok_or_else(|| format!("no media volume \"{id}\""))?;
+            let inv_vs = 1.0 / self.modes.voxel_size.max(1e-4);
+            svet_render::glam::Vec3::from_array(vol.center_m.map(|c| c * inv_vs))
         } else {
             return Err(format!("node \"{id}\" has no 3D focus position"));
         };
@@ -546,6 +560,60 @@ impl MenuHost for Run {
 
     fn set_light_place(&mut self, kind: Option<crate::lights::LightPlaceKind>) {
         Run::set_light_place(self, kind);
+    }
+
+    fn set_media_place(&mut self, kind: Option<crate::lights::MediaPlaceKind>) {
+        Run::set_media_place(self, kind);
+    }
+
+    fn media_add(&mut self, args: &[&str], out: &mut Vec<String>) {
+        let fallback_pos = args
+            .first()
+            .copied()
+            .and_then(crate::lights::MediaPlaceKind::parse)
+            .map(|k| self.media_aim_pos_m(k))
+            .unwrap_or([0.0; 3]);
+        match session::apply_media_add(&mut self.modes.lights.media, args, |_| fallback_pos) {
+            Ok(line) => {
+                self.still_frames = 0;
+                self.bump_state_gen();
+                out.push(line);
+            }
+            Err(why) => out.push(session::err(3, why)),
+        }
+    }
+
+    fn media_move(&mut self, args: &[&str], out: &mut Vec<String>) {
+        match session::apply_media_move(&mut self.modes.lights.media, args) {
+            Ok(line) => {
+                self.still_frames = 0;
+                self.bump_state_gen();
+                out.push(line);
+            }
+            Err(why) => out.push(session::err(3, why)),
+        }
+    }
+
+    fn media_set(&mut self, args: &[&str], out: &mut Vec<String>) {
+        match session::apply_media_set(&mut self.modes.lights.media, args) {
+            Ok(line) => {
+                self.still_frames = 0;
+                self.bump_state_gen();
+                out.push(line);
+            }
+            Err(why) => out.push(session::err(3, why)),
+        }
+    }
+
+    fn media_remove(&mut self, id: &str, out: &mut Vec<String>) {
+        match session::apply_media_remove(&mut self.modes.lights.media, id) {
+            Ok(line) => {
+                self.still_frames = 0;
+                self.bump_state_gen();
+                out.push(line);
+            }
+            Err(why) => out.push(session::err(3, why)),
+        }
     }
 
     fn set_clip(&mut self, name: &str) -> Result<String, String> {

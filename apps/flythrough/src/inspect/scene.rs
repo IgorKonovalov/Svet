@@ -34,6 +34,33 @@ fn node(
     }
 }
 
+fn push_media_nodes(m: &Modes, out: &mut Vec<Node>) {
+    out.push(node(
+        "media",
+        Some("run"),
+        "media",
+        "media",
+        &[Group::Lights],
+    ));
+    for vol in &m.lights.media.items {
+        let p = vol.center_m;
+        out.push(node(
+            format!("media-{}", vol.id),
+            Some("media"),
+            "media",
+            format!(
+                "{} #{} ({:.1}, {:.1}, {:.1})",
+                vol.kind.name(),
+                vol.id,
+                p[0],
+                p[1],
+                p[2]
+            ),
+            &[Group::Lights],
+        ));
+    }
+}
+
 /// The run's nodes at `m` and `v`, parents before their children: the run (its readings and
 /// debug views); the world (its source) and, under an open sky, the sky and sun; the render
 /// (look, upscaler, lighting, the light queue); the lights (plus live analytic light children);
@@ -89,6 +116,7 @@ pub fn nodes(m: &Modes, v: &RunView) -> Vec<Node> {
             &[Group::Lights],
         ));
     }
+    push_media_nodes(m, &mut out);
     out.push(node(
         "entities",
         Some("run"),

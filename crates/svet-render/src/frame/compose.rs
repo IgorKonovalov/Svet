@@ -13,6 +13,7 @@
 use std::fmt::Write as _;
 
 use super::sky::AERIAL_XY;
+use super::thermal::{TD_AUTO_EXPOSURE, TD_IDENTITY_TONE};
 use super::*;
 use crate::bake::{
     BRICK_WORDS, DIG_HELD_SHIFT, SKY_STALE, SKY_TINT_BAKED, STORE_FLAGS, STORE_TABLE, TABLE_COARSE,
@@ -282,6 +283,9 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("RD_IDENTITY_TONE", RD_IDENTITY_TONE),
     ("RD_LAMP_ON", RD_LAMP_ON),
     ("RD_SHADOWS", RD_SHADOWS),
+    // Post-FSR 2 stateless thermal flame/ember cubes (`frame/thermal.rs`, ADR-0133).
+    ("TD_AUTO_EXPOSURE", TD_AUTO_EXPOSURE),
+    ("TD_IDENTITY_TONE", TD_IDENTITY_TONE),
     // Toroidal sub-voxel vegetation ring (`subvoxel`, ADR-0129).
     ("SUBVOXEL_DIR_BASE", SUBVOXEL_DIR_BASE),
     ("SUBVOXEL_DIR_EMPTY", SUBVOXEL_DIR_EMPTY),
@@ -414,6 +418,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         include_str!("../shaders/froxel_integrate.wgsl"),
     ),
     ("froxel.wgsl", include_str!("../shaders/froxel.wgsl")),
+    (
+        "thermal_draw.wgsl",
+        include_str!("../shaders/thermal_draw.wgsl"),
+    ),
     (
         "clouds_common.wgsl",
         include_str!("../shaders/clouds_common.wgsl"),
@@ -662,6 +670,11 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         "rubble draw",
         crate::rubble::rubble_draw_source(),
         "fs_rubble",
+    ));
+    out.push(s(
+        "thermal draw",
+        super::thermal::thermal_draw_source(),
+        "fs_thermal",
     ));
     out
 }

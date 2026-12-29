@@ -303,11 +303,14 @@ impl Frame {
     /// ([`crate::debug::lights_over_cap`]) and not shaded. The list is uploaded by the encode, when it
     /// differs from the last.
     pub fn set_lights(&mut self, lights: &[Light]) {
+        let next = &lights[..lights.len().min(MAX_LIGHTS)];
+        if super::media::lights_history_jump(&self.state.lights.given, next) {
+            self.media
+                .lights_changed
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         self.state.lights.given.clear();
-        self.state
-            .lights
-            .given
-            .extend_from_slice(&lights[..lights.len().min(MAX_LIGHTS)]);
+        self.state.lights.given.extend_from_slice(next);
         self.state.lights.given_len = lights.len();
     }
 

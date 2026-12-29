@@ -13,6 +13,324 @@ use svet_entity::{Model, Part};
 use svet_render::{Light, MAX_LIGHTS};
 use svet_world::{FIXED_ONE, Material, MaterialId, Prefab};
 
+/// Participating-media volume kind placeable from the belt, `svet-editor`, or `media`
+/// protocol verb (`ADR-0133`, `Plan 0181` Phase 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaPlaceKind {
+    /// Axis-aligned volumetric fog box (`SHAPE_BOX`).
+    FogBox,
+    /// Rising buoyant smoke plume without flame emission (`peak_temp_k = 0`).
+    SmokePlume,
+    /// Planck blackbody fire plume with rising dark smoke and optional coupled light.
+    FirePlume,
+}
+
+impl MediaPlaceKind {
+    /// All placeable media kinds in picker order.
+    pub const ALL: [Self; 3] = [Self::FogBox, Self::SmokePlume, Self::FirePlume];
+
+    /// Human-readable label shown in menus, belt and editor placement strip.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::FogBox => "Fog Box",
+            Self::SmokePlume => "Smoke Plume",
+            Self::FirePlume => "Fire Plume",
+        }
+    }
+
+    /// Compact protocol kind token used by `media\tadd` and `media\tlist`.
+    pub const fn protocol_kind(self) -> &'static str {
+        match self {
+            Self::FogBox => "fog",
+            Self::SmokePlume => "smoke",
+            Self::FirePlume => "fire",
+        }
+    }
+
+    /// Parses protocol or display text (`fog`, `Fog Box`, `smoke`, `Smoke Plume`, `fire`,
+    /// `Fire Plume`).
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "fog" | "fog box" | "fog_box" | "fogbox" => Some(Self::FogBox),
+            "smoke" | "smoke plume" | "smoke_plume" | "smokeplume" => Some(Self::SmokePlume),
+            "fire" | "fire plume" | "fire_plume" | "fireplume" => Some(Self::FirePlume),
+            _ => None,
+        }
+    }
+}
+
+/// One live user/editor-placed volumetric media volume (`ADR-0133`, `Plan 0181` Phase 3).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedMedia {
+    pub id: u32,
+    pub kind: MediaPlaceKind,
+    /// Physical-metre anchor: box center for `FogBox`, plume base center for `SmokePlume` /
+    /// `FirePlume`.
+    pub center_m: [f32; 3],
+    pub density: f32,
+    pub albedo: [f32; 3],
+    pub peak_temp_k: f32,
+    pub buoyancy: f32,
+    pub radius: f32,
+    pub height: f32,
+    pub coupled_light: f32,
+}
+
+impl PlacedMedia {
+    /// Default physical parameters for placing `kind` at `center_m`.
+    pub fn new(id: u32, kind: MediaPlaceKind, center_m: [f32; 3]) -> Self {
+        let center_m = center_m.map(|c| if c.is_finite() { c } else { 0.0 });
+        match kind {
+            MediaPlaceKind::FogBox => Self {
+                id,
+                kind,
+                center_m,
+                density: 0.28,
+                albedo: [0.85, 0.88, 0.92],
+                peak_temp_k: 0.0,
+                buoyancy: 0.0,
+                radius: 1.5,
+                height: 2.0,
+                coupled_light: 0.0,
+            },
+            MediaPlaceKind::SmokePlume => Self {
+                id,
+                kind,
+                center_m,
+                density: 1.15,
+                albedo: [0.06, 0.06, 0.065],
+                peak_temp_k: 0.0,
+                buoyancy: 1.40,
+                radius: 0.40,
+                height: 4.0,
+                coupled_light: 0.0,
+            },
+            MediaPlaceKind::FirePlume => Self {
+                id,
+                kind,
+                center_m,
+                density: 1.25,
+                albedo: [0.05, 0.05, 0.055],
+                peak_temp_k: 2900.0,
+                buoyancy: 1.65,
+                radius: 0.36,
+                height: 4.4,
+                coupled_light: 180.0,
+            },
+        }
+    }
+
+    /// Samples this volume (and optional coupled light) at `t_s` for `voxel_size`.
+    pub fn sample(&self, t_s: f32, voxel_size: f32) -> (svet_render::MediaVolume, Option<Light>) {
+        let vs = if voxel_size.is_finite() && voxel_size > 0.0 {
+            voxel_size
+        } else {
+            svet_world::World::DEFAULT_VOXEL_SIZE
+        };
+        match self.kind {
+            MediaPlaceKind::FogBox => {
+                let mut vol = svet_render::MediaVolume::box_volume(
+                    self.center_m,
+                    [self.radius, self.radius, 0.5 * self.height],
+                    self.density,
+                );
+                vol.albedo = self.albedo;
+                vol.noise_amp = 0.35;
+                vol.noise_scale_m = (self.radius * 1.1).clamp(0.4, 4.0);
+                vol.velocity_m_s = [0.0, 0.0, self.buoyancy];
+                let light = (self.coupled_light > 0.0).then(|| {
+                    let s = svet_world::World::DEFAULT_VOXEL_SIZE / vs;
+                    Light {
+                        color: self.albedo,
+                        flags: Light::ON | Light::SHADOWS | Light::BOUNCE,
+                        ..Light::point(self.center_m.map(|c| c / vs), self.coupled_light * s * s)
+                    }
+                });
+                (vol, light)
+            }
+            MediaPlaceKind::SmokePlume | MediaPlaceKind::FirePlume => {
+                let emitter = svet_runtime::media::ThermalEmitter {
+                    seed: self.id.wrapping_mul(2_654_435_761) ^ 0x51A7,
+                    base_m: self.center_m,
+                    radius_m: self.radius,
+                    height_m: self.height,
+                    peak_temp_k: self.peak_temp_k,
+                    smoke_density: self.density,
+                    buoyancy_m_s: self.buoyancy,
+                    wind_m_s: [0.35, 0.14, 0.0],
+                    light_intensity: self.coupled_light,
+                    light_bounce: true,
+                };
+                let mut s = emitter.sample_for(t_s, vs);
+                s.volume.albedo = self.albedo;
+                (s.volume, s.light)
+            }
+        }
+    }
+
+    /// Encodes this volume as one `media` protocol line (`media\t<id>\t<kind>\t...`).
+    pub fn protocol_row(&self) -> String {
+        format!(
+            "media\t{}\t{}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3},{:.3},{:.3}\t{:.1}\t{:.3}\t{:.3}\t{:.3}\t{:.1}",
+            self.id,
+            self.kind.protocol_kind(),
+            self.center_m[0],
+            self.center_m[1],
+            self.center_m[2],
+            self.density,
+            self.albedo[0],
+            self.albedo[1],
+            self.albedo[2],
+            self.peak_temp_k,
+            self.buoyancy,
+            self.radius,
+            self.height,
+            self.coupled_light,
+        )
+    }
+}
+
+/// Live list of user/editor-placed media volumes capped at `MAX_MEDIA_VOLUMES` (`32`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedMediaList {
+    pub items: Vec<PlacedMedia>,
+    pub next_id: u32,
+    pub placing: Option<MediaPlaceKind>,
+}
+
+impl Default for PlacedMediaList {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            next_id: 1,
+            placing: None,
+        }
+    }
+}
+
+impl PlacedMediaList {
+    /// Adds a new live media volume of `kind` at `pos_m`, refusing past `MAX_MEDIA_VOLUMES`.
+    pub fn add(
+        &mut self,
+        kind: MediaPlaceKind,
+        pos_m: [f32; 3],
+    ) -> Result<&mut PlacedMedia, String> {
+        if self.items.len() >= svet_render::MAX_MEDIA_VOLUMES {
+            return Err(format!(
+                "media: limit of {} volumes reached",
+                svet_render::MAX_MEDIA_VOLUMES
+            ));
+        }
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1).max(1);
+        self.items.push(PlacedMedia::new(id, kind, pos_m));
+        Ok(self.items.last_mut().expect("just pushed"))
+    }
+
+    /// Moves live volume `id` to `pos_m` (metres).
+    pub fn move_id(&mut self, id: u32, pos_m: [f32; 3]) -> Result<&PlacedMedia, String> {
+        let item = self
+            .items
+            .iter_mut()
+            .find(|v| v.id == id)
+            .ok_or_else(|| format!("no media volume \"{id}\""))?;
+        item.center_m = pos_m.map(|c| if c.is_finite() { c } else { 0.0 });
+        Ok(item)
+    }
+
+    /// Mutates one parameter (`density`, `albedo`, `peak_temp_k`, `buoyancy`, `radius`, `height`,
+    /// `coupled_light`, `kind`) on live volume `id`.
+    pub fn set_field(&mut self, id: u32, key: &str, val: &str) -> Result<&PlacedMedia, String> {
+        let item = self
+            .items
+            .iter_mut()
+            .find(|v| v.id == id)
+            .ok_or_else(|| format!("no media volume \"{id}\""))?;
+        let parse_f32 = |s: &str| {
+            s.trim()
+                .parse::<f32>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| format!("invalid number \"{s}\" for {key}"))
+        };
+        match key.trim().to_ascii_lowercase().as_str() {
+            "density" => item.density = parse_f32(val)?.clamp(0.0, 20.0),
+            "albedo" => {
+                let parts: Vec<&str> = val.split(',').collect();
+                if parts.len() == 3 {
+                    item.albedo = [
+                        parse_f32(parts[0])?.clamp(0.0, 1.0),
+                        parse_f32(parts[1])?.clamp(0.0, 1.0),
+                        parse_f32(parts[2])?.clamp(0.0, 1.0),
+                    ];
+                } else if parts.len() == 1 {
+                    let g = parse_f32(parts[0])?.clamp(0.0, 1.0);
+                    item.albedo = [g, g, g];
+                } else {
+                    return Err(format!(
+                        "invalid albedo \"{val}\"; expected r,g,b or scalar"
+                    ));
+                }
+            }
+            "peak_temp_k" | "temp" | "temperature" => {
+                item.peak_temp_k = parse_f32(val)?.clamp(0.0, svet_render::MediaVolume::MAX_TEMP_K);
+            }
+            "buoyancy" | "buoyancy_m_s" => {
+                item.buoyancy =
+                    parse_f32(val)?.clamp(0.0, svet_render::MediaVolume::MAX_BUOYANCY_M_S);
+            }
+            "radius" | "radius_m" => item.radius = parse_f32(val)?.clamp(0.05, 64.0),
+            "height" | "height_m" => item.height = parse_f32(val)?.clamp(0.10, 64.0),
+            "coupled_light" | "light" => {
+                item.coupled_light = match val.trim().to_ascii_lowercase().as_str() {
+                    "off" | "false" => 0.0,
+                    "on" | "true" => 180.0,
+                    _ => parse_f32(val)?.clamp(0.0, 5000.0),
+                };
+            }
+            "kind" => {
+                let kind = MediaPlaceKind::parse(val)
+                    .ok_or_else(|| format!("unknown media kind \"{val}\""))?;
+                item.kind = kind;
+            }
+            other => {
+                return Err(format!(
+                    "unknown media field \"{other}\"; use density, albedo, peak_temp_k, buoyancy, radius, height, coupled_light"
+                ));
+            }
+        }
+        Ok(item)
+    }
+
+    /// Removes live volume `id`.
+    pub fn remove(&mut self, id: u32) -> Result<PlacedMedia, String> {
+        let pos = self
+            .items
+            .iter()
+            .position(|v| v.id == id)
+            .ok_or_else(|| format!("no media volume \"{id}\""))?;
+        Ok(self.items.remove(pos))
+    }
+
+    /// Samples all live volumes and their coupled lights at `t_s` for `voxel_size`.
+    pub fn sample_all(
+        &self,
+        t_s: f32,
+        voxel_size: f32,
+    ) -> (Vec<svet_render::MediaVolume>, Vec<Light>) {
+        let mut volumes = Vec::with_capacity(self.items.len());
+        let mut lights = Vec::new();
+        for item in &self.items {
+            let (v, l) = item.sample(t_s, voxel_size);
+            volumes.push(v);
+            if let Some(light) = l {
+                lights.push(light);
+            }
+        }
+        (volumes, lights)
+    }
+}
+
 /// Which kind of light wall/surface placement creates (Plan 0170 Phase 2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LightPlaceKind {
@@ -130,6 +448,91 @@ pub fn carve_ghost_model(radius_fixed: i64, mat: MaterialId) -> (Model, i32) {
     (model, r)
 }
 
+/// Converts `site`'s integer castle brazier/torch anchors into physical-metre
+/// [`svet_runtime::media::ThermalEmitter`] entries (`ADR-0133`, `Plan 0181` Phase 2).
+pub fn castle_thermal_emitters(
+    site: &crate::castle::Site,
+    voxel_size: f32,
+) -> Vec<svet_runtime::media::ThermalEmitter> {
+    let vs = if voxel_size.is_finite() && voxel_size > 0.0 {
+        voxel_size
+    } else {
+        svet_world::World::DEFAULT_VOXEL_SIZE
+    };
+    site.brazier_world_anchors()
+        .into_iter()
+        .map(|(world_vox, kind, seed)| {
+            let base_m = world_vox.map(|v| v as f32 * vs);
+            match kind {
+                crate::castle::BrazierKind::CourtyardBrazier => {
+                    svet_runtime::media::ThermalEmitter {
+                        seed,
+                        base_m,
+                        radius_m: 0.34,
+                        height_m: 4.6,
+                        peak_temp_k: 2950.0,
+                        smoke_density: 1.35,
+                        buoyancy_m_s: 1.65,
+                        wind_m_s: [0.24, 0.09, 0.0],
+                        light_intensity: 180.0,
+                        light_bounce: true,
+                    }
+                }
+                crate::castle::BrazierKind::GateTorch => svet_runtime::media::ThermalEmitter {
+                    seed,
+                    base_m,
+                    radius_m: 0.20,
+                    height_m: 2.6,
+                    peak_temp_k: 2750.0,
+                    smoke_density: 0.90,
+                    buoyancy_m_s: 1.40,
+                    wind_m_s: [0.20, 0.08, 0.0],
+                    light_intensity: 115.0,
+                    light_bounce: false,
+                },
+            }
+        })
+        .collect()
+}
+
+/// Default scene thermal emitters for `mode` and optional `--castle` site: castle courtyard
+/// braziers/torches when `castle_site` is set, or a glowing cave vent in the spawn cavern
+/// pocket under `--source cave` (`Plan 0181` Phase 2).
+pub fn scene_thermal_emitters(
+    mode: crate::cli::RunMode,
+    castle_site: Option<&crate::castle::Site>,
+    voxel_size: f32,
+) -> Vec<svet_runtime::media::ThermalEmitter> {
+    if let Some(site) = castle_site {
+        return castle_thermal_emitters(site, voxel_size);
+    }
+    if mode == crate::cli::RunMode::Cave {
+        let vs = if voxel_size.is_finite() && voxel_size > 0.0 {
+            voxel_size
+        } else {
+            svet_world::World::DEFAULT_VOXEL_SIZE
+        };
+        let s = crate::cave::UNBOUNDED_SPAWN.0;
+        return vec![svet_runtime::media::ThermalEmitter {
+            seed: 301,
+            base_m: [
+                (s[0] as f32 + 20.0) * vs,
+                s[1] as f32 * vs,
+                (s[2] as f32 - 18.0) * vs,
+            ],
+            radius_m: 0.36,
+            height_m: 3.8,
+            peak_temp_k: 2800.0,
+            smoke_density: 1.15,
+            buoyancy_m_s: 1.55,
+            wind_m_s: [0.10, 0.06, 0.0],
+            light_intensity: 165.0,
+            light_bounce: true,
+        }];
+    }
+    Vec::new()
+}
+
 /// A dropped or fired light's intensity (owner, 2026-11-14: half the headlamp's 1200), reaching
 /// 77.5 voxels at the default light floor.
 pub const DROP_INTENSITY: f32 = 600.0;
@@ -195,6 +598,8 @@ pub struct TestLights {
     pub color: usize,
     pub beacons: Option<crate::beacons::Beacons>,
     pub voxel_size: f32,
+    /// Live user/editor-placed participating-media volumes (`media` protocol verb, Plan 0181).
+    pub media: PlacedMediaList,
 }
 
 impl Default for TestLights {
@@ -205,6 +610,7 @@ impl Default for TestLights {
             color: 0,
             beacons: None,
             voxel_size: svet_world::World::DEFAULT_VOXEL_SIZE,
+            media: PlacedMediaList::default(),
         }
     }
 }
@@ -259,6 +665,7 @@ impl TestLights {
             } else {
                 svet_world::World::DEFAULT_VOXEL_SIZE
             },
+            media: PlacedMediaList::default(),
         }
     }
 

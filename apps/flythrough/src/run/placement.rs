@@ -1,5 +1,8 @@
 //! Belt selection, entity ghost preview and structure placement for [`Run`].
 
+#[path = "media_place.rs"]
+mod media_place;
+
 use crate::app::ms_since;
 use crate::entities::Pick;
 use crate::entities::belt;
@@ -46,6 +49,7 @@ impl Run {
                 .map_or_else(String::new, |e| e.name.clone()),
             belt::Item::Light(kind) => kind.name().to_owned(),
             belt::Item::Prop(p) => belt::prop_name(p).to_owned(),
+            belt::Item::Media(kind) => kind.name().to_owned(),
         }
     }
 
@@ -76,6 +80,7 @@ impl Run {
     /// selected slot; the menu closes and placement mode starts there.
     pub(super) fn choose(&mut self, item: belt::Item) {
         self.modes.light_place = None;
+        self.modes.lights.media.placing = None;
         self.fill_belt();
         let now = ms_since(self.start);
         let belt = &mut self.modes.walkers.belt;
@@ -100,6 +105,7 @@ impl Run {
         self.modes.walkers.clear_frame();
         self.modes.walkers.clear_overlay();
         self.modes.light_place = None;
+        self.modes.lights.media.placing = None;
         self.say(words);
     }
 
@@ -110,6 +116,7 @@ impl Run {
         self.modes.walkers.clear_preview();
         self.modes.walkers.clear_frame();
         self.modes.walkers.clear_overlay();
+        self.modes.lights.media.placing = None;
         if let Some(k) = kind {
             self.modes.light_kind = k;
             self.menu.close();
@@ -398,9 +405,13 @@ impl Run {
                 w.belt.end();
             }
             self.modes.light_place = None;
+            self.modes.lights.media.placing = None;
         }
         if self.active_light_place().is_some() {
             return self.sync_light_overlay();
+        }
+        if let Some(kind) = self.active_media_place() {
+            return self.sync_media_overlay(kind);
         }
         if let Some(prop_idx) = self
             .modes
@@ -1008,6 +1019,9 @@ impl Run {
         self.sync_ghost();
         if let Some(kind) = self.active_light_place() {
             return self.place_light_wall(kind);
+        }
+        if let Some(kind) = self.active_media_place() {
+            return self.place_media_aimed(kind);
         }
         if let Some(prop_idx) = self.modes.walkers.belt.prop() {
             return self.drop_prop_kind(prop_idx);

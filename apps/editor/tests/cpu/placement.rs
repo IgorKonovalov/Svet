@@ -865,3 +865,378 @@ fn visual_belt_caches_icons_drops_onto_slot_4_arms_and_quick_mmb_picks() {
     mmb(&mut editor, 3.00, 3.05, bare, bare + egui::vec2(12.0, 0.0));
     assert_eq!(picks(&editor), 1, "hold/drag MMB pan must not pick");
 }
+
+struct MockMediaItem {
+    id: u32,
+    kind: String,
+    pos: [f32; 3],
+    density: f32,
+    albedo: [f32; 3],
+    peak_temp_k: f32,
+    buoyancy: f32,
+    radius: f32,
+    height: f32,
+    coupled_light: f32,
+}
+
+struct MediaPlacementMock {
+    commands: Vec<String>,
+    media_picker: String,
+    armed_slot: Option<u32>,
+    items: Vec<MockMediaItem>,
+    next_id: u32,
+    state_gen: u64,
+}
+
+impl MediaPlacementMock {
+    fn new() -> Self {
+        Self {
+            commands: Vec::new(),
+            media_picker: "none".to_owned(),
+            armed_slot: None,
+            items: Vec::new(),
+            next_id: 1,
+            state_gen: 1,
+        }
+    }
+}
+
+impl Host for MediaPlacementMock {
+    fn hello(&self) -> Hello {
+        Hello {
+            app: "mock",
+            label: "mock",
+            version: "0.1.0",
+            pages: &[],
+        }
+    }
+
+    fn state_generation(&self) -> u64 {
+        self.state_gen
+    }
+
+    fn tree(&mut self, out: &mut Vec<String>) {
+        out.push(format!(
+            "entry\tlights\tplace media\taction\tplace media: {}\t-\t-\t-\tnone|Fog Box|Smoke Plume|Fire Plume",
+            self.media_picker
+        ));
+    }
+
+    fn scene(&mut self, out: &mut Vec<String>) {
+        out.push("node\trun\t-\trun\trun\tlights".to_owned());
+        out.push("node\tmedia\trun\tmedia\tmedia\tlights".to_owned());
+        for it in &self.items {
+            out.push(format!(
+                "node\tmedia-{}\tmedia\tmedia\t{} #{}\tlights",
+                it.id, it.kind, it.id
+            ));
+        }
+    }
+
+    fn belt(&mut self, out: &mut Vec<String>) {
+        for slot in 1..=9u32 {
+            let state = if self.armed_slot == Some(slot) {
+                "armed"
+            } else {
+                "holstered"
+            };
+            match slot {
+                7 => out.push(format!("slot\t7\tmedia:fog\tFog Box\tM\tnone\t{state}")),
+                8 => out.push(format!(
+                    "slot\t8\tmedia:smoke\tSmoke Plume\tM\tnone\t{state}"
+                )),
+                9 => out.push(format!("slot\t9\tmedia:fire\tFire Plume\tM\tnone\t{state}")),
+                _ => out.push(format!("slot\t{slot}\tnone\t-\t-\tnone\t{state}")),
+            }
+        }
+    }
+
+    fn belt_select(&mut self, slot: Option<u32>) -> String {
+        let which = slot.map_or_else(|| "off".to_owned(), |s| s.to_string());
+        self.commands.push(format!("belt\tselect\t{which}"));
+        self.armed_slot = slot;
+        self.state_gen += 1;
+        format!("ok\tbelt\tselect\t{which}\tmedia:fire")
+    }
+
+    fn set(&mut self, label: Option<&str>, words: Option<&str>) -> String {
+        let (Some(l), Some(w)) = (label, words) else {
+            return err(2, "missing");
+        };
+        self.commands.push(format!("set\t{l}\t{w}"));
+        if l == "place media" {
+            self.media_picker = w.to_owned();
+            self.state_gen += 1;
+            return format!("ok\t{l}\t{l}: {w}");
+        }
+        err(2, "unknown")
+    }
+
+    fn media_list(&mut self, out: &mut Vec<String>) {
+        for it in &self.items {
+            out.push(format!(
+                "media\t{}\t{}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3},{:.3},{:.3}\t{:.1}\t{:.3}\t{:.3}\t{:.3}\t{:.1}",
+                it.id,
+                it.kind,
+                it.pos[0],
+                it.pos[1],
+                it.pos[2],
+                it.density,
+                it.albedo[0],
+                it.albedo[1],
+                it.albedo[2],
+                it.peak_temp_k,
+                it.buoyancy,
+                it.radius,
+                it.height,
+                it.coupled_light,
+            ));
+        }
+    }
+
+    fn media_add(&mut self, args: &[&str], out: &mut Vec<String>) {
+        let kind = args.first().copied().unwrap_or("fire").to_owned();
+        self.commands.push(format!("media\tadd\t{kind}"));
+        let id = self.next_id;
+        self.next_id += 1;
+        let temp = if kind == "fire" { 2900.0 } else { 0.0 };
+        self.items.push(MockMediaItem {
+            id,
+            kind: kind.clone(),
+            pos: [3.0, 2.0, 1.0],
+            density: 1.2,
+            albedo: [0.16, 0.15, 0.14],
+            peak_temp_k: temp,
+            buoyancy: 1.85,
+            radius: 0.45,
+            height: 2.8,
+            coupled_light: 650.0,
+        });
+        self.state_gen += 1;
+        out.push(format!("ok\tmedia\tadd\t{id}\t{kind}"));
+    }
+
+    fn media_set(&mut self, args: &[&str], out: &mut Vec<String>) {
+        if args.len() < 3 {
+            out.push(err(3, "missing"));
+            return;
+        }
+        self.commands
+            .push(format!("media\tset\t{}\t{}\t{}", args[0], args[1], args[2]));
+        let id: u32 = args[0].parse().unwrap_or(0);
+        if let Some(it) = self.items.iter_mut().find(|v| v.id == id) {
+            if let Ok(v) = args[2].parse::<f32>() {
+                match args[1] {
+                    "density" => it.density = v,
+                    "peak_temp_k" => it.peak_temp_k = v,
+                    "buoyancy" => it.buoyancy = v,
+                    "radius" => it.radius = v,
+                    "height" => it.height = v,
+                    "coupled_light" => it.coupled_light = v,
+                    _ => {}
+                }
+            }
+            self.state_gen += 1;
+            out.push(format!("ok\tmedia\tset\t{id}\t{}\t{}", args[1], args[2]));
+        } else {
+            out.push(err(3, "missing id"));
+        }
+    }
+
+    fn media_remove(&mut self, id: &str, out: &mut Vec<String>) {
+        self.commands.push(format!("media\tremove\t{id}"));
+        let parsed: u32 = id.parse().unwrap_or(0);
+        self.items.retain(|v| v.id != parsed);
+        self.state_gen += 1;
+        out.push(format!("ok\tmedia\tremove\t{parsed}"));
+    }
+}
+
+struct MediaPlacementMockApp {
+    host: MediaPlacementMock,
+}
+
+impl App for MediaPlacementMockApp {
+    fn init(&mut self, _gpu: &Gpu) {}
+    fn frame(&mut self, _gpu: &Gpu, _input: &Input, _dt: f32, _s: &wgpu::TextureView) -> Flow {
+        Flow::Continue
+    }
+}
+
+impl InspectApp for MediaPlacementMockApp {
+    fn inspect_line(&mut self, session: &mut Session, line: &str, out: &mut Vec<String>) {
+        session.handle(line, &mut self.host, out);
+    }
+    fn glance(&self, _dt: f32) -> Option<Glance> {
+        None
+    }
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((false, 1))
+    }
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+    fn roles(&self) -> Roles {
+        Roles {
+            placement: &[("place media", &[])],
+            ..Roles::default()
+        }
+    }
+    fn state_generation(&self) -> u64 {
+        self.host.state_generation()
+    }
+}
+
+/// Plan 0181 Phase 3 (`< 2 s`): selecting `Fire Plume` on the belt/placement strip, clicking in
+/// the viewport to spawn it, and dragging Inspector `density` and `peak_temp_k` sliders emits
+/// exact `media\t...` protocol commands (zero host entry literals in `apps/editor/src/`).
+#[test]
+fn media_placement_strip_belt_and_inspector_sliders_emit_protocol_commands() {
+    let surface = [1280, 720];
+    let mut editor = Editor::new(MediaPlacementMockApp {
+        host: MediaPlacementMock::new(),
+    });
+    editor.init_layout_for(surface);
+    // Initial sync: belt slots 7..=9 hold Fog Box, Smoke Plume, Fire Plume.
+    editor.step_ui_cpu(raw_input(surface, 0.01, Vec::new()), surface, 1.0 / 60.0);
+    editor.step_ui_cpu(raw_input(surface, 0.03, Vec::new()), surface, 1.0 / 60.0);
+    let slot9 = editor
+        .belt_slot_rect(9)
+        .expect("belt slot 9 (Fire Plume) painted");
+
+    // 1. Click belt slot 9 (`Fire Plume`) -> emits `belt\tselect\t9` and arms contextual strip.
+    editor.step_ui_cpu(
+        raw_input(
+            surface,
+            0.05,
+            vec![
+                egui::Event::PointerMoved(slot9.center()),
+                egui::Event::PointerButton {
+                    pos: slot9.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: slot9.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        ),
+        surface,
+        1.0 / 60.0,
+    );
+    assert!(
+        editor
+            .app()
+            .host
+            .commands
+            .iter()
+            .any(|c| c == "belt\tselect\t9"),
+        "clicking slot 9 must arm Fire Plume: {:?}",
+        editor.app().host.commands
+    );
+    editor.step_ui_cpu(raw_input(surface, 0.07, Vec::new()), surface, 1.0 / 60.0);
+    assert!(
+        editor.placement_bar_rect().is_some(),
+        "contextual placement strip must appear above belt when Fire Plume is armed"
+    );
+
+    // 2. Click inside bare 3D viewport -> spawns Fire Plume via `media\tadd\tfire` and selects `media-1`.
+    let [sx, sy, sw, sh] = editor.scene_rect();
+    let vp_center = egui::pos2(sx as f32 + sw as f32 * 0.5, sy as f32 + sh as f32 * 0.4);
+    editor.handle_viewport_event(ViewportEvent::CursorMoved(vp_center));
+    let consumed = editor.handle_viewport_event(ViewportEvent::MouseButton {
+        button: MouseButton::Left,
+        state: ElementState::Pressed,
+    });
+    assert_eq!(consumed, Some(true));
+    assert!(
+        editor
+            .app()
+            .host
+            .commands
+            .iter()
+            .any(|c| c == "media\tadd\tfire"),
+        "viewport click with Fire Plume armed must emit media add fire: {:?}",
+        editor.app().host.commands
+    );
+    assert_eq!(editor.model().selected.as_deref(), Some("media-1"));
+    assert_eq!(editor.model().tree.media.len(), 1);
+
+    // 3. Drag Inspector `density` and `peak_temp_k` sliders directly in `egui` and assert exact
+    // `media\tset\t1\t...` protocol commands are emitted.
+    let ctx = egui::Context::default();
+    let vol = editor.model().tree.media[0].clone();
+    let run_panel = |time: f64, events: Vec<egui::Event>| -> Vec<String> {
+        let mut out = Vec::new();
+        let mut full = ctx.run_ui(raw_input([360, 400], time, events), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                svet_editor::ui::settings::draw_media_inspector(ui, &vol, &mut out);
+            });
+        });
+        full.textures_delta.clear();
+        out
+    };
+    assert!(run_panel(0.10, Vec::new()).is_empty());
+
+    let mut emitted = Vec::new();
+    let mut t = 0.12;
+    for row_y in (40..112).step_by(8) {
+        let p0 = egui::pos2(120.0, row_y as f32);
+        let p1 = egui::pos2(175.0, row_y as f32);
+        emitted.extend(run_panel(
+            t,
+            vec![
+                egui::Event::PointerMoved(p0),
+                egui::Event::PointerButton {
+                    pos: p0,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        ));
+        t += 0.02;
+        emitted.extend(run_panel(t, vec![egui::Event::PointerMoved(p1)]));
+        t += 0.02;
+        emitted.extend(run_panel(
+            t,
+            vec![egui::Event::PointerButton {
+                pos: p1,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ));
+        t += 0.02;
+    }
+    assert!(
+        emitted
+            .iter()
+            .any(|c| c.starts_with("media\tset\t1\tdensity\t")),
+        "dragging density slider must emit media set 1 density: {emitted:?}"
+    );
+    assert!(
+        emitted
+            .iter()
+            .any(|c| c.starts_with("media\tset\t1\tpeak_temp_k\t")),
+        "dragging peak_temp_k slider must emit media set 1 peak_temp_k: {emitted:?}"
+    );
+    // Forward emitted commands through the live editor session and verify host state updates.
+    for cmd in &emitted {
+        let rep = editor.send_inspect_line(cmd);
+        assert!(
+            rep.first()
+                .is_some_and(|r| r.starts_with("ok\tmedia\tset\t1\t")),
+            "expected ok media set for {cmd}, got {rep:?}"
+        );
+    }
+    assert_ne!(editor.model().tree.media[0].density, 1.2);
+    assert_ne!(editor.model().tree.media[0].peak_temp_k, 2900.0);
+}

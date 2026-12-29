@@ -159,6 +159,14 @@ without entering viewport focus, click a slot to arm Amber `PLACING` with contex
 the belt, and quick-click `MMB` (`< 180 ms`, `< 4 px`) in the viewport to eyedropper-pick without
 interrupting hold-`MMB` pan.
 
+Live participating-media volumes (`Fog Box`, `Smoke Plume`, `Fire Plume`, ADR-0133) are placed via
+the `place media` picker, belt items (`media:fog|smoke|fire`), or the `media` inspect verb
+(`media\tadd\t<fog|smoke|fire>[\t<x>\t<y>\t<z>[\t<radius>\t<height>\t<density>\t<peak_temp_k>\t<buoyancy>\t<coupled_light>]]`,
+`media\tmove\t<id>\t<x>\t<y>\t<z>`, `media\tset\t<id>\t<key>\t<val>`, `media\tremove\t<id>`,
+`media\tlist`), mutating the live volume list without reloading the world (capped at
+`MAX_MEDIA_VOLUMES = 32`) and exposing live Hierarchy selection and Inspector sliders (`density`,
+`albedo`, `peak_temp_k`, `buoyancy`, `radius`, `height`, `coupled_light`) in `svet-editor`.
+
 ### Specimens studio (`--source specimens`) and `Tab::Specimens`
 
 `--source specimens` (`--shot stage|trees|conifers|palms|all`, defaulting to the isolated single-specimen

@@ -261,3 +261,166 @@ fn castle_sun_ward_golden() {
     };
     support::assert_golden("castle_sun_ward.png", &img);
 }
+
+/// Mean linear RGB decoded from `rgba8unorm` (`pow(v / 255, 2.2)`) over `[x0..=x1] x [y0..=y1]`.
+fn patch_linear_rgb(rgba: &[u8], width: u32, [x0, x1]: [u32; 2], [y0, y1]: [u32; 2]) -> [f32; 3] {
+    let mut sum = [0.0f64; 3];
+    let mut count = 0u64;
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let idx = ((y * width + x) * 4) as usize;
+            for k in 0..3 {
+                sum[k] += (f64::from(rgba[idx + k]) / 255.0).powf(2.2);
+            }
+            count += 1;
+        }
+    }
+    let inv = 1.0 / (count.max(1) as f64);
+    sum.map(|v| (v * inv) as f32)
+}
+
+/// Plan 0181 Phase 2 (`< 9 s` on lavapipe): dusk castle processional-courtyard braziers driven
+/// by `svet_runtime::media::ThermalEmitter` render bright warm fire cores, rising dark smoke
+/// plumes against the twilight sky, and warm stone illumination/bounce on adjacent masonry.
+#[test]
+fn castle_dusk_courtyard_braziers_fire_smoke_and_bounce() {
+    use flythrough::daylight::Clock;
+    use flythrough::outdoor::OutdoorSource;
+    use support::*;
+    use svet_render::exposure::Exposure;
+    use svet_render::settings::{LightHooks, Lighting, ToneMap};
+    use svet_render::{MAX_LIGHTS, MAX_MEDIA_VOLUMES, VolumetricQuality};
+
+    // Compact box strictly inside `Site::clear_box()` around the outer processional-way iron
+    // brazier (`u = -102, v = 266`, floor `w = -1`, brazier rim `w = 13..15`, open dusk sky
+    // above) so building + baking + rendering stays `< 9 s` on lavapipe.
+    let hills = OutdoorSource::new(1);
+    let site = castle::Site::hills(|x, y| hills.height(x, y));
+    let (wlo, whi) = (site.world([-114, 250, -8]), site.world([-88, 304, 60]));
+    let extent = svet_world::ChunkExtent::new(
+        wlo.map(|v| v.div_euclid(64)),
+        whi.map(|v| (v + 63).div_euclid(64)),
+    );
+    let (clo, chi) = (extent.min.0.map(|c| c * 64), extent.max.0.map(|c| c * 64));
+    let table = flythrough::outdoor_castle_materials();
+    let stone = castle::stone_row(&table).expect("the castle's rows");
+    let file = castle::fortress_vox_where(site.fortress, 4, site.tiles_meeting(clo, chi));
+    let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
+    drop(file);
+    let src = flythrough::castle_stamped(hills, &site, stone, placements);
+    let world = svet_world::World::generate(extent, &src, &table);
+
+    let Some(mut rig) = LookRig::new(&world, None) else {
+        return;
+    };
+    while sync_now(&mut rig.gpu, &world)
+        .expect("mirror fits the adapter")
+        .pending_chunks
+        > 0
+    {}
+
+    let settings = svet_render::RenderSettings {
+        volumetrics: VolumetricQuality::Low,
+        aerial: true,
+        lighting: Lighting {
+            lamp: false,
+            lamp_bounce: true,
+            filter: false,
+            exposure: Exposure::Manual(0.75),
+            tone_map: ToneMap::Aces,
+            ..Lighting::default()
+        },
+        ..svet_render::RenderSettings::default()
+    };
+    rig.frame.apply_settings(&settings);
+    rig.frame.light_mut().set_light_hooks(LightHooks {
+        key_no_jitter: true,
+        ..LightHooks::default()
+    });
+    // Equinox dusk twilight (`18:22`): twilight sky remains bright behind the rising dark smoke
+    // column while courtyard limestone is dim enough for toned-down warm amber brazier firelight
+    // (`~155`) and bounce to illuminate adjacent masonry cleanly without night whiteout.
+    let dusk = Clock {
+        minutes: 18.0 * 60.0 + 24.0,
+        ..Clock::default()
+    };
+    rig.frame
+        .set_sky(Some(dusk.sky(flythrough::outdoor::BASE_Z as f32)));
+    rig.frame.set_dt(1.0 / 60.0);
+
+    // Camera on the open paved processional way at `[-101, 296, 24]` looking due -Y (`2.9 m`
+    // north of the iron brazier at `[-101, 267, 15]`): unobstructed line of sight between the
+    // cypresses (`u = -116, -88`), with the fire core at lower-center, rising dark smoke against
+    // the dusk sky at upper-center, and limestone courtyard paving directly below/beside it.
+    let eye = site.world([-101, 296, 24]);
+    let camera = svet_render::Camera {
+        position: eye.map(|v| v as f32 + 0.5).into(),
+        yaw: -90.0f32.to_radians(),
+        pitch: 0.0,
+        vfov: 70f32.to_radians(),
+    };
+    rig.gpu.set_focus(VoxelCoord(eye));
+
+    // Control render: dusk courtyard with braziers extinguished (matched 2-frame settle).
+    rig.frame.set_lights(&[]);
+    rig.frame.set_media(&[]);
+    rig.frame.reset_history();
+    for _ in 0..2 {
+        rig.frame
+            .render_once(&rig.gpu, &camera, &svet_render::LightSettings::at_eye());
+    }
+    let off_rgba = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
+
+    // Live render: castle courtyard `ThermalEmitter` plumes + coupled flickering `Light::BOUNCE`.
+    let emitters = flythrough::lights::castle_thermal_emitters(&site, world.voxel_size());
+    let cam_m = eye.map(|v| v as f32 * world.voxel_size());
+    let sampled = svet_runtime::media::sample_prioritized(
+        &emitters,
+        0.0,
+        cam_m,
+        world.voxel_size(),
+        MAX_MEDIA_VOLUMES,
+        MAX_LIGHTS,
+    );
+    assert!(!sampled.volumes.is_empty() && !sampled.lights.is_empty());
+    rig.frame.set_lights(&sampled.lights);
+    rig.frame.set_media(&sampled.volumes);
+    rig.frame.reset_history();
+    for _ in 0..2 {
+        rig.frame
+            .render_once(&rig.gpu, &camera, &svet_render::LightSettings::at_eye());
+    }
+    let on_rgba = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
+
+    let luma = |rgb: [f32; 3]| 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    // At `WIDTH=320, HEIGHT=180`, `vfov=70 deg`, `dy=2.9 m` (`half_h = 2.03 m`, `eye_z = 2.45 m`):
+    // - Brazier flame core (`z = 1.65..2.05 m`): `px in [154, 166]`, `py in [108, 126]`.
+    // - Upper rising smoke column (`z = 2.95..3.75 m` against twilight sky): `px in [152, 168]`, `py in [38, 66]`.
+    // - Adjacent courtyard limestone paving beside the iron post: `px in [100, 140]`, `py in [156, 174]`.
+    let off_core = patch_linear_rgb(&off_rgba, WIDTH, [154, 166], [108, 126]);
+    let on_core = patch_linear_rgb(&on_rgba, WIDTH, [154, 166], [108, 126]);
+    let off_smoke = patch_linear_rgb(&off_rgba, WIDTH, [152, 168], [38, 66]);
+    let on_smoke = patch_linear_rgb(&on_rgba, WIDTH, [152, 168], [38, 66]);
+    let off_stone = patch_linear_rgb(&off_rgba, WIDTH, [100, 140], [156, 174]);
+    let on_stone = patch_linear_rgb(&on_rgba, WIDTH, [100, 140], [156, 174]);
+
+    let off_core_y = luma(off_core);
+    let on_core_y = luma(on_core);
+    let off_smoke_y = luma(off_smoke);
+    let on_smoke_y = luma(on_smoke);
+    println!(
+        "dusk castle courtyard brazier linear: core off={off_core:?} on={on_core:?}; smoke off={off_smoke:?} on={on_smoke:?}; stone off={off_stone:?} on={on_stone:?}"
+    );
+    assert!(
+        on_core[0] > on_core[1] && on_core[1] > on_core[2] && on_core_y > off_core_y + 0.15,
+        "dusk courtyard brazier must show bright warm fire core (R > G > B): off={off_core:?}, on={on_core:?}"
+    );
+    assert!(
+        off_smoke_y > 0.01 && on_smoke_y < 0.85 * off_smoke_y,
+        "rising dark smoke plume must visibly attenuate twilight sky above the brazier: off={off_smoke:?} (Y={off_smoke_y:.4}), on={on_smoke:?} (Y={on_smoke_y:.4})"
+    );
+    assert!(
+        on_stone[0] > off_stone[0] + 0.03 && on_stone[0] > on_stone[2],
+        "coupled thermal light must cast warm illumination/bounce onto adjacent courtyard masonry: off={off_stone:?}, on={on_stone:?}"
+    );
+}

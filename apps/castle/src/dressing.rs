@@ -405,8 +405,10 @@ fn ramp_torches() -> Part {
     )
 }
 
-/// Lanterns on iron posts between the cypresses each side of the processional way: a post
-/// 2 x 2 to 1.4 m and a flame 3 tall on it.
+/// Standing iron braziers between the cypresses each side of the processional way: a 2 x 2
+/// iron post to 1.3 m topped by a 4 x 4 x 2 hollow iron brazier bowl (`w` 13..15); live
+/// volumetric fire plumes sit in the open bowl (`brazier_anchors`, Plan 0181 Phase 2) in place
+/// of static torch voxel placeholders.
 fn way_lanterns() -> Vec<Part> {
     let mut p = Vec::new();
     for k in 0..5 {
@@ -415,18 +417,86 @@ fn way_lanterns() -> Vec<Part> {
             p.push(Part::fill(
                 Stage::Fittings,
                 [u, v, 0],
-                [u + 2, v + 2, 14],
+                [u + 2, v + 2, 13],
                 IRON,
             ));
-            p.push(Part::fill(
+            p.push(Part::new(
                 Stage::Fittings,
-                [u, v, 14],
-                [u + 2, v + 2, 17],
-                TORCH,
+                &[IRON],
+                [u - 1, v - 1, 13],
+                [u + 3, v + 3, 15],
+                move |pu, pv, pw| {
+                    let rim = pu == u - 1 || pu == u + 2 || pv == v - 1 || pv == v + 2;
+                    (pw == 13 || rim).then_some(IRON)
+                },
             ));
         }
     }
     p
+}
+
+/// Kind of volumetric thermal anchor placed in a castle fortress (integer only, Plan 0181).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrazierKind {
+    /// Standing iron brazier flanking the crusader courtyard processional way.
+    CourtyardBrazier,
+    /// Wall-mounted gate torch flanking an entrance arch.
+    GateTorch,
+}
+
+/// Pure-integer castle-local anchor for a live volumetric fire emitter (Plan 0181 Phase 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BrazierAnchor {
+    pub local: [i32; 3],
+    pub kind: BrazierKind,
+    pub seed: u32,
+}
+
+/// Castle-local integer voxel anchors for live volumetric fire plumes in `fortress`
+/// (Plan 0181 Phase 2): the 10 processional-way iron braziers and 4 gate torches on
+/// [`crate::Fortress::Crusader`], or the 2 hall gate torches on [`crate::Fortress::Hall`].
+pub fn brazier_anchors(fortress: crate::Fortress) -> Vec<BrazierAnchor> {
+    let mut anchors = Vec::new();
+    match fortress {
+        crate::Fortress::Crusader => {
+            let mut seed = 101u32;
+            for k in 0..5 {
+                let u = -102 + 28 * k;
+                for v in [GATE_V - WAY - 4, GATE_V + WAY + 2] {
+                    anchors.push(BrazierAnchor {
+                        local: [u + 1, v + 1, 15],
+                        kind: BrazierKind::CourtyardBrazier,
+                        seed,
+                    });
+                    seed += 1;
+                }
+            }
+            for v in [GATE_V - 17, GATE_V + 15] {
+                anchors.push(BrazierAnchor {
+                    local: [OUTER[0] - 1, v + 1, 43],
+                    kind: BrazierKind::GateTorch,
+                    seed,
+                });
+                seed += 1;
+                anchors.push(BrazierAnchor {
+                    local: [INNER[0] - 1, v + 1, 43],
+                    kind: BrazierKind::GateTorch,
+                    seed,
+                });
+                seed += 1;
+            }
+        }
+        crate::Fortress::Hall => {
+            for (idx, v) in crate::GATE_TORCH_V.into_iter().enumerate() {
+                anchors.push(BrazierAnchor {
+                    local: [44, v + 1, 43],
+                    kind: BrazierKind::GateTorch,
+                    seed: 201 + idx as u32,
+                });
+            }
+        }
+    }
+    anchors
 }
 
 /// Torches inside the great hall (`u` 160..440, `v` -120..-50, its walls 6 thick), on its
