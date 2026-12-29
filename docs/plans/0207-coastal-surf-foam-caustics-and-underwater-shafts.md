@@ -113,7 +113,7 @@ pub water_caustics: f32, // CLI: `--water-caustics <0..2>`, settings.toml: `wate
 
 - **Public API changed:** `svet_render::RenderSettings::{water_foam, water_caustics}`, `svet_render::settings::WaterReflection::Off` removed (`pub(crate)` `Frame::set_water_{foam,caustics}` applied via `Frame::apply_settings`; `scripts/check-surface.mjs` and `FRAME_PUB_FNS` unchanged)
 - **Budget readings:** `docs/nfr.md` §2 (`gpu:hit` + `gpu:liquid` above-water and submerged 2-pair RTX 3080 ABBA on `beach shore` & `ruins lake` Floor/Rich 1080p) and §3 (`+0 B` VRAM delta verified)
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `05148cffb` (`7/7` sole gate tests on lavapipe + `24/24` `ci-cheap.mjs`; `1,156/1,156` CPU `quick` + `0` clippy warnings across 7 crates)
 - **Outstanding `human` phases:** none
 
 ## Followups
