@@ -1007,3 +1007,113 @@ fn stage_residency_and_specimen_switch_leave_zero_l0_or_l1_ghost_voxels() {
         }
     }
 }
+
+/// Plan 0181 Phase 3 (`< 2 s`): `media\tadd\tfire\t...`, `media\tmove`, `media\tset`,
+/// `media\tlist` and `media\tremove` mutate the live `Run`'s media list without reloading the
+/// world, surface nodes in `scene`, and refuse volumes past `MAX_MEDIA_VOLUMES`.
+#[test]
+fn media_verb_mutates_live_run_and_refuses_past_max_volumes() {
+    fn ask(s: &mut Session, run: &mut crate::run::Run, line: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        s.handle(line, run, &mut out);
+        out
+    }
+
+    let mut run = bare_run(carved_rock());
+    let mut s = Session::default();
+
+    assert_eq!(ask(&mut s, &mut run, "media\tlist"), ["end"]);
+    assert!(!run.switch, "media must never trigger a world reload");
+
+    let added = ask(
+        &mut s,
+        &mut run,
+        "media\tadd\tfire\t4.5\t6.0\t1.2\t0.5\t3.0\t1.3\t3100\t2.0\t700",
+    );
+    assert_eq!(added, ["ok\tmedia\tadd\t1\tfire"]);
+    assert!(!run.switch);
+    assert_eq!(run.modes.lights.media.items.len(), 1);
+    assert_eq!(run.modes.lights.media.items[0].peak_temp_k, 3100.0);
+    assert_eq!(run.modes.lights.media.items[0].coupled_light, 700.0);
+
+    // Mutate parameters and move live without reloading.
+    assert_eq!(
+        ask(&mut s, &mut run, "media\tset\t1\tpeak_temp_k\t2400"),
+        ["ok\tmedia\tset\t1\tpeak_temp_k\t2400"]
+    );
+    assert_eq!(
+        ask(&mut s, &mut run, "media\tset\t1\tdensity\t1.75"),
+        ["ok\tmedia\tset\t1\tdensity\t1.75"]
+    );
+    assert_eq!(
+        ask(&mut s, &mut run, "media\tset\t1\talbedo\t0.2,0.18,0.15"),
+        ["ok\tmedia\tset\t1\talbedo\t0.2,0.18,0.15"]
+    );
+    assert_eq!(
+        ask(&mut s, &mut run, "media\tmove\t1\t5.0\t6.5\t1.5"),
+        ["ok\tmedia\tmove\t1\t5.000\t6.500\t1.500"]
+    );
+
+    let listed = ask(&mut s, &mut run, "media\tlist");
+    assert_eq!(listed.len(), 2);
+    assert_eq!(listed[1], "end");
+    let cols: Vec<&str> = listed[0].split('\t').collect();
+    assert_eq!(cols.len(), 13);
+    assert_eq!(cols[0], "media");
+    assert_eq!(cols[1], "1");
+    assert_eq!(cols[2], "fire");
+    assert_eq!(cols[3], "5.000");
+    assert_eq!(cols[6], "1.750");
+    assert_eq!(cols[7], "0.200,0.180,0.150");
+    assert_eq!(cols[8], "2400.0");
+
+    // Hierarchy `scene` lists the live volume node under `media`, and `focus` aims at it.
+    let scene = ask(&mut s, &mut run, "scene");
+    assert!(
+        scene
+            .iter()
+            .any(|l| l.starts_with("node\tmedia-1\tmedia\t"))
+    );
+    let foc = ask(&mut s, &mut run, "focus\tmedia-1");
+    assert!(foc[0].starts_with("ok\tfocus\tmedia-1\t"), "{foc:?}");
+
+    // Belt assignment & placement picker accept media kinds.
+    assert_eq!(
+        ask(&mut s, &mut run, "set\tplace media\tFire Plume"),
+        ["ok\tplace media\tFire Plume"]
+    );
+    assert_eq!(
+        ask(&mut s, &mut run, "belt\tassign\t9\tmedia:fire"),
+        ["ok\tbelt\tassign\t9\tmedia:fire"]
+    );
+
+    // Fill up to `MAX_MEDIA_VOLUMES` and confirm volume `MAX_MEDIA_VOLUMES + 1` is refused.
+    for k in 2..=svet_render::MAX_MEDIA_VOLUMES {
+        let rep = ask(
+            &mut s,
+            &mut run,
+            &format!("media\tadd\tfog\t{k}.0\t0.0\t1.0"),
+        );
+        assert_eq!(rep, [format!("ok\tmedia\tadd\t{k}\tfog")]);
+    }
+    assert_eq!(
+        run.modes.lights.media.items.len(),
+        svet_render::MAX_MEDIA_VOLUMES
+    );
+    let over = ask(&mut s, &mut run, "media\tadd\tsmoke\t99.0\t0.0\t1.0");
+    assert!(
+        over[0].starts_with("err\t") && over[0].contains("limit of 32"),
+        "expected MAX_MEDIA_VOLUMES refusal, got {over:?}"
+    );
+
+    // Removing volume 1 frees a slot without reloading the world.
+    assert_eq!(
+        ask(&mut s, &mut run, "media\tremove\t1"),
+        ["ok\tmedia\tremove\t1"]
+    );
+    assert_eq!(
+        run.modes.lights.media.items.len(),
+        svet_render::MAX_MEDIA_VOLUMES - 1
+    );
+    assert!(!run.switch);
+}

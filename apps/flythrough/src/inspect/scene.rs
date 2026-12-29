@@ -84,6 +84,30 @@ pub fn nodes(m: &Modes, v: &RunView) -> Vec<Node> {
         ));
     }
     out.push(node(
+        "media",
+        Some("run"),
+        "media",
+        "media",
+        &[Group::Lights],
+    ));
+    for vol in &m.lights.media.items {
+        let p = vol.center_m;
+        out.push(node(
+            format!("media-{}", vol.id),
+            Some("media"),
+            "media",
+            format!(
+                "{} #{} ({:.1}, {:.1}, {:.1})",
+                vol.kind.name(),
+                vol.id,
+                p[0],
+                p[1],
+                p[2]
+            ),
+            &[Group::Lights],
+        ));
+    }
+    out.push(node(
         "entities",
         Some("run"),
         "entities",

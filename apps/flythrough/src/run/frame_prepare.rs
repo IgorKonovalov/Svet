@@ -275,32 +275,31 @@ impl Run {
         true
     }
 
-    /// Samples the active scene's thermal emitters (castle braziers/torches or cave thermal vent)
-    /// prioritized by distance to the camera (`svet_runtime::media`, Plan 0181 Phase 2).
+    /// Samples user/editor-placed media volumes (`modes.lights.media`) followed by the active
+    /// scene's thermal emitters (castle braziers/torches or cave thermal vent), prioritized by
+    /// distance to the camera (`svet_runtime::media`, Plan 0181 Phases 2 & 3).
     fn sample_scene_thermal(&self, max_lights: usize) -> svet_runtime::media::SampledMedia {
+        let vs = self.modes.voxel_size;
+        let t_s = self.modes.clock.elapsed_s as f32;
+        let (mut volumes, mut lights) = self.modes.lights.media.sample_all(t_s, vs);
         let castle = self
             .args
             .castle
             .then(|| crate::setup::castle_site(&self.args));
-        let emitters = crate::lights::scene_thermal_emitters(
-            self.args.mode,
-            castle.as_ref(),
-            self.modes.voxel_size,
-        );
-        if emitters.is_empty() {
-            return svet_runtime::media::SampledMedia::default();
+        let emitters = crate::lights::scene_thermal_emitters(self.args.mode, castle.as_ref(), vs);
+        if !emitters.is_empty() {
+            let cam_m = self.fly.camera.position.to_array().map(|c| c * vs);
+            let rem_vol = svet_render::MAX_MEDIA_VOLUMES.saturating_sub(volumes.len());
+            let rem_lights = max_lights.saturating_sub(lights.len());
+            let sampled = svet_runtime::media::sample_prioritized(
+                &emitters, t_s, cam_m, vs, rem_vol, rem_lights,
+            );
+            volumes.extend(sampled.volumes);
+            lights.extend(sampled.lights);
         }
-        let vs = self.modes.voxel_size;
-        let cam_m = self.fly.camera.position.to_array().map(|c| c * vs);
-        let t_s = self.modes.clock.elapsed_s as f32;
-        svet_runtime::media::sample_prioritized(
-            &emitters,
-            t_s,
-            cam_m,
-            vs,
-            svet_render::MAX_MEDIA_VOLUMES,
-            max_lights,
-        )
+        volumes.truncate(svet_render::MAX_MEDIA_VOLUMES);
+        lights.truncate(max_lights);
+        svet_runtime::media::SampledMedia { volumes, lights }
     }
 
     /// Collects the frame's analytic point/spot lights: scene lights, Notre-Dame's fixed-slot

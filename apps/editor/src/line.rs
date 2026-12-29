@@ -109,6 +109,22 @@ pub struct StatRow {
     pub value: String,
 }
 
+/// One live participating-media volume row from `media\tlist` (`ADR-0133`, `Plan 0181` Phase 3):
+/// `media\t<id>\t<kind>\t<x>\t<y>\t<z>\t<density>\t<r,g,b>\t<peak_temp_k>\t<buoyancy>\t<radius>\t<height>\t<coupled_light>`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MediaRow {
+    pub id: u32,
+    pub kind: String,
+    pub center_m: [f32; 3],
+    pub density: f32,
+    pub albedo: [f32; 3],
+    pub peak_temp_k: f32,
+    pub buoyancy: f32,
+    pub radius: f32,
+    pub height: f32,
+    pub coupled_light: f32,
+}
+
 /// The pages a `hello` answer names (its sixth field), in its order; none for a line that is
 /// not one.
 pub fn hello_pages(fields: &[String]) -> Vec<String> {
@@ -157,6 +173,8 @@ pub enum Line {
     Knob(KnobRow),
     /// `stat KEY VAL`.
     Stat(StatRow),
+    /// `media ID KIND X Y Z DENSITY R,G,B TEMP BUOYANCY RADIUS HEIGHT COUPLED_LIGHT`.
+    Media(MediaRow),
     /// The end of a multi-line answer.
     End,
     /// A line this client does not read, kept whole.
@@ -299,7 +317,27 @@ pub fn parse(line: &str) -> Line {
             key: f[1].to_owned(),
             value: f[2].to_owned(),
         }),
+        "media" if f.len() == 13 => parse_media(&f).map_or_else(other, Line::Media),
         "end" => Line::End,
         _ => other(),
     }
+}
+
+fn parse_media(f: &[&str]) -> Option<MediaRow> {
+    let rgb: Vec<f32> = f[7].split(',').filter_map(figure).collect();
+    if rgb.len() != 3 {
+        return None;
+    }
+    Some(MediaRow {
+        id: f[1].parse().ok()?,
+        kind: f[2].to_owned(),
+        center_m: [figure(f[3])?, figure(f[4])?, figure(f[5])?],
+        density: figure(f[6])?,
+        albedo: [rgb[0], rgb[1], rgb[2]],
+        peak_temp_k: figure(f[8])?,
+        buoyancy: figure(f[9])?,
+        radius: figure(f[10])?,
+        height: figure(f[11])?,
+        coupled_light: figure(f[12])?,
+    })
 }

@@ -53,6 +53,7 @@ pub const PLACEMENT: &[(&str, &[&str])] = &[
     ),
     ("choose an entity", &["turn the ghost"]),
     ("place a light", &[]),
+    ("place media", &[]),
 ];
 
 /// Editor UI role hints for the fly-through (`svet_runtime::inspect::Roles`).

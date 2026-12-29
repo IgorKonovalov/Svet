@@ -290,6 +290,7 @@ impl Run {
             if input.pressed(k) {
                 self.fill_belt();
                 self.modes.light_place = None;
+                self.modes.lights.media.placing = None;
                 if self.modes.walkers.belt.select_or_holster(s, now) {
                     self.belt_selected();
                 } else {
@@ -303,7 +304,9 @@ impl Run {
         // Snapshot placement mode before wheel scroll so a frame with both LMB and scroll from
         // SCULPT still executes the dig while wheel arms the belt.
         let placing_light = self.modes.light_place;
-        let placing = self.modes.walkers.belt.on || placing_light.is_some();
+        let placing_media = self.modes.lights.media.placing;
+        let placing =
+            self.modes.walkers.belt.on || placing_light.is_some() || placing_media.is_some();
         let lines = if input.button_held(MouseButton::Right) {
             0
         } else {
@@ -311,6 +314,7 @@ impl Run {
         };
         if lines != 0 {
             self.modes.light_place = None;
+            self.modes.lights.media.placing = None;
             self.fill_belt();
             let belt = &mut self.modes.walkers.belt;
             if belt.on {
@@ -332,6 +336,13 @@ impl Run {
             }
             if right || l2 || input.pad_pressed(PadButton::East) {
                 self.end_placement("light placement off");
+            }
+        } else if let Some(kind) = placing_media {
+            if left || r2 || input.pressed(KeyCode::KeyE) {
+                self.place_media_aimed(kind);
+            }
+            if right || l2 || input.pad_pressed(PadButton::East) {
+                self.end_placement("media placement off");
             }
         } else if placing {
             if input.pad_pressed(PadButton::West) {
@@ -422,6 +433,7 @@ impl Run {
                 }
             }
             Act::LightPicker => self.cycle_light_place(),
+            Act::MediaPicker => self.cycle_media_place(),
             Act::EntityIntoWorld => self.entity_into_world(),
             Act::DropLight
             | Act::Remove

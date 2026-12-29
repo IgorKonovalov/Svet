@@ -99,7 +99,7 @@ pub struct ThermalEmitter {
 |---|---|---|
 | 1: Planck blackbody fire emission, rising smoke advection and ceiling deflection | dev | done |
 | 2: `svet-runtime` coupled thermal light driver and castle/cave showcase integration | dev | done |
-| 3: Live `media` protocol verb and `svet-editor` placement & Inspector controls | dev | not started |
+| 3: Live `media` protocol verb and `svet-editor` placement & Inspector controls | dev | done |
 | 4: Owner window on volumetric fire, smoke plumes and live editor placement | human | not started |
 | 5: Record `ADR-0133` outcome, bless goldens and file NFR delta readings | dev | not started |
 

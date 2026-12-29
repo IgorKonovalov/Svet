@@ -6,7 +6,7 @@ use super::palette::{PaletteTab, item_display_name};
 use super::{Entry, RunView, entries};
 use crate::entities::belt::Item;
 use crate::hud::Modes;
-use crate::lights::LightPlaceKind;
+use crate::lights::{LightPlaceKind, MediaPlaceKind};
 
 /// Whether `entry` at `m` and `v` matches every word of `filter`.
 pub fn matches(entry: &Entry, filter: &str, m: &Modes, v: &RunView) -> bool {
@@ -43,6 +43,9 @@ pub fn palette_items(tab: PaletteTab, filter: &str, m: &Modes) -> Vec<Item> {
     if matches!(tab, PaletteTab::All | PaletteTab::LightsProps) {
         out.push(Item::Light(LightPlaceKind::Analytic));
         out.push(Item::Light(LightPlaceKind::VoxelLamp));
+        for k in MediaPlaceKind::ALL {
+            out.push(Item::Media(k));
+        }
         for p in 0..crate::entities::bodies::PROP_COUNT {
             out.push(Item::Prop(p));
         }
@@ -59,6 +62,7 @@ pub fn palette_items(tab: PaletteTab, filter: &str, m: &Modes) -> Vec<Item> {
                 Item::Structure(_) => "structure structures",
                 Item::Light(_) => "light lights lamp",
                 Item::Prop(_) => "prop props physics",
+                Item::Media(_) => "media fog smoke fire plume volumetric",
             };
             words
                 .iter()

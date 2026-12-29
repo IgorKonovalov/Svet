@@ -1436,3 +1436,140 @@ fn specimens_tab_renders_catalog_knobs_and_stats_on_lavapipe() {
         "Tab::Specimens dock must differ substantially from Tab::Log (diff_from_log={diff_from_log})"
     );
 }
+
+/// Plan 0181 Phase 3 (`< 25 s` on lavapipe, `#[ignore = "soak"]`; RTX per-phase): arming
+/// `Fire Plume` in `svet-editor` and clicking inside the 3D viewport spawns a live glowing fire
+/// plume visible in `scene_texture` (`R > G > B`, clear luminous core over the unlit cave).
+#[test]
+#[ignore = "soak"]
+fn editor_viewport_click_spawns_live_glowing_fire_plume() {
+    let Some(adapter) = svet_render::test_support::any_adapter() else {
+        return;
+    };
+    let args = flythrough::cli::parse_args_from(
+        [
+            "--headless",
+            "--level",
+            "--lamp",
+            "off",
+            "--volumetrics",
+            "low",
+            "--render",
+            "window",
+            "--pre-roll",
+            "off",
+            "--near",
+            "0",
+            "--coarse",
+            "0",
+        ]
+        .map(String::from)
+        .to_vec(),
+    )
+    .expect("parses");
+    let fly: Flythrough =
+        flythrough::setup::flythrough(flythrough::app::start_clock(), args).expect("flythrough");
+    let layout = Layout {
+        top: 24.0,
+        tools: 0.0,
+        bottom: 24.0,
+        dock: 0.0,
+        left: 0.0,
+        right: 220.0,
+        resizable: false,
+    };
+    let mut editor = Editor::with_layout(fly, layout);
+    let (features, limits) = editor.device_request(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+        surface_format: FORMAT,
+        surface_color_space: None,
+        size: SIZE,
+    };
+    editor.init(&gpu);
+    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("media_spawn_surface"),
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+    let input = Input::default();
+    for _ in 0..FRAMES {
+        assert_eq!(
+            editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+            Flow::Continue
+        );
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+    let [sx, sy, sw, sh] = editor.scene_rect();
+    let before = read(
+        &gpu,
+        editor.scene_texture().expect("scene target exists"),
+        [sw, sh],
+    );
+
+    // Arm `Fire Plume` via the placement protocol picker, then click inside the bare 3D viewport.
+    let rep = editor.send_inspect_line("set\tplace media\tFire Plume");
+    assert_eq!(rep, ["ok\tplace media\tFire Plume"]);
+    let click_pos = egui::pos2(sx as f32 + sw as f32 * 0.5, sy as f32 + sh as f32 * 0.45);
+    editor.handle_viewport_event(ViewportEvent::CursorMoved(click_pos));
+    let consumed = editor.handle_viewport_event(ViewportEvent::MouseButton {
+        button: MouseButton::Left,
+        state: svet_app::winit::event::ElementState::Pressed,
+    });
+    assert_eq!(consumed, Some(true));
+    assert_eq!(
+        editor.model().tree.media.len(),
+        1,
+        "viewport click must spawn one live Fire Plume"
+    );
+    assert_eq!(editor.model().tree.media[0].kind, "fire");
+    assert_eq!(editor.model().selected.as_deref(), Some("media-1"));
+
+    for _ in 0..3 {
+        assert_eq!(
+            editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+            Flow::Continue
+        );
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+    let after = read(
+        &gpu,
+        editor.scene_texture().expect("scene target exists"),
+        [sw, sh],
+    );
+
+    let mut warm_glow_pixels = 0usize;
+    let mut peak_r_delta = 0u8;
+    for (b, a) in before.chunks_exact(4).zip(after.chunks_exact(4)) {
+        let dr = a[0].saturating_sub(b[0]);
+        peak_r_delta = peak_r_delta.max(dr);
+        if dr >= 40 && a[0] > a[1] && a[1] > a[2] && a[0] >= 100 {
+            warm_glow_pixels += 1;
+        }
+    }
+    println!(
+        "editor viewport fire spawn: warm_glow_pixels={warm_glow_pixels}, peak_r_delta={peak_r_delta}/255, scene={sw}x{sh}"
+    );
+    assert!(
+        warm_glow_pixels >= 40 && peak_r_delta >= 80,
+        "clicking in viewport with Fire Plume armed must render a live glowing fire plume in scene_texture (warm_glow_pixels={warm_glow_pixels}, peak_r_delta={peak_r_delta})"
+    );
+}
