@@ -96,17 +96,20 @@ impl MoonMap {
 | phase | owner | state |
 |---|---|---|
 | 1: Packed LRO and procedural `MoonMap`, mip chain and terminator-relief shader | dev | done |
-| 2: Testbed warm-regolith moon wiring, `NightTint` disc mask, water reflection and goldens | dev | not started |
+| 2: Testbed warm-regolith moon wiring, `NightTint` disc mask, water reflection and goldens | dev | done |
 | 3: Full-moon and twilight-gibbous live window check | human | not started |
 
 ### Notes
 
 - Phase 1 touched two unlisted files inside the already-named `svet-render` crate: `crates/svet-render/src/frame/compose.rs` (exposed `NIGHT_MOON_DISC` in `PRELUDE`) and `crates/svet-render/tests/gpu_frame.rs` (added `..Night::default()` to an existing `Night` struct literal).
+- Phase 2 updated the `--moon-radius` CLI help default tag `[3] -> [2]` in `apps/flythrough/src/cli/outdoor.rs` (same crate `flythrough`) and tuned crater-relief gradient gain from `4.8` to `1.85` with a `0.55` slope cap in `night.wgsl` after visual inspection of `night_moon_quarter.png` (keeping quarter terminator RMS at `7.504x >= 1.45x` without sunlit-half black blotches).
+- `gpu_night_golden` now runs `5` tests (`night_moon_full_golden`, `night_moon_quarter_golden`, plus the `3` pre-existing goldens `night_stars_golden`, `dusk_comet_golden`, `ruins_lake_night_golden`); each individual test runs in `5.2–6.0 s` (`<= 10 s` per-test gate line) on lavapipe under 4-lane CPU cap (`4 6G`), with 5-test wall time `17.0 s` across 3 waves of `lavapipe max-threads = 2` (and `47.9 s` under load 15+).
+- `gpu_outdoor_golden` (`sky_empty_noon_golden`, `sky_empty_sunset_and_night_goldens`, and `soak-one` `outdoor_goldens_differ_by_time_of_day` incl. `outdoor_night.png`) passed untouched on lavapipe.
 
 ### Close triggers
 
 - **Public API changed:** `svet_render::{MoonMap, MoonMapError}`, `Frame::set_moon_map`, `Night::{moon_disc, moon_relief}`
-- **Budget readings:** pending Phase 2 RTX 1080p `ruins lake 00:00` ABBA & VRAM reading
+- **Budget readings:** RTX 3080 Laptop 1080p exclusive 2-pair ABBA on `ruins --shot lake --time 00:00` (`P0 1755 MHz`, loaded: indicative, `live/p2-abba/`): `composite` delta **`+0.0045 ms`** Floor (`0.312/0.310 -> 0.316/0.315 ms`) and **`+0.0095 ms`** Rich (`0.306/0.313 -> 0.318/0.320 ms`, **met** `<= +0.05 ms`); settled `gpu frame` **`12.453 / 12.364 ms`** Floor and **`14.448 / 14.476 ms`** Rich (**met** `<= 16.6 ms`); `frame targets` **`+174,608 B` (`+0.17 MiB`)** active `MoonMap` (`~0.33 MiB` total `NightState` vs `12:00`, **`+0 B`** exact in `cave` and `12:00`).
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 3
 

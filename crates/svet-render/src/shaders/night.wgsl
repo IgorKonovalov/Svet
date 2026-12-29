@@ -76,6 +76,30 @@ fn apply_night_tint(c: vec3<f32>, ex: f32) -> vec3<f32> {
     return mix(c, y_pre * night.tint_hue, w);
 }
 
+// Attenuates Purkinje `apply_night_tint` across moon-disc coverage on open sky miss pixels
+// so cool night tint leaves warm lunar regolith chromaticity untouched (ADR-0148, Plan 0209).
+fn apply_night_tint_sky(
+    c: vec3<f32>,
+    ex: f32,
+    d: vec3<f32>,
+    px: vec2<u32>,
+    is_sky_miss: bool,
+) -> vec3<f32> {
+    if ((night.flags & NIGHT_TINT_ON) == 0u || night.tint_strength <= 0.0) {
+        return c;
+    }
+    var mask = 1.0;
+    if (is_sky_miss && sky_on() && (sky.flags & SKY_UNIFORM) == 0u && sky.moon_radius > 0.0) {
+        let v = params.views[view_of(px)];
+        let pix = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
+        mask = max(1.0 - night_disc_cover(d, sky.moon_dir, sky.moon_radius, pix), 0.0);
+    }
+    if (mask <= 0.0) {
+        return c;
+    }
+    return mix(c, apply_night_tint(c, ex), mask);
+}
+
 // Exact disc-averaged Lommel-Seeliger phase integral `Phi_LS(alpha)` at phase angle `alpha`
 // in `[0, PI]` (`0.5` at full moon `alpha = 0`, `0` at new moon `alpha = PI`).
 fn lommel_seeliger_phase_integral(alpha: f32) -> f32 {
@@ -250,8 +274,13 @@ fn disc_of_lit(
     if (relief_w > 0.0) {
         let t_u = normalize(u_east - n_world * dot(u_east, n_world));
         let t_v = normalize(v_north - n_world * dot(v_north, n_world));
-        let n_crater = normalize(n_world - (t_u * map_sample.y + t_v * map_sample.z) * (4.8 * relief_w));
-        let term_gate = smoothstep(-0.05, 0.04, mu_l);
+        var grad = vec2<f32>(map_sample.y, map_sample.z) * (1.85 * relief_w);
+        let g_len = length(grad);
+        if (g_len > 0.55) {
+            grad *= 0.55 / g_len;
+        }
+        let n_crater = normalize(n_world - (t_u * grad.x + t_v * grad.y));
+        let term_gate = smoothstep(-0.04, 0.06, mu_l);
         mu_l_eff = max(dot(n_crater, sun_dir), 0.0) * term_gate;
     }
 

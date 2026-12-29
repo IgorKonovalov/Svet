@@ -1595,3 +1595,166 @@ fn lro_moon_albedo_relief_and_fsr2_stability() {
     // (c2) 16-phase FSR 2 RenderScale::Two jitter stability (`<= 4.0 %`).
     check_lro_moon_fsr2_stability(&device, &queue, &gpu, &earth, moon_dir, &cam, full_night);
 }
+
+/// Plan 0209 Phase 2: `NightTint` (`strength = 0.42`, `hue = [0.68, 0.92, 1.48]`) preserves warm
+/// lunar regolith chromaticity (`R >= B * 0.98`) across lit interior moon-disc pixels while
+/// cooling dim background sky pixels (`B > R * 1.25`), and calm water (`sigma_wave == 0`) reflects
+/// the unclipped LRO moon disc with `0` `NaN`/`Inf`.
+#[test]
+fn night_tint_preserves_warm_moon_disc_chromaticity() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu = empty_world(&device, &queue);
+    let earth = MoonMap::earth();
+    let light = LightSettings::at_eye();
+    let size = [96u32, 96u32];
+    let mut f = make_frame(&device, &queue, size, 16.0);
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    f.set_moon_map(Some(&earth));
+
+    let moon_dir = Vec3::new(0.0, -1.0, 0.7).normalize();
+    let radius = 3.0_f32.to_radians();
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 10.0),
+        yaw: -FRAC_PI_2,
+        pitch: moon_dir.z.asin(),
+        vfov: 18.0_f32.to_radians(),
+    };
+    let (_, cam_right, cam_up) = cam.basis();
+    let full_sky = Sky::new(
+        Body {
+            direction: (-moon_dir).to_array(),
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        Body {
+            direction: moon_dir.to_array(),
+            illuminance: [0.045; 3],
+            angular_radius: radius,
+        },
+    );
+    f.set_sky(Some(full_sky));
+    let night = Night {
+        milky_way: 0.0,
+        background: [0.002, 0.002, 0.002],
+        moon_look: BodyLook::Lit {
+            earthshine: 0.012,
+            maria: 0.85,
+        },
+        moon_disc: Some([0.056, 0.053, 0.049]),
+        moon_relief: 1.0,
+        ..Night::default()
+    };
+    f.set_night(Some(night));
+    f.set_night_tint(Some(NightTint::default()));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let hdr = svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+
+    let w = size[0] as usize;
+    let h = size[1] as usize;
+    let sin_r = radius.sin();
+    let mut disc_px = 0usize;
+    let mut sky_px = 0usize;
+    let mut min_rb_disc = f32::INFINITY;
+    let mut min_br_sky = f32::INFINITY;
+    for y in 0..h {
+        for x in 0..w {
+            let p = hdr[y * w + x];
+            assert!(
+                p[0].is_finite() && p[1].is_finite() && p[2].is_finite(),
+                "non-finite sky/moon pixel at ({x},{y}): {p:?}"
+            );
+            let d = moon_pixel_ray(&cam, size, x, y);
+            let perp = d - moon_dir * d.dot(moon_dir);
+            let dx = perp.dot(cam_right) / sin_r;
+            let dy = perp.dot(cam_up) / sin_r;
+            let r2 = dx * dx + dy * dy;
+            if r2 <= 0.85 * 0.85 {
+                disc_px += 1;
+                let rb = p[0] / p[2].max(1e-6);
+                min_rb_disc = min_rb_disc.min(rb);
+                assert!(
+                    p[0] >= p[2] * 0.98,
+                    "lit interior moon pixel ({x},{y}) tinted blue: rgb={p:?} (R/B={rb:.3})"
+                );
+            } else if r2 >= 1.5 * 1.5 {
+                sky_px += 1;
+                let br = p[2] / p[0].max(1e-6);
+                min_br_sky = min_br_sky.min(br);
+                assert!(
+                    p[2] > p[0] * 1.25,
+                    "background sky pixel ({x},{y}) did not shift cool: rgb={p:?} (B/R={br:.3})"
+                );
+            }
+        }
+    }
+    assert!(
+        disc_px >= 100 && sky_px >= 500,
+        "expected >= 100 disc px ({disc_px}) and >= 500 sky px ({sky_px})"
+    );
+    println!(
+        "NightTint moon mask: disc_px={disc_px} min(R/B)={min_rb_disc:.3}, sky_px={sky_px} min(B/R)={min_br_sky:.3}"
+    );
+
+    // Calm water (`sigma_wave == 0`) reflects the unclipped LRO disc with `0` `NaN`/`Inf`.
+    check_calm_water_lro_reflection(&device, &queue, &earth, night);
+}
+
+fn check_calm_water_lro_reflection(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    earth: &MoonMap,
+    night: Night,
+) {
+    let light = LightSettings::at_eye();
+    let pool = water_pool(device, queue, 0.0);
+    let mut wf = make_frame(device, queue, [96, 64], 16.0);
+    wf.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    wf.set_water_reflection(WaterReflection::Sky);
+    wf.set_liquid(&LiquidParams::default());
+    wf.set_moon_map(Some(earth));
+    let refl_moon = Vec3::new(0.0, 0.970, 0.242).normalize();
+    wf.set_sky(Some(Sky::new(
+        Body {
+            direction: (-refl_moon).to_array(),
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        Body {
+            direction: refl_moon.to_array(),
+            illuminance: [0.045; 3],
+            angular_radius: 3.5_f32.to_radians(),
+        },
+    )));
+    wf.set_night(Some(night));
+    wf.set_night_tint(Some(NightTint::default()));
+    let wcam = Camera {
+        position: Vec3::new(64.0, 12.0, 22.0),
+        yaw: FRAC_PI_2,
+        pitch: -refl_moon.z.asin(),
+        vfov: 30.0_f32.to_radians(),
+    };
+    wf.set_frame_index(0);
+    wf.render(&pool, &wcam, &light);
+    let whdr = svet_render::debug::read_float(device, queue, wf.fsr2().expect("fsr2").color_in());
+    let mut peak_refl = 0.0_f32;
+    let mut bright_refl = 0usize;
+    for &p in &whdr {
+        assert!(
+            p[0].is_finite() && p[1].is_finite() && p[2].is_finite(),
+            "calm water reflection produced non-finite texel: {p:?}"
+        );
+        let y = luma_hdr(p);
+        peak_refl = peak_refl.max(y);
+        if y > 0.08 {
+            bright_refl += 1;
+        }
+    }
+    println!("Calm water LRO reflection: bright_px={bright_refl}, peak_hdr_y={peak_refl:.4}");
+    assert!(
+        bright_refl >= 40 && peak_refl < 2.0,
+        "expected unclipped LRO water reflection (bright_px={bright_refl}, peak={peak_refl:.4})"
+    );
+}
