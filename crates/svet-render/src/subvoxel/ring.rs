@@ -246,12 +246,26 @@ impl RingTracker {
             let r_vine = ((SUBVOXEL_VINE_RADIUS_M.min(radius_m) / brick_m).ceil() as i32 + 1)
                 .clamp(2, r_bricks);
             if (mode_mask & SV_MODE_FRINGES) != 0 {
-                collect_sphere_shell_delta(old_cam, cam_brick, r_fol, r_bricks, &mut fill_set);
+                collect_sphere_shell_delta(
+                    old_cam,
+                    cam_brick,
+                    r_fol,
+                    r_bricks,
+                    &mut clear_set,
+                    &mut fill_set,
+                );
             }
             if (mode_mask & SV_MODE_VINES) != 0
                 && ((mode_mask & SV_MODE_FRINGES) == 0 || r_vine != r_fol)
             {
-                collect_sphere_shell_delta(old_cam, cam_brick, r_vine, r_bricks, &mut fill_set);
+                collect_sphere_shell_delta(
+                    old_cam,
+                    cam_brick,
+                    r_vine,
+                    r_bricks,
+                    &mut clear_set,
+                    &mut fill_set,
+                );
             }
         }
 
@@ -369,6 +383,7 @@ fn collect_sphere_shell_delta(
     cam_brick: [i32; 3],
     r_sub: i32,
     r_outer: i32,
+    clear_set: &mut HashSet<[i32; 3]>,
     fill_set: &mut HashSet<[i32; 3]>,
 ) {
     let z_lim = r_sub.min(FULL_REBUILD_Z_HALF);
@@ -380,6 +395,7 @@ fn collect_sphere_shell_delta(
                     && !brick_in_sphere(b, cam_brick, r_sub)
                     && brick_in_ring(b, cam_brick, r_outer)
                 {
+                    clear_set.insert(b);
                     fill_set.insert(b);
                 }
             }
@@ -390,6 +406,7 @@ fn collect_sphere_shell_delta(
             for bx in (cam_brick[0] - r_sub)..=(cam_brick[0] + r_sub) {
                 let b = [bx, by, bz];
                 if brick_in_sphere(b, cam_brick, r_sub) && !brick_in_sphere(b, old_cam, r_sub) {
+                    clear_set.insert(b);
                     fill_set.insert(b);
                 }
             }
@@ -862,5 +879,92 @@ mod tests {
         }
         // Deterministic repeatability: same coordinates yield identical species.
         assert_eq!(cpu_flower_species(123, -456), cpu_flower_species(123, -456));
+    }
+
+    /// Bricks crossing `r_fol` or `r_vine` (both exiting and entering) must appear in BOTH
+    /// `clear_bricks` and `fill_bricks` so `subvoxel_clear` releases any previous slot in its
+    /// push-only pass before `subvoxel_fill` allocates in its pop-only pass.
+    #[test]
+    fn sphere_shell_crossings_clear_before_fill() {
+        let mut tracker = RingTracker::default();
+        let all_full = |_c: ChunkCoord| true;
+        let mode_mask = SV_MODE_GRASS | SV_MODE_FRINGES | SV_MODE_VINES;
+        let voxel_size = 0.1;
+        let brick_m = voxel_size * 8.0;
+        let r_bricks = ((DEFAULT_RING_RADIUS_M / brick_m).ceil() as i32 + 1).clamp(2, 60);
+        let r_fol = ((SUBVOXEL_FOLIAGE_RADIUS_M / brick_m).ceil() as i32 + 1).clamp(2, r_bricks);
+        let r_vine = ((SUBVOXEL_VINE_RADIUS_M / brick_m).ceil() as i32 + 1).clamp(2, r_bricks);
+
+        let w0 = tracker.step(
+            RingStep {
+                eye_vox: [0.0, 0.0, 512.0],
+                mode_mask,
+                radius_m: DEFAULT_RING_RADIUS_M,
+                voxel_size,
+                world_id: 1,
+                boxes: &[],
+                edit_overflow: false,
+            },
+            all_full,
+        );
+        assert!(matches!(w0, RingWork::FullRebuild { .. }));
+
+        // Move camera +1 brick in +x (`[0, 0, 64] -> [1, 0, 64]`).
+        let w1 = tracker.step(
+            RingStep {
+                eye_vox: [8.0, 0.0, 512.0],
+                mode_mask,
+                radius_m: DEFAULT_RING_RADIUS_M,
+                voxel_size,
+                world_id: 1,
+                boxes: &[],
+                edit_overflow: false,
+            },
+            all_full,
+        );
+        let RingWork::Incremental {
+            origin,
+            clear_bricks,
+            fill_bricks,
+        } = w1
+        else {
+            panic!("expected Incremental work on 1-brick move, got {w1:?}");
+        };
+
+        let clear_word = |b: [i32; 3]| -> u32 {
+            ((b[0] & 127) as u32) | (((b[1] & 127) as u32) << 7) | (((b[2] & 31) as u32) << 14)
+        };
+        for (label, b) in [
+            ("exit r_fol", [-r_fol, 0, 64]),
+            ("enter r_fol", [1 + r_fol, 0, 64]),
+            ("exit r_vine", [-r_vine, 0, 64]),
+            ("enter r_vine", [1 + r_vine, 0, 64]),
+        ] {
+            let cw = clear_word(b);
+            let fw = pack_rel_brick(b, origin).expect("shell brick in window");
+            assert!(
+                clear_bricks.contains(&cw),
+                "{label} brick {b:?} must be in clear_bricks"
+            );
+            assert!(
+                fill_bricks.contains(&fw),
+                "{label} brick {b:?} must be in fill_bricks"
+            );
+        }
+
+        // Invariant: every brick queued for `subvoxel_fill` must first be cleared by
+        // `subvoxel_clear` so `subvoxel_fill` never pushes onto `free_stack` while popping.
+        let clear_lookup: HashSet<u32> = clear_bricks.iter().copied().collect();
+        for &fw in &fill_bricks {
+            let b = [
+                origin[0] + (fw & 127) as i32,
+                origin[1] + ((fw >> 7) & 127) as i32,
+                origin[2] + ((fw >> 14) & 31) as i32,
+            ];
+            assert!(
+                clear_lookup.contains(&clear_word(b)),
+                "fill brick {b:?} missing from clear_bricks"
+            );
+        }
     }
 }

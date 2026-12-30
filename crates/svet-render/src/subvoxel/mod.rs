@@ -94,26 +94,26 @@ const _: () = assert!(
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct SubvoxelUniform {
-    /// Toroidal directory origin in world bricks (`xyz`), plus active mode in `w` (`0` off,
-    /// `1` active `2.5 cm` `4x`).
+    /// Toroidal directory origin in world bricks (`xyz`), plus `SV_MODE_*` bitmask in `w`
+    /// (`0` off; bit 0 grass, bit 1 fringes, bit 2 dapple, bit 3 vines).
     pub(crate) origin_mode: [i32; 4],
     /// Camera eye in world voxels (`xyz`) and outer ring radius `R` in metres (`w`).
     pub(crate) cam_radius: [f32; 4],
     /// `x`: taper start `R - 6.0` (m), `y`: inverse taper span `1.0 / 6.0` (`m^-1`),
-    /// `z`: max blade height in world voxels, `w`: reserved.
+    /// `z`: max blade height in world voxels, `w`: `R_foliage` in metres.
     pub(crate) taper: [f32; 4],
     /// `x`: slot stride in `u32` words, `y`: `max_slots`, `z`: `sub_per_voxel` (`4`),
     /// `w`: active `clear_count` or `fill_count` (`0` = 3D full-box rebuild in `fill`).
     pub(crate) pool_info: [u32; 4],
     /// Full-rebuild box minimum in world bricks (`xyz`), plus `r_bricks` in `w`.
     pub(crate) box_min: [i32; 4],
-    /// Camera brick coordinate (`xyz`), plus `fill_count` in `w` (for incremental batching).
+    /// Camera brick coordinate (`xyz`), plus `vine_render_mat` in `w`.
     pub(crate) cam_brick: [i32; 4],
     /// `x`: `cos(dir)`, `y`: `sin(dir)`, `z`: `strength`, `w`: `TAU / gust_scale_m`.
     pub(crate) wind_params: [f32; 4],
     /// `x`: `gust_speed`, `y`: `time_s`, `z`: `prev_time_s`, `w`: `push_active` (`0` or `1`).
     pub(crate) wind_time: [f32; 4],
-    /// `x`: push grid origin x (vox), `y`: origin y (vox), `z`: `inv_cell_vox`, `w`: reserved.
+    /// `x`: push grid origin x (vox), `y`: origin y (vox), `z`: `inv_cell_vox`, `w`: `R_vine` (m).
     pub(crate) push_origin: [f32; 4],
 }
 

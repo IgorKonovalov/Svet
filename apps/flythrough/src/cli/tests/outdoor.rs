@@ -899,6 +899,24 @@ fn foliage_detail_flag_toggle_banner_and_settings_round_trip() {
     assert_eq!(m.foliage_detail, FoliageDetail::Vines);
 
     let row = field("foliage_detail").expect("foliage_detail settings_file row");
+    assert_eq!(
+        row.kind,
+        crate::settings_file::FieldKind::Choice(&[
+            "off",
+            "vines",
+            "rich-vines",
+            "fringes",
+            "rich-dapple",
+        ])
+    );
+    let tree_entry =
+        crate::inspect::tree::find("foliage detail").expect("foliage detail inspect::tree entry");
+    let tree_choices =
+        crate::inspect::tree::choices(&tree_entry, &m, &crate::hud::menu::RunView::default());
+    assert_eq!(
+        tree_choices,
+        ["off", "vines", "rich-vines", "fringes", "rich-dapple"]
+    );
     let mut rt = RenderSettings::default();
     (row.set)(&mut rt, "off").expect("accepts off");
     assert_eq!(rt.foliage_detail, FoliageDetail::Off);

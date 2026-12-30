@@ -577,15 +577,11 @@ fn subvoxel_clear(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 }
 
+// Writes the empty sentinel. All bricks queued for `subvoxel_fill` have already had any prior
+// slot released by `subvoxel_clear` (or zeroed on full rebuild), so `subvoxel_fill` is strictly
+// pop-only on `free_stack`.
 fn svf_write_empty(dir_idx: u32) {
-    let prev = atomicExchange(&sv_buf.dir[dir_idx], SUBVOXEL_DIR_EMPTY);
-    if (svf_is_slot(prev)) {
-        let top = atomicAdd(&sv_buf.free_top, 1);
-        if (top >= 0 && u32(top) < SUBVOXEL_FREE_STACK_LEN) {
-            sv_buf.free_stack[u32(top)] = prev - 1u;
-        }
-        atomicSub(&sv_buf.live_slots, 1u);
-    }
+    atomicStore(&sv_buf.dir[dir_idx], SUBVOXEL_DIR_EMPTY);
 }
 
 var<workgroup> wg_cands: u32;

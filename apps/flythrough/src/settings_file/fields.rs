@@ -716,7 +716,7 @@ pub static FIELDS: &[FieldRow] = &[
     choice_row!(
         "foliage_detail",
         Live,
-        &["off", "fringes", "rich-dapple"],
+        &["off", "vines", "rich-vines", "fringes", "rich-dapple"],
         FoliageDetail::name,
         FoliageDetail::from_name,
         foliage_detail

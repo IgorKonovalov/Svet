@@ -767,8 +767,10 @@ fn meadow_subvoxel_grass_and_flowers_goldens() {
 /// (`--trees forest --woods biomes --spawn edge`, `Profile::Rich` with opt-in still
 /// `FoliageDetail::RichDapple`, `wind = 0`, 15:00), proving still `2.5 cm` 6-face leaf fringes,
 /// `4^3` macro-mask sun dapple, smooth canopy normals and `<= 26 MiB` `overflow = 0` pool
-/// residency on lavapipe (`<= 10 s`).
+/// residency on lavapipe (`soak` tier: `> 10 s` on lavapipe due to `ForestSource` + 4-frame
+/// filtered `Rich` settle; fast `< 10 s` gate coverage lives in `gpu_subvoxel_foliage`).
 #[test]
+#[ignore = "soak"]
 fn woods_subvoxel_rich_golden() {
     use flythrough::outdoor::{
         BROAD_LEAF_ROWS, DRY_GRASS, NEEDLE_LEAF_ROWS, VINE_HOST_ROWS, WILLOW_LEAF_ROWS,
@@ -853,8 +855,11 @@ fn woods_subvoxel_rich_golden() {
 /// Plan 0174 Phase 5 (`ADR-0129`): `ruins_vines_subvoxel.png` on `--source ruins --shot facade`
 /// under the shipped `Profile::Floor` (`FoliageDetail::Vines`) default (`wind = 0`, 15:00),
 /// proving ceiling-pinned `2.5 cm` hanging vine/moss strands under canyon ruin overhangs with
-/// `0` 6-face crown fringes and `<= 26 MiB` `overflow = 0` pool residency on lavapipe (`<= 10 s`).
+/// `0` 6-face crown fringes and `<= 26 MiB` `overflow = 0` pool residency on lavapipe (`soak`
+/// tier: `> 10 s` on lavapipe due to `RuinsSource` + 4-frame filtered settle; fast `< 10 s`
+/// gate coverage lives in `gpu_subvoxel_foliage`).
 #[test]
+#[ignore = "soak"]
 fn ruins_vines_subvoxel_golden() {
     use svet_render::Profile;
     use svet_render::settings::{

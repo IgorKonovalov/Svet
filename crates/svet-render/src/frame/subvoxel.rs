@@ -108,15 +108,6 @@ impl Frame {
         }
         let [fx, fy, fz] = plan.fill_workgroups;
         if fx > 0 && fy > 0 && fz > 0 {
-            if !plan.need_clamp {
-                out.push(frame_pass(
-                    world,
-                    self.pipes.pipeline(device, P_SUBVOXEL_CLAMP),
-                    &plan.fill_bind,
-                    2,
-                    [1, 1],
-                ));
-            }
             out.push(frame_pass_3d(
                 world,
                 self.pipes.pipeline(device, P_SUBVOXEL_FILL),

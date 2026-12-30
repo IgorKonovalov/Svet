@@ -322,7 +322,7 @@ fn six_face_leaf_tuft_and_vine_strand_coordinate_invariance() {
     let orig0 = tracker.origin;
     let w1 = tracker.step(
         RingStep {
-            eye_vox: [16.0, 8.0, 520.0],
+            eye_vox: [8.0, 8.0, 520.0],
             mode_mask,
             radius_m: DEFAULT_RING_RADIUS_M,
             voxel_size: 0.1,

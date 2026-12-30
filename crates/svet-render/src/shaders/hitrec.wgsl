@@ -30,7 +30,7 @@ const HIT_REFRACTED: u32 = 1024u;
 const HIT_UNDER_LIQUID: u32 = 2048u;
 // Cosmetic sub-voxel vegetation variant in bits 12..15 on world hits (`0` = none, `1..=5` =
 // meadow grass root/mid/tip/tones, `6` = wildflower stalk, `7..=11` = 5-hue blossoms,
-// `12..=13` = canopy leaf fringe inner/outer & mid-range crown sway, `14..=15` = hanging vine
+// `12..=13` = canopy leaf fringe inner/outer, `14..=15` = hanging vine
 // stem/tip, `ADR-0129`, `Plan 0174`).
 const HIT_SUBVOXEL_SHIFT: u32 = 12u;
 const HIT_SUBVOXEL_MASK: u32 = 15u;
