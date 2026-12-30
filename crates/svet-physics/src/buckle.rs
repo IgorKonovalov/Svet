@@ -11,7 +11,6 @@
 //!   boulders and `100 %` mass-conserved `10 cm` `RubbleBurst`s.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use svet_world::fixed::{FIXED_HALF, isqrt};
@@ -29,6 +28,7 @@ use crate::shape::{
 };
 use crate::solver::RigidBody;
 use crate::world::BodyWorld;
+use crate::world::scratch::FlatContactSummary;
 use crate::{BodyId, BodyKind};
 
 /// Maximum slender-body buckles / dead-weight comminutions executed in one tick (ADR-0144).
@@ -72,23 +72,14 @@ pub(crate) fn shaft_metrics(body: &RigidBody) -> (usize, u32, u32) {
     (major_axis, major_span, t1.min(t2))
 }
 
-#[derive(Default)]
-struct ContactSummary {
-    total_jn: i128,
-    overburden_jn: i128,
-    pos_weighted: [i128; 3],
-    projs: Vec<i64>,
-    contact_count: u32,
-}
-
 #[derive(Clone, Copy, Debug)]
-struct BuckleCandidate {
-    body_id: BodyId,
-    major_axis: usize,
-    major_span: u32,
-    stress_ratio_permille: u64,
-    hit_pos: Fixed3,
-    normal_impulse: i64,
+pub(crate) struct BuckleCandidate {
+    pub body_id: BodyId,
+    pub major_axis: usize,
+    pub major_span: u32,
+    pub stress_ratio_permille: u64,
+    pub hit_pos: Fixed3,
+    pub normal_impulse: i64,
 }
 
 /// Evaluates all awake slender bodies (`major_span >= MIN_BUCKLE_SPAN`) for mid-topple flexural
@@ -99,23 +90,25 @@ pub(crate) fn evaluate_buckling_and_overburden(
     world: &World,
     manifolds: &[Manifold],
 ) -> usize {
-    let has_slender = bw
-        .bodies()
-        .iter()
-        .any(|b| !b.sleeping && b.tensile_strength > 0 && shaft_metrics(b).1 >= MIN_BUCKLE_SPAN);
+    let has_slender = bw.awake_indices.iter().any(|&bi| {
+        let b = &bw.bodies[bi];
+        !b.sleeping && b.tensile_strength > 0 && shaft_metrics(b).1 >= MIN_BUCKLE_SPAN
+    });
     if !has_slender {
         return 0;
     }
 
-    let contacts = collect_body_contacts(bw, manifolds);
+    collect_body_contacts(bw, manifolds);
     let g_abs = bw.settings.gravity.abs().max(1);
-    let mut candidates: Vec<BuckleCandidate> = Vec::new();
+    bw.scratch.constitutive.buckle_candidates.clear();
 
-    for (idx, body) in bw.bodies().iter().enumerate() {
+    for ai in 0..bw.awake_indices.len() {
+        let idx = bw.awake_indices[ai];
+        let body = &bw.bodies[idx];
         if body.sleeping
             || body.tensile_strength == 0
             || body.solid_voxels < (2 * MIN_BODY_VOXELS) as u32
-            || bw.fracture_cooldown_at(idx) > 0
+            || bw.fracture_cooldown[idx] > 0
         {
             continue;
         }
@@ -129,29 +122,44 @@ pub(crate) fn evaluate_buckling_and_overburden(
         {
             continue;
         }
+        let cs_ref = bw
+            .scratch
+            .constitutive
+            .buckle_contacts
+            .binary_search_by_key(&body.id, |s| s.body_id)
+            .ok()
+            .map(|ci| {
+                let s = bw.scratch.constitutive.buckle_contacts[ci];
+                (
+                    s,
+                    &bw.scratch.constitutive.buckle_projs[s.proj_start..s.proj_end],
+                )
+            });
         if let Some(cand) = evaluate_single_body(
-            body,
-            major_axis,
-            major_span,
-            minor_span,
-            brittle,
-            g_abs,
-            contacts.get(&body.id),
+            body, major_axis, major_span, minor_span, brittle, g_abs, cs_ref,
         ) {
-            candidates.push(cand);
+            bw.scratch.constitutive.buckle_candidates.push(cand);
         }
     }
 
-    if candidates.is_empty() {
+    if bw.scratch.constitutive.buckle_candidates.is_empty() {
         return 0;
     }
 
-    candidates.sort_by_key(|c| (Reverse(c.stress_ratio_permille), c.body_id));
-    candidates.truncate(MAX_BUCKLES_PER_TICK);
+    bw.scratch
+        .constitutive
+        .buckle_candidates
+        .sort_unstable_by_key(|c| (Reverse(c.stress_ratio_permille), c.body_id));
+    bw.scratch
+        .constitutive
+        .buckle_candidates
+        .truncate(MAX_BUCKLES_PER_TICK);
 
     let materials = world.materials();
+    let n_cands = bw.scratch.constitutive.buckle_candidates.len();
     let mut buckled = 0usize;
-    for cand in candidates {
+    for ci in 0..n_cands {
+        let cand = bw.scratch.constitutive.buckle_candidates[ci];
         if buckle_body(bw, &materials, cand) {
             buckled += 1;
         }
@@ -159,12 +167,13 @@ pub(crate) fn evaluate_buckling_and_overburden(
     buckled
 }
 
-/// Projects active manifold contacts onto each slender awake body's local `major_axis`.
-fn collect_body_contacts(
-    bw: &BodyWorld,
-    manifolds: &[Manifold],
-) -> BTreeMap<BodyId, ContactSummary> {
-    let mut map: BTreeMap<BodyId, ContactSummary> = BTreeMap::new();
+/// Projects active manifold contacts onto each slender awake body's local `major_axis` using
+/// flat sorted scratch vectors (`0` steady-state heap allocations).
+fn collect_body_contacts(bw: &mut BodyWorld, manifolds: &[Manifold]) {
+    let cs = &mut bw.scratch.constitutive;
+    cs.buckle_contacts.clear();
+    cs.buckle_projs.clear();
+
     for m in manifolds {
         if m.len == 0 {
             continue;
@@ -176,9 +185,10 @@ fn collect_body_contacts(
         let j_unshifted = shr_round(sum_jn, IMPULSE_SHIFT).max(0);
         let is_overburden = m.body_a.is_some();
         for id in [Some(m.body_b), m.body_a].into_iter().flatten() {
-            let Some(b) = bw.get(id) else {
+            let Ok(bi) = bw.bodies.binary_search_by_key(&id, |b| b.id) else {
                 continue;
             };
+            let b = &bw.bodies[bi];
             if b.sleeping {
                 continue;
             }
@@ -188,7 +198,25 @@ fn collect_body_contacts(
             }
             let rot = &b.rot_mat;
             let u = [rot[0][ax], rot[1][ax], rot[2][ax]];
-            let entry = map.entry(id).or_default();
+            let slot = match cs.buckle_contacts.binary_search_by_key(&id, |s| s.body_id) {
+                Ok(pos) => pos,
+                Err(ins) => {
+                    cs.buckle_contacts.insert(
+                        ins,
+                        FlatContactSummary {
+                            body_id: id,
+                            total_jn: 0,
+                            overburden_jn: 0,
+                            pos_weighted: [0; 3],
+                            contact_count: 0,
+                            proj_start: 0,
+                            proj_end: 0,
+                        },
+                    );
+                    ins
+                }
+            };
+            let entry = &mut cs.buckle_contacts[slot];
             entry.total_jn = entry.total_jn.saturating_add(j_unshifted);
             if is_overburden {
                 entry.overburden_jn = entry.overburden_jn.saturating_add(j_unshifted);
@@ -204,14 +232,26 @@ fn collect_body_contacts(
                     Q30_SHIFT,
                 ) as i64;
                 let local_vox = (b.com_local[ax] + proj_fixed).div_euclid(FIXED_ONE);
-                entry.projs.push(local_vox);
+                cs.buckle_projs.push((id, local_vox));
                 for (k, pw) in entry.pos_weighted.iter_mut().enumerate() {
                     *pw = pw.saturating_add(i128::from(c.point.0[k]).saturating_mul(w_pt));
                 }
             }
         }
     }
-    map
+
+    cs.buckle_projs.sort_unstable();
+    let mut cursor = 0usize;
+    for entry in &mut cs.buckle_contacts {
+        while cursor < cs.buckle_projs.len() && cs.buckle_projs[cursor].0 < entry.body_id {
+            cursor += 1;
+        }
+        entry.proj_start = cursor;
+        while cursor < cs.buckle_projs.len() && cs.buckle_projs[cursor].0 == entry.body_id {
+            cursor += 1;
+        }
+        entry.proj_end = cursor;
+    }
 }
 
 fn evaluate_single_body(
@@ -221,7 +261,7 @@ fn evaluate_single_body(
     minor_span: u32,
     brittle: bool,
     g_abs: i64,
-    contact: Option<&ContactSummary>,
+    contact: Option<(FlatContactSummary, &[(BodyId, i64)])>,
 ) -> Option<BuckleCandidate> {
     let rho = i128::from((body.mass / i64::from(body.solid_voxels.max(1))).max(1));
     let l = i128::from(major_span);
@@ -242,17 +282,16 @@ fn evaluate_single_body(
     let mut peak_stress = flex_stress;
     let mut hit_pos = body.pos;
     let mut normal_impulse = 0i64;
-    if let Some(cs) = contact
+    if let Some((cs, projs)) = contact
         && cs.contact_count > 0
+        && !projs.is_empty()
     {
         normal_impulse = cs.total_jn.clamp(0, i128::from(i64::MAX)) as i64;
         if cs.total_jn > 0 {
             hit_pos = Fixed3(cs.pos_weighted.map(|s| div_round(s, cs.total_jn) as i64));
         }
-        let mut projs = cs.projs.clone();
-        projs.sort_unstable();
-        let c_min = projs[0].clamp(0, l as i64);
-        let c_max = projs[projs.len() - 1].clamp(0, l as i64);
+        let c_min = projs[0].1.clamp(0, l as i64);
+        let c_max = projs[projs.len() - 1].1.clamp(0, l as i64);
         let contact_span = i128::from(c_max - c_min);
         // Only treat separated multi-point supports (`contact_span >= L / 4`) as a bridged or
         // cantilevered beam; single-end base pivots are governed by `flex_stress` above.
@@ -261,7 +300,7 @@ fn evaluate_single_body(
             let right_ov = l - i128::from(c_max);
             let mut max_gap = 0i128;
             for w in projs.windows(2) {
-                max_gap = max_gap.max(i128::from(w[1] - w[0]));
+                max_gap = max_gap.max(i128::from(w[1].1 - w[0].1));
             }
             let eff_span = left_ov.max(right_ov).max(max_gap / 2).min(l);
             let self_weight_tick = (i128::from(body.mass) * i128::from(g_abs)).max(1);
@@ -579,16 +618,14 @@ fn buckle_body(bw: &mut BodyWorld, materials: &MaterialTable, cand: BuckleCandid
         ));
     }
 
-    if bw.contact_events.len() < 4096 {
-        bw.contact_events.push(ContactEvent {
-            pos: cand.hit_pos,
-            normal_impulse: cand.normal_impulse,
-            tangent_speed: 0,
-            mat_a: old_mat,
-            mat_b: old_mat,
-            fractured: true,
-        });
-    }
+    bw.push_contact_event(ContactEvent {
+        pos: cand.hit_pos,
+        normal_impulse: cand.normal_impulse,
+        tangent_speed: 0,
+        mat_a: old_mat,
+        mat_b: old_mat,
+        fractured: true,
+    });
 
     bw.wake_aabb_fixed(
         old_aabb.0.map(|v| v.saturating_sub(FIXED_ONE)),

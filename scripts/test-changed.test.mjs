@@ -152,6 +152,7 @@ test("quick_emits_lib_bins_and_cpu_test_targets_only", () => {
     "replay",
     "solver",
     "stacking",
+    "zero_alloc",
   ]);
   // Zero gpu_* binaries and no required-features targets without their feature enabled.
   assert.deepEqual(tests.filter((t) => t.startsWith("gpu_")), []);

@@ -145,6 +145,49 @@ fn setup_2_awake_300_sleeping(world: &World, prefab: &Arc<Prefab>) -> BodyWorld 
     bw
 }
 
+fn setup_1_wake_512_sleeping(table: &MaterialTable) -> (World, BodyWorld, svet_physics::BodyId) {
+    let rock = 1;
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [29, 3, 1]),
+        &FnSource(move |[_x, _y, z]: [i32; 3]| if z < 8 { rock } else { AIR }),
+        table,
+    );
+    let prop = Arc::new(Prefab::new([4, 4, 4], vec![rock; 64], None));
+    let mut bw = BodyWorld::new(SolverSettings {
+        sleep_ticks: 6,
+        ..SolverSettings::default()
+    });
+    for k in 0..512i64 {
+        let col = k / 2;
+        let row = k % 2;
+        bw.spawn(
+            BodyKind::Prop,
+            Arc::clone(&prop),
+            table,
+            Fixed3([
+                (12 + col * 7) * FIXED_ONE,
+                (20 + row * 120) * FIXED_ONE,
+                10 * FIXED_ONE,
+            ]),
+            QUAT_Q30_IDENTITY,
+        );
+    }
+    let target = bw
+        .spawn(
+            BodyKind::Prop,
+            prop,
+            table,
+            Fixed3([640 * FIXED_ONE, 80 * FIXED_ONE, 10 * FIXED_ONE]),
+            QUAT_Q30_IDENTITY,
+        )
+        .expect("wake target spawns");
+    for _ in 0..40 {
+        bw.step(&world);
+    }
+    assert_eq!(bw.awake_count(), 0);
+    (world, bw, target)
+}
+
 fn liquid_bench_world() -> (World, Arc<Prefab>) {
     let mut table = MaterialTable::new();
     let rock = table.push(Material {
@@ -468,10 +511,11 @@ fn make_crush_writer(table: &MaterialTable) -> WorldWriter {
 }
 
 fn bench_step(c: &mut Criterion) {
-    let (_table, world, prefab) = bench_world();
+    let (table, world, prefab) = bench_world();
     let template_64 = setup_64_active(&world, &prefab);
     let mut sleeping_128 = setup_128_sleeping(&world, &prefab);
     let template_2_300 = setup_2_awake_300_sleeping(&world, &prefab);
+    let (wake_512_world, template_wake_512, wake_target_512) = setup_1_wake_512_sleeping(&table);
     let (liq_world, wood_prefab) = liquid_bench_world();
     let template_64_buoyant = setup_64_active_buoyant(&liq_world, &wood_prefab);
     let mut sleeping_128_floating = setup_128_sleeping_floating(&liq_world, &wood_prefab);
@@ -518,6 +562,17 @@ fn bench_step(c: &mut Criterion) {
         b.iter_batched(
             || template_2_300.clone(),
             |mut bw| bw.step(&world),
+            BatchSize::SmallInput,
+        );
+    });
+
+    c.bench_function("step_1_wake_512_sleeping", |b| {
+        b.iter_batched(
+            || template_wake_512.clone(),
+            |mut bw| {
+                bw.wake_body(wake_target_512);
+                black_box(bw.step(&wake_512_world))
+            },
             BatchSize::SmallInput,
         );
     });

@@ -69,7 +69,7 @@ pub(crate) fn encode_props_spill(
     coord: ChunkCoord,
     records: &[PagedPropRecord],
     world_key: u64,
-) -> Vec<u8> {
+) -> Result<Vec<u8>, SpillError> {
     let mut out = Vec::with_capacity(HEADER_BYTES + records.len() * 128 + 8);
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&VXP_VERSION.to_le_bytes());
@@ -77,7 +77,7 @@ pub(crate) fn encode_props_spill(
     for c in coord.0 {
         out.extend_from_slice(&c.to_le_bytes());
     }
-    let count = u32::try_from(records.len()).expect("prop count per chunk fits u32");
+    let count = u32::try_from(records.len()).map_err(|_| SpillError::Corrupt)?;
     out.extend_from_slice(&count.to_le_bytes());
     let mut prefab_buf = Vec::new();
     for rec in records {
@@ -90,14 +90,14 @@ pub(crate) fn encode_props_spill(
         }
         prefab_buf.clear();
         rec.prefab.encode(&mut prefab_buf);
-        let len = u32::try_from(prefab_buf.len()).expect("encoded prefab fits u32");
+        let len = u32::try_from(prefab_buf.len()).map_err(|_| SpillError::Corrupt)?;
         out.extend_from_slice(&len.to_le_bytes());
         out.extend_from_slice(&prefab_buf);
     }
     let mut h = Fnv1a::default();
     h.write(&out);
     out.extend_from_slice(&h.finish().to_le_bytes());
-    out
+    Ok(out)
 }
 
 /// Decodes `.vxp` sidecar bytes written under `world_key`, verifying magic, version, world key,
@@ -256,7 +256,7 @@ impl PagedProps {
         for coord in coords {
             if let Some(entry) = self.ram.remove(&coord) {
                 self.ram_bytes = self.ram_bytes.saturating_sub(entry.bytes);
-                let bytes = encode_props_spill(coord, &entry.records, self.config.world_key);
+                let bytes = encode_props_spill(coord, &entry.records, self.config.world_key)?;
                 let path = prop_spill_path(&dir, coord);
                 self.io.write(&path, &bytes)?;
                 self.spilled.insert(coord);
@@ -305,7 +305,7 @@ impl PagedProps {
         if let Some(dir) = self.config.spill_dir.as_deref()
             && entry_bytes > self.config.ram_cap_bytes
         {
-            let bytes = encode_props_spill(coord, &records, self.config.world_key);
+            let bytes = encode_props_spill(coord, &records, self.config.world_key)?;
             let path = prop_spill_path(dir, coord);
             self.io.write(&path, &bytes)?;
             self.spilled.insert(coord);
@@ -341,7 +341,7 @@ impl PagedProps {
             }
             if let Some(entry) = self.ram.remove(&coord) {
                 self.ram_bytes = self.ram_bytes.saturating_sub(entry.bytes);
-                let bytes = encode_props_spill(coord, &entry.records, self.config.world_key);
+                let bytes = encode_props_spill(coord, &entry.records, self.config.world_key)?;
                 let path = prop_spill_path(&dir, coord);
                 self.io.write(&path, &bytes)?;
                 self.spilled.insert(coord);
