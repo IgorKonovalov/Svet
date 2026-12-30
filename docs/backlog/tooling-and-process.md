@@ -44,7 +44,7 @@ Production `unsafe` is concentrated in a handful of audited sites (`bake/queue/b
 
 ## Verify first green macOS CI and release archive run on main (Plan 0175 close, 2026-12-21)
 
-[Plan 0175](../plans/done/0175-macos-metal-build-ci-and-tester-archive.md) closed with Phase 4 deferred by the owner; still unchecked live as of `2026-12-25` (`v0.99.0`/`v0.100.0` tagged). Verify the `ci.yml` (`macos-latest`) and `release.yml` (`macos-aarch64` + `macos-x86_64`) GitHub Actions runs (`cargo-about` notices across all four targets, `otool -l` `minos 13.0`, Rosetta `x86_64` smoke check, populated macOS `system.json`), record job wall times in [`docs/plans/logs/0175.md`](../plans/logs/0175.md) and `docs/nfr.md` §7, and log any physical-Mac report zip when received.
+[Plan 0175](../plans/done/0175-macos-metal-build-ci-and-tester-archive.md) closed with Phase 4 deferred by the owner; still unchecked live as of `2026-12-25` (`v0.99.0`/`v0.100.0` tagged). Verify the `ci.yml` (`macos-latest`) and `release.yml` (`macos-aarch64` + `macos-x86_64`) GitHub Actions runs (`cargo-about` notices across all four targets, `otool -l` `minos 13.0`, Rosetta `x86_64` smoke check, populated macOS `system.json`), record job wall times in [`docs/plans/logs/0175.md`](../plans/done/logs/0175.md) and `docs/nfr.md` §7, and log any physical-Mac report zip when received.
 **Pick up:** next live macOS CI / physical-Mac verification pass.
 
 ## Native OS file dialogs, Wayland clipboard paste and `.vox` drag-and-drop in `svet-editor` (owner, 2026-12-21, updated 2026-12-22)

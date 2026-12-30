@@ -21,7 +21,9 @@
 // The plan and status caps warn until FAIL_FROM and fail from that date on, so the plans
 // over them today are cut in that week rather than in the commit that adds the gate.
 //
-// Usage:  node scripts/check-plan-size.mjs [root] [--today YYYY-MM-DD]
+// Usage:  node scripts/check-plan-size.mjs [root] [--today YYYY-MM-DD] [--all]
+// By default, skips `docs/plans/done/` files unless `--all` is passed, `root` is a seeded
+// fixture, or a `done/` file appears in `git status --porcelain` or `HEAD~1..HEAD`.
 // Exit 0 = no finding; warnings, if any, are printed as `warning: <file> -> ...` (the What
 // paragraphs over the cap one line per plan, naming each one's line and words). Exit 1 = one
 // line per finding:
@@ -34,7 +36,7 @@
 // on an ordinary run. `--today` stands in for the date (the self-test reads both sides of
 // FAIL_FROM); scripts/check-plan-size.test.mjs asserts the fixture's findings and warnings.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve, sep, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -56,8 +58,45 @@ export function localDate(d = new Date()) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-function planFiles(root) {
-  return execFileSync("git", ["ls-files", "-z"], {
+function touchedDonePlans(root) {
+  const touched = new Set();
+  try {
+    const status = execFileSync("git", ["status", "--porcelain", "-z", "--", "docs/plans/done/"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const parts = status.split("\0").filter(Boolean);
+    for (let i = 0; i < parts.length; i++) {
+      const entry = parts[i];
+      const xy = entry.slice(0, 2);
+      const p = entry.slice(3);
+      if (/^docs\/plans\/done\/\d{4}-[^/]+\.md$/.test(p)) touched.add(p);
+      if (xy.startsWith("R") || xy.startsWith("C")) i++; // skip old path in porcelain -z
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const headDiff = execFileSync(
+      "git",
+      ["diff", "--name-only", "HEAD~1", "HEAD", "--", "docs/plans/done/"],
+      { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    );
+    for (const p of headDiff.split("\n").filter(Boolean)) {
+      if (/^docs\/plans\/done\/\d{4}-[^/]+\.md$/.test(p)) touched.add(p);
+    }
+  } catch {
+    // single-commit repo or shallow clone without HEAD~1
+  }
+  return touched;
+}
+
+function planFiles(root, { all = false } = {}) {
+  const rootIsSeeded = root === SEEDED || root.startsWith(SEEDED + sep);
+  const scanAllDone = all || rootIsSeeded;
+  const touchedDone = scanAllDone ? null : touchedDonePlans(root);
+  return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     cwd: root,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
@@ -66,8 +105,9 @@ function planFiles(root) {
     .split("\0")
     .filter((p) => p && /^docs\/plans\/(done\/)?\d{4}-[^/]+\.md$/.test(p))
     .filter((p) => {
+      if (!scanAllDone && p.startsWith("docs/plans/done/") && !touchedDone.has(p)) return false;
       const abs = resolve(root, p);
-      const rootIsSeeded = root === SEEDED || root.startsWith(SEEDED + sep);
+      if (!existsSync(abs)) return false;
       return rootIsSeeded || !abs.startsWith(SEEDED + sep);
     })
     .sort();
@@ -104,9 +144,9 @@ export function whatParagraphs(lines) {
 }
 
 /** The findings and warnings of `root` on `today`. */
-export function check(root = REPO_ROOT, today = localDate()) {
+export function check(root = REPO_ROOT, today = localDate(), { all = false } = {}) {
   const failing = today >= FAIL_FROM;
-  const files = planFiles(root);
+  const files = planFiles(root, { all });
   const findings = [];
   const warnings = [];
   const dated = (msg) => (failing ? findings : warnings).push(msg);
@@ -149,11 +189,13 @@ export function check(root = REPO_ROOT, today = localDate()) {
 function main(args) {
   let root = REPO_ROOT;
   let today = localDate();
+  let all = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--today") today = args[++i];
+    else if (args[i] === "--all") all = true;
     else root = resolve(args[i]);
   }
-  const { findings, warnings, logged, active, failing } = check(root, today);
+  const { findings, warnings, logged, active, failing } = check(root, today, { all });
   for (const w of warnings) console.log(`warning: ${w}`);
   if (warnings.length && !failing) {
     console.log(`(the plan and status caps fail from ${FAIL_FROM}; the What cap only warns)`);

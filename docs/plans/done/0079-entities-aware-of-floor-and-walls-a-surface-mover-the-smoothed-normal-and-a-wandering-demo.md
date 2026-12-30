@@ -842,7 +842,7 @@ unchanged (ADR-0050).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the surface mover in `vxe-sim` | dev | done; readings in [`logs/0079.md`](../logs/0079.md) | bc04beb4 |
+| 1: the surface mover in `vxe-sim` | dev | done; readings in [`logs/0079.md`](logs/0079.md) | bc04beb4 |
 | 2: the smoothed normal in `vxe-world`, the frame in `vxe-entity` | dev | done; done-when 8 per the 2026-11-17 amendment | 7661676e, committed with this row |
 | 3: the body and the stride in the `.rig` | dev | done | 8c0b26d4 |
 | 4: the fly-through's demo | dev | done; done-whens 1 to 8, readings in the log | e1894054 |

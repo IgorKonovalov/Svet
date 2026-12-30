@@ -641,7 +641,7 @@ The "go" is given (owner, 2026-11-10: "move all draft plans to approved").
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: `vxe-entity`: models, poses in fixed point, and the ray query | dev | done; names and readings in [logs/0062.md](../logs/0062.md) | bc80246 |
+| 1: `vxe-entity`: models, poses in fixed point, and the ray query | dev | done; names and readings in [logs/0062.md](logs/0062.md) | bc80246 |
 | 2: The mirror and the primary hit | dev | done; names, packing and keys in the readings log | 70bdec7 |
 | 3: Light, shadow and emission | dev | done; readings in the readings log | 31c7540 |
 | 4: Motion | dev | done; the fresh bit's place, the keys and the readings in the readings log | 12f1a62 |

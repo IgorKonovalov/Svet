@@ -16,6 +16,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isSparsePrefixSkipped } from "./check-images.mjs";
 import {
   CURATED_SHOTS,
   HERO_SHOT_ID,
@@ -559,6 +560,17 @@ function checkThemeTokens(root, findings) {
 export async function checkSite(root = REPO_ROOT) {
   const t0 = performance.now();
   const findings = [];
+  const siteSparse = isSparsePrefixSkipped(root, "site/");
+  const imagesSparse = isSparsePrefixSkipped(root, "docs/images/");
+  if (siteSparse || imagesSparse) {
+    checkAppYamlSparse(root, siteSparse, findings);
+    return {
+      ok: findings.length === 0,
+      skippedSparse: true,
+      findings,
+      ms: performance.now() - t0,
+    };
+  }
   checkPackageJson(root, findings);
   checkSiteSources(root, findings);
   checkThemeTokens(root, findings);
@@ -575,7 +587,19 @@ export async function checkSite(root = REPO_ROOT) {
     findings.push(`sync-site --check: ${err.message}`);
   }
 
-  return { ok: findings.length === 0, findings, ms: performance.now() - t0 };
+  return { ok: findings.length === 0, skippedSparse: false, findings, ms: performance.now() - t0 };
+}
+
+/** Check `.do/app.yaml` when `site/` or `docs/images/` is sparse-skipped (`site/Dockerfile` skipped if `site/` is sparse). */
+function checkAppYamlSparse(root, siteSparse, findings) {
+  if (!siteSparse) {
+    checkAppYaml(root, findings);
+    return;
+  }
+  const yamlPath = join(root, ".do", "app.yaml");
+  if (!existsSync(yamlPath)) {
+    findings.push(".do/app.yaml: missing DigitalOcean App Platform spec");
+  }
 }
 
 async function main(argv) {
@@ -586,7 +610,11 @@ async function main(argv) {
     console.error(`${res.findings.length} finding(s)`);
     return 1;
   }
-  console.log(`site hygiene clean (${res.ms.toFixed(0)} ms)`);
+  console.log(
+    res.skippedSparse
+      ? `site hygiene skipped (site/ or docs/images/ sparse-skipped, 0 modified paths; ${res.ms.toFixed(0)} ms)`
+      : `site hygiene clean (${res.ms.toFixed(0)} ms)`,
+  );
   return 0;
 }
 

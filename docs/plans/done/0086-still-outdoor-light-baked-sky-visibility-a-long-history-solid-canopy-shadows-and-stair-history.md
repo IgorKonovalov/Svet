@@ -3250,7 +3250,7 @@ section 2 records the result at the close.
 > resume notes go to the plan's readings log, `docs/plans/logs/0086.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings, gates and attempts: [`logs/0086.md`](../logs/0086.md).
+Readings, gates and attempts: [`logs/0086.md`](logs/0086.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

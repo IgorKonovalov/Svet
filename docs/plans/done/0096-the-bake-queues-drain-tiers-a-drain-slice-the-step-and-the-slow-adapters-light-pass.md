@@ -806,7 +806,7 @@ names or hands over the 461 no-record pixels. If 0095 is still open when the lan
 Phase 8 ran on 2026-11-22 from 21:19 to 21:29 on the dev box, release `1844a99b`
 (`live/bin96`), a window of 2530 x 1378 (internal 1687 x 919 at FSR 2's 1.5), on mains under
 the performance power profile. The numbers per run are in the readings log
-([logs/0096.md](../logs/0096.md), "Phase 8").
+([logs/0096.md](logs/0096.md), "Phase 8").
 
 ### The verdict, item by item
 
@@ -1588,7 +1588,7 @@ chunk (8 192 chunks at the cap: under 200 KB).
 > resume notes go to the plan's readings log, `docs/plans/logs/0096.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings log: [logs/0096.md](../logs/0096.md).
+Readings log: [logs/0096.md](logs/0096.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

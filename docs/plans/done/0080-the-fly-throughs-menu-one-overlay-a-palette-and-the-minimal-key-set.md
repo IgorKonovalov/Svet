@@ -674,7 +674,7 @@ No `docs/nfr.md` figure moves; every figure here is a **guess** until Phase 2 re
 > notes go to the plan's readings log, `docs/plans/logs/0080.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings and gate counts: [`logs/0080.md`](../logs/0080.md).
+Readings and gate counts: [`logs/0080.md`](logs/0080.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

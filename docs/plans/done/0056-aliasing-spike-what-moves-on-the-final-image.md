@@ -479,7 +479,7 @@ The owner, 2026-11-03: "approve, go with recommended".
 | 3: Candidates, costs and the window's toggles | dev | done | 136b123 |
 | 4: The owner's window | human | done; verdict in the log | committed with this row |
 
-Readings, gates and attempts: [`logs/0056.md`](../logs/0056.md).
+Readings, gates and attempts: [`logs/0056.md`](logs/0056.md).
 
 ### Notes
 

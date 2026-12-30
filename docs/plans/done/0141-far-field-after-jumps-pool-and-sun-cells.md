@@ -6,7 +6,7 @@
 > **Related ADRs:** ADR-0116, ADR-0095, ADR-0112; none new
 > **Runs:** after Plan 0139 closes, from main.
 > **Source:** Plan 0139's Phases 9, 10 and 5, moved whole on 2026-12-13 by the owner's rule
-> that a lane lives at most two days ([its log](../logs/0139.md), the split and the cut).
+> that a lane lives at most two days ([its log](logs/0139.md), the split and the cut).
 > **Readings** go in `docs/plans/logs/0141.md`.
 
 ## TL;DR
@@ -28,7 +28,7 @@ jumps away and back with every level whole behind the camera.
   9 332 to 23 219 chunks. Read in code, not yet counted: `QuadRanges` keeps a free list a
   bin, and a range freed in one bin never serves another.
 - **The sun cell.** Where no layer holds a computed cell, `lit_read` and
-  `store_own_visibility` answer fully lit ([Plan 0139's log](../logs/0139.md), "The sun term
+  `store_own_visibility` answer fully lit ([Plan 0139's log](logs/0139.md), "The sun term
   where no cell is computed"). While the far field fills, a far hit under a caster is
   bright until its tile is computed. Seen in Plan 0139's window 0139a (2026-12-13): on the
   jump back the far canyon slopes showed no cast shadow for a few seconds while loading, then

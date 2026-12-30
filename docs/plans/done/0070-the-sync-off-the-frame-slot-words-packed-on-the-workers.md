@@ -446,13 +446,13 @@ A figure without a measurement above is a proposal; Phase 5 reads it, Phase 7 wr
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the sync's stages on the clock | dev | done; the stop rule tripped, the lane waits for an amendment ([log](../logs/0070.md)) | `7493526` (code); `3926018` (readings) |
-| 2: the stage clock per chunk, and the base re-read | dev | done; the stop rule held ([log](../logs/0070.md)) | `bdca60a` (code); `6c1f9f5` (readings) |
-| 3: the rescan set dense | dev | done ([log](../logs/0070.md)) | `297e7a9` (code); `56538e0` (readings) |
-| 4: the light walks on change | dev | done ([log](../logs/0070.md)) | `ef0b55c` (code); `439176c` (readings) |
-| 5: the readings against the base | dev | done; the 16.6 ms goal missed, the next stage named ([log](../logs/0070.md)) | `8b64695`; tip gate `963e972` |
-| 6: the owner's window | human | done 2026-11-13: TIP slightly better fps, picture unchanged; no stop ([log](../logs/0070.md)) | `c712dbf` |
-| 7: the lines and the bookkeeping | dev | done; the gate at the merged tip is in the close block ([log](../logs/0070.md)) | `523b463`; merge `12e398a`; close block committed with this row |
+| 1: the sync's stages on the clock | dev | done; the stop rule tripped, the lane waits for an amendment ([log](logs/0070.md)) | `7493526` (code); `3926018` (readings) |
+| 2: the stage clock per chunk, and the base re-read | dev | done; the stop rule held ([log](logs/0070.md)) | `bdca60a` (code); `6c1f9f5` (readings) |
+| 3: the rescan set dense | dev | done ([log](logs/0070.md)) | `297e7a9` (code); `56538e0` (readings) |
+| 4: the light walks on change | dev | done ([log](logs/0070.md)) | `ef0b55c` (code); `439176c` (readings) |
+| 5: the readings against the base | dev | done; the 16.6 ms goal missed, the next stage named ([log](logs/0070.md)) | `8b64695`; tip gate `963e972` |
+| 6: the owner's window | human | done 2026-11-13: TIP slightly better fps, picture unchanged; no stop ([log](logs/0070.md)) | `c712dbf` |
+| 7: the lines and the bookkeeping | dev | done; the gate at the merged tip is in the close block ([log](logs/0070.md)) | `523b463`; merge `12e398a`; close block committed with this row |
 
 ### Notes
 
@@ -534,7 +534,7 @@ headless benches of Phase 5 never read it over 2.5 ms. Not attributed.
   walks", beside the rewritten "Slot words packed on the workers"; `docs/nfr.md` section 5
   gains a residency bullet beside section 2's note.
 
-Readings, gate counts and attempts: [`docs/plans/logs/0070.md`](../logs/0070.md).
+Readings, gate counts and attempts: [`docs/plans/logs/0070.md`](logs/0070.md).
 
 ### Close triggers
 

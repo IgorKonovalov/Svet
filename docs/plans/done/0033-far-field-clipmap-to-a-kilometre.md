@@ -1,7 +1,7 @@
 # 0033: The far field: a clipmap of three coarse chunk levels to about 1 km
 
 > **Status:** done (2026-12-11): the far field to 1 km, rasterised in every profile; misses on the RENOIR's rings and the RTX hit pass recorded
-> **Cut 2026-12-04 to 2026-12-08 (architect):** text moved verbatim to [logs/0033.md](../logs/0033.md) ("Moved from the
+> **Cut 2026-12-04 to 2026-12-08 (architect):** text moved verbatim to [logs/0033.md](logs/0033.md) ("Moved from the
 > plan"); the file before is at `a7fba72b`. The one rewrite (owner, 2026-12-04) follows Phase 14, for the raster.
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md)
@@ -734,7 +734,7 @@ An amendment rewrites its phase in place and leaves a row here; `a7fba72b` holds
 > and unmet done-whens are **always** disclosed. Readings, gate counts, attempts, notes and resume notes go to the
 > readings log.
 
-Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](../logs/0033.md).
+Readings, gate counts, attempts and the notes on briefs 1a to 5: [logs/0033.md](logs/0033.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

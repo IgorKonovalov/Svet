@@ -34,7 +34,7 @@ thing seen is Phase 1's sheet: the same canyon wall under today's lift, each arm
   are `arms.sh` and `offsets.sh` beside the images.
 - **The history.** These are the own-cell parity stripes Plan 0086's call 1 lifted over
   ([its decision](0086-still-outdoor-light-baked-sky-visibility-a-long-history-solid-canopy-shadows-and-stair-history.md);
-  [`logs/0100.md`](../logs/0100.md), "The lift, 2.5 voxels"). The lift covers grid-aligned walls
+  [`logs/0100.md`](logs/0100.md), "The lift, 2.5 voxels"). The lift covers grid-aligned walls
   and terraces. The sky term got a smoothed-normal fix for the same class (Plan 0086 Phase 13,
   `SkyNormal::Smoothed`); the key term never did. No regression commit exists.
 - **Consumer need:** a stable image with no crawl (owner, 2026-11-03). No `nfr.md` budget
@@ -192,7 +192,7 @@ last question with this fix and leaves under Plan 0133 Phase 6, not here.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the arms read | dev | done; readings in [`logs/0134.md`](../logs/0134.md) Phase 1; arms on `--light-hooks liftshading,liftwallown` (deviation); `face` against main not bit-identical (main against itself is not) | 26f9064e, 7b037586 |
+| 1: the arms read | dev | done; readings in [`logs/0134.md`](logs/0134.md) Phase 1; arms on `--light-hooks liftshading,liftwallown` (deviation); `face` against main not bit-identical (main against itself is not) | 26f9064e, 7b037586 |
 | 2: the picked arm becomes the rule | dev | done; `wall-own` picked by the orchestrator under Q2(a); the new test's wall steps one across per two along, not 45 degrees (deviation: a 45-degree wall does not bite); no golden moved | committed with this row |
 | 3: the owner's window | human | flown 2026-12-05; the distant shimmer routed to 0033 brief 11b (amendment 2026-12-06); the owner's word on the reported wall pending | ce840004 |
 

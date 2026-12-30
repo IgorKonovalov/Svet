@@ -582,7 +582,7 @@ impl GpuWorld { pub fn voxel_size(&self) -> f32; }
 | 10: the guide, the CHANGELOG, the plans on old names | dev | done | `43712c81` |
 | 11: the render objects hold their device and queue | dev | done | `017713bb` |
 
-Readings and gate counts: [logs/0125.md](../logs/0125.md).
+Readings and gate counts: [logs/0125.md](logs/0125.md).
 
 ### Notes
 

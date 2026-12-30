@@ -676,7 +676,7 @@ Determinism is not touched: everything is in `vxe-render`.
 | 3: Experiment B, the world-space emissive cache | dev | done; tables in; gate at the tip green | 7313d0a, c9ce8c9 (code), 42e2934 (digests), committed with this row |
 | 4: The owner's call in the window | human | done; verdict in the log | committed with this row |
 
-Readings and attempts: [`logs/0051.md`](../logs/0051.md).
+Readings and attempts: [`logs/0051.md`](logs/0051.md).
 
 ### Notes
 

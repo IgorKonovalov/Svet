@@ -57,7 +57,7 @@
 > [ADR-0055](../../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md)
 > (the settings row this adds)
 > **Source:** the owner's diagnosis window of 2026-11-21 (his words in
-> [`logs/0098.md`](../logs/0098.md)) and the rule agreed that evening: no new wobble plan until
+> [`logs/0098.md`](logs/0098.md)) and the rule agreed that evening: no new wobble plan until
 > one switch combination in the window reads calm, and the plan ships that combination.
 
 ## TL;DR
@@ -113,7 +113,7 @@ render scale.
 
 ## Amendment at W1 (2026-11-22; architect, owner confirm owed where marked)
 
-W1 ran in two sittings on 2026-11-22; the owner's words are in [`logs/0098.md`](../logs/0098.md)
+W1 ran in two sittings on 2026-11-22; the owner's words are in [`logs/0098.md`](logs/0098.md)
 ("Phase 3: W1's verdicts"), with the leak window's and the Plan 0097 lane's finding beside
 them. What they settle, and what they do not:
 
@@ -157,7 +157,7 @@ wobble rig's forest, its leaf fill and its fly lengths stay as they are.
 ## Amendment at the Phase 6 readings (2026-11-23; architect, owner confirm owed)
 
 Phase 6 built what it was written to build and the pop did not move
-([`logs/0098.md`](../logs/0098.md), "Phase 6 readings"): `landing fade` changes no stop pair by
+([`logs/0098.md`](logs/0098.md), "Phase 6 readings"): `landing fade` changes no stop pair by
 more than 0.07 points (`calm,pin` 15.57 % off, 15.59 % on; fly 20: 36.72 % both), every pop
 falls in a frame where one block lands over the fallback chain, and every such landing reads
 0 changed cells. The W1 amendment guessed the pop was a store word (the key words); that guess
@@ -213,7 +213,7 @@ reading agrees, the cast is cost with no image; skipping it is a followup, not t
 
 W2 ran on 2026-11-23 (`live/session98b.sh`, `live/bin98b` at `925859c9`; its runs 6 and 7 on
 Plan 0096's binary, which holds none of this plan's picks). The owner's words are in
-[`logs/0098.md`](../logs/0098.md) ("Phase 7: W2's verdicts"). The verdicts are his; the causes
+[`logs/0098.md`](logs/0098.md) ("Phase 7: W2's verdicts"). The verdicts are his; the causes
 named below are suspects until Phases 8 and 9 read them.
 
 | question | W2's answer | what follows |
@@ -290,7 +290,7 @@ is read before it is parked.
 
 ## Amendment at Phase 4's findings (2026-11-23; architect's rulings, owner confirm owed)
 
-Phases 8, 9 and 4 are in ([`logs/0098.md`](../logs/0098.md), their sections). The dev agents
+Phases 8, 9 and 4 are in ([`logs/0098.md`](logs/0098.md), their sections). The dev agents
 reported six findings. **Every ruling here is the architect's; the owner has not spoken on
 any of them.** The four that loosen or move a bar, or touch what the owner accepted by eye,
 are listed again under "Questions for the owner", each with a recommended option; the lane
@@ -472,7 +472,7 @@ for a broken sun.
 
 W3 ran on the evening of 2026-11-23 (`live/session98c.sh`, `live/bin98d` at `248d64db`: the
 calm picks as defaults, `dig hold` on; stills under `live/window98c/`). The owner's words are
-in [`logs/0098.md`](../logs/0098.md) ("Phase 10: W3's verdicts"). **The verdicts are his and
+in [`logs/0098.md`](logs/0098.md) ("Phase 10: W3's verdicts"). **The verdicts are his and
 binding. The mechanisms named below are the architect's reading of the code and are suspects
 until a reading names them** (Phase 14's step 1 for the dig, the follow-on plan's for the
 rest). The routing in "What closes this plan" is the architect's recommendation; the lane
@@ -692,7 +692,7 @@ next free plan number at drafting; one plan, three subjects, in this order):
 
 Phase 15 ran on 2026-11-24 (`live/session98d.sh`, `live/bin98f` at `d967db57`: Phase 14's
 held value from 12 near rays as the default; stills and the orchestrator's record under
-`live/window98d/`, the owner's words in [`logs/0098.md`](../logs/0098.md), "Phase 15: window
+`live/window98d/`, the owner's words in [`logs/0098.md`](logs/0098.md), "Phase 15: window
 98d's verdicts"). **The verdicts and the decision to keep this plan open for the dig are the
 owner's. The mechanisms below are the architect's reading of the code at `f7c71266` and are
 suspects until Phase 16's step 1 reads them.**
@@ -2003,7 +2003,7 @@ pub struct Lighting {
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. **The phases
 > above are the contract. This section records what happened.** Observations, never
-> conclusions. Readings, attempts and resume notes go to [`logs/0098.md`](../logs/0098.md).
+> conclusions. Readings, attempts and resume notes go to [`logs/0098.md`](logs/0098.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

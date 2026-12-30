@@ -20,7 +20,7 @@
 > (the settings rows)
 > **Source:** [Plan 0098](0098-a-calm-light-by-default-no-screen-history-smooth-sources-to-the-mid-range-and-the-fsr-2-turn.md)'s
 > window W3 (2026-11-23) and its "Amendment at W3", which outlines this plan; the owner's
-> words are in [`logs/0098.md`](../logs/0098.md) ("Phase 10: W3's verdicts"), the stills in that
+> words are in [`logs/0098.md`](logs/0098.md) ("Phase 10: W3's verdicts"), the stills in that
 > lane's untracked `live/window98c/`.
 
 ## TL;DR
@@ -557,19 +557,19 @@ says otherwise; 3, 4 and 5, the recommended options.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The key shadow at the face's centre | dev | built; the stop rule holds (neither arm closes half the distance at a still camera at either pose); readings in [`logs/0100.md`](../logs/0100.md) | `569bb5f4` |
-| 1b: The split of "none", the key shadow at the pixel's centre | dev | built (`centre`); `key_filter` not built by step 1's rule; the restated stop rule holds (no arm, `calm,full,nofilter` included, closes half the distance in every judged bin); readings in [`logs/0100.md`](../logs/0100.md) | committed with this row |
+| 1: The key shadow at the face's centre | dev | built; the stop rule holds (neither arm closes half the distance at a still camera at either pose); readings in [`logs/0100.md`](logs/0100.md) | `569bb5f4` |
+| 1b: The split of "none", the key shadow at the pixel's centre | dev | built (`centre`); `key_filter` not built by step 1's rule; the restated stop rule holds (no arm, `calm,full,nofilter` included, closes half the distance in every judged bin); readings in [`logs/0100.md`](logs/0100.md) | committed with this row |
 | 2: The bake's key ray at its cap | dev | done: the closed cave's floor reads key 0 on 64 of 64, the open one 255 on 64, the slab's 64 lit before and after, the rule's 9 chunks equal the job's; no test's bytes moved | committed with this row |
-| 3: The coarse tier's wobble, a reading | dev | read; the stop rule holds (held coarse 0.01 % at weight 0 a still pair, landed 0.00 %, both adapters; what moves is the landings); readings in [`logs/0100.md`](../logs/0100.md) | committed with this row |
+| 3: The coarse tier's wobble, a reading | dev | read; the stop rule holds (held coarse 0.01 % at weight 0 a still pair, landed 0.00 %, both adapters; what moves is the landings); readings in [`logs/0100.md`](logs/0100.md) | committed with this row |
 | 4: The coarse tier held still | dev | not built: Phase 3's stop rule (the pose does not hold the fault) | |
-| 5: Sun under cover, the candidates read | dev | read; the stop rule fires (the horizon reads 1 where the reference reads under 0.5 on more faces than the ramp holds: W1's pose 1 054 against 480, the slot 146 against 62; W3's 5 against 63); readings in [`logs/0100.md`](../logs/0100.md) | committed with this row |
-| 5b: The horizon walked whole, the lift's hole read | dev | step 1 read (CPU); neither stop rule fires (the levelled walk's lit reads at most 3.25 times `march`'s, w3; both lift rows read new dark at the terraces); the contact rows are question 7's figures; readings in [`logs/0100.md`](../logs/0100.md); step 2 built (`lighting.key_horizon march|walk`, the three-level walk, the coarse levels in rows under the column map): the shader's `walk` is the CPU's within 2/255 on 100 % of lighting pixels at slot and w3, 99.29 % at w1 (the march's mismatch kind again, 1 404 px); RENOIR temporal +0.10 to +0.16 ms; readings in [`logs/0100.md`](../logs/0100.md) | committed with this row |
-| 6: Sun under cover, the arms | dev | built (`lighting.key_cover off\|ray\|record\|ray-record`, defaults unchanged: the golden binaries 66 of 66; the settings-rows walk reads it live at `ray-record`); read at Phase 5's three poses under `march` and `walk` off the rendered frames, still and after a turn, the record's landing, the pass times; readings in [`logs/0100.md`](../logs/0100.md) | `3221f224`, the readings with this row |
-| 7: The window rehearsed headless | dev | done: `live/session100.sh` (untracked draft, 17 launches) rehearsed on the RTX and the RENOIR off `live/bin7/flythrough` (`b36a5232`); no loud line on the final sheets; every launch at least 36 fps headless on its adapter; 1b moved to 1280 x 720, 3c and 4d dropped; readings in [`logs/0100.md`](../logs/0100.md) | `b36a5232` (`--eye`), the readings committed with this row |
-| 8: The owner's window | human | ran 2026-11-25: no pick on the terraces, the trunks closed with no change, `ray-record` rejected, the rest in "Amended 2026-11-25 (architect, after the window)"; verdicts in [`logs/0100.md`](../logs/0100.md) | |
-| 8b: The wobble in the owner's move, split by stage | dev | three poses read; ordering 1 shown only at the canopy (terraces: shadowed over sunlit; the still's pose: no sunlit pixel under `calm`), orderings 2 and 3 not shown; the canopy's rows name the hard term at the internal rate (`full` closes 22 % flying); the slot's pose withdrawn, not run ("Amended 2026-11-25 (architect, Phase 8b did not reproduce the window)"; row marked by the architect at the close); readings in [`logs/0100.md`](../logs/0100.md) | `e78005f3` |
+| 5: Sun under cover, the candidates read | dev | read; the stop rule fires (the horizon reads 1 where the reference reads under 0.5 on more faces than the ramp holds: W1's pose 1 054 against 480, the slot 146 against 62; W3's 5 against 63); readings in [`logs/0100.md`](logs/0100.md) | committed with this row |
+| 5b: The horizon walked whole, the lift's hole read | dev | step 1 read (CPU); neither stop rule fires (the levelled walk's lit reads at most 3.25 times `march`'s, w3; both lift rows read new dark at the terraces); the contact rows are question 7's figures; readings in [`logs/0100.md`](logs/0100.md); step 2 built (`lighting.key_horizon march|walk`, the three-level walk, the coarse levels in rows under the column map): the shader's `walk` is the CPU's within 2/255 on 100 % of lighting pixels at slot and w3, 99.29 % at w1 (the march's mismatch kind again, 1 404 px); RENOIR temporal +0.10 to +0.16 ms; readings in [`logs/0100.md`](logs/0100.md) | committed with this row |
+| 6: Sun under cover, the arms | dev | built (`lighting.key_cover off\|ray\|record\|ray-record`, defaults unchanged: the golden binaries 66 of 66; the settings-rows walk reads it live at `ray-record`); read at Phase 5's three poses under `march` and `walk` off the rendered frames, still and after a turn, the record's landing, the pass times; readings in [`logs/0100.md`](logs/0100.md) | `3221f224`, the readings with this row |
+| 7: The window rehearsed headless | dev | done: `live/session100.sh` (untracked draft, 17 launches) rehearsed on the RTX and the RENOIR off `live/bin7/flythrough` (`b36a5232`); no loud line on the final sheets; every launch at least 36 fps headless on its adapter; 1b moved to 1280 x 720, 3c and 4d dropped; readings in [`logs/0100.md`](logs/0100.md) | `b36a5232` (`--eye`), the readings committed with this row |
+| 8: The owner's window | human | ran 2026-11-25: no pick on the terraces, the trunks closed with no change, `ray-record` rejected, the rest in "Amended 2026-11-25 (architect, after the window)"; verdicts in [`logs/0100.md`](logs/0100.md) | |
+| 8b: The wobble in the owner's move, split by stage | dev | three poses read; ordering 1 shown only at the canopy (terraces: shadowed over sunlit; the still's pose: no sunlit pixel under `calm`), orderings 2 and 3 not shown; the canopy's rows name the hard term at the internal rate (`full` closes 22 % flying); the slot's pose withdrawn, not run ("Amended 2026-11-25 (architect, Phase 8b did not reproduce the window)"; row marked by the architect at the close); readings in [`logs/0100.md`](logs/0100.md) | `e78005f3` |
 | 8c: The slot's blink, a reading | dev | replaced by Phase 8b's slot pose (the owner's answer to question 9), which was then withdrawn: not run (row marked by the architect at the close) | |
-| 9: The close on what the window picked (rewritten) | dev | done under question 8 (c): no default moved, no golden re-blessed; `ray-record` and `centre` withdrawn; the penumbra under `key far column` built through `key_approach_at` (wider than item 3's one clause, which fails frame 1: disclosed in [`logs/0100.md`](../logs/0100.md)); the length check an equality; tip gate 1385 passed, 1419.6 s loaded | `29d08395`, `bd222fe4`, `c5316ca7`, `52f504e7` |
+| 9: The close on what the window picked (rewritten) | dev | done under question 8 (c): no default moved, no golden re-blessed; `ray-record` and `centre` withdrawn; the penumbra under `key far column` built through `key_approach_at` (wider than item 3's one clause, which fails frame 1: disclosed in [`logs/0100.md`](logs/0100.md)); the length check an equality; tip gate 1385 passed, 1419.6 s loaded | `29d08395`, `bd222fe4`, `c5316ca7`, `52f504e7` |
 
 ### Notes
 
@@ -700,7 +700,7 @@ _(Empty at draft time.)_
 
 Phase 1 met its stop rule. By the house rule (owner, 2026-11-24) this is a reading of what the
 mechanism waits on and what the bar measures, not a further variant. The long form, with file
-and line, is in [`logs/0100.md`](../logs/0100.md), "The architect's code reading after Phase 1's
+and line, is in [`logs/0100.md`](logs/0100.md), "The architect's code reading after Phase 1's
 stop". Nothing was run; each expectation is a guess until Phase 1b reads it.
 
 **Findings.**
@@ -817,7 +817,7 @@ holds the terraces' shadow still. What then?
 Phase 5 met its stop rule: the horizon reads lit where the reference reads shadow on more
 faces than its ramp holds, at W1's pose and at the slot. This is a reading of the code the
 tables stand on, with nothing run; the long form, with file and line, is in
-[`logs/0100.md`](../logs/0100.md), "The architect's code reading after Phase 5's stop".
+[`logs/0100.md`](logs/0100.md), "The architect's code reading after Phase 5's stop".
 ADR-0084 is amended with it (it is proposed, not accepted).
 
 **Findings.**
@@ -956,7 +956,7 @@ plan removes it.** The plan stops building variants: two readings with no produc
 (Phases 8b and 8c), then a close on what the window picked (Phase 9, rewritten below). The
 wobble and the missing near shadow go to a follow-on plan the architect drafts from Phase
 8b's table. The owner's words, verbatim, and the code reading behind every line here are in
-[`logs/0100.md`](../logs/0100.md), "Phase 8: The owner's window" and "The architect's code
+[`logs/0100.md`](logs/0100.md), "Phase 8: The owner's window" and "The architect's code
 reading after the window". Nothing was run for this amendment.
 
 ### What the window said, by subject
@@ -1347,7 +1347,7 @@ The slot's pose is not run. Plan 0100 closes on Phase 9 alone, and the wobble go
 follow-on plan, whose first phases are written here: a clip of the owner's move that he
 watches and answers "yes, that is it, there" or "no", and only then a measure, built on the
 frames he judged.** Nothing was run for this section. The table and the dev's cautions are in
-[`logs/0100.md`](../logs/0100.md), "Phase 8b"; the rig is
+[`logs/0100.md`](logs/0100.md), "Phase 8b"; the rig is
 `apps/flythrough/tests/gpu_wobble/owner_move.rs`; the stills cited are under the lane's
 untracked `live/p8b/stills/`.
 
@@ -1637,7 +1637,7 @@ first, a measure only after it ranks what he ranked.
 Phase 8b's dev found that the earlier rigs step the live queue in frames that are not read
 back, with no device wait; the queue's own poll does not block, so on a fast adapter the
 frames outrun the bake and most steps find the submits in flight. The review read each rig
-(`apps/flythrough/tests/gpu_wobble/`); the long form is in [`logs/0100.md`](../logs/0100.md),
+(`apps/flythrough/tests/gpu_wobble/`); the long form is in [`logs/0100.md`](logs/0100.md),
 "The close review: the readings taken with no device wait".
 
 - **Bake state unknown (likely largely unbaked):** the terraces rig and the wobble rig's

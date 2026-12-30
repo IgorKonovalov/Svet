@@ -22,7 +22,7 @@
 > rule 3 (one fade a landing), ADR-0083 (Plan 0099, the bake thread).
 > **Source:** `docs/backlog.md`, "The record by rule at every opening, and the bake's key ray
 > at its cap"; Plan 0096's sections "Phase 10", "Phase 10 after its reading" and "The close";
-> the readings in [`logs/0096.md`](../logs/0096.md), "Phase 10a" and "Phase 10c".
+> the readings in [`logs/0096.md`](logs/0096.md), "Phase 10a" and "Phase 10c".
 
 ## TL;DR
 
@@ -754,11 +754,11 @@ job).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The audit and the re-read, no behaviour change | dev | done: 0 blocks differ in every case on all runs, both forests over the 10 % job line ([readings log](../logs/0101.md)) | wip `67062697`; the readings `30e771b9` |
-| 2: The rule at every opening | dev | done: the rule on every ready candidate; CPU tests (1)-(3), two soak-born lavapipe rigs (4) ([readings log](../logs/0101.md)) | `85bf694d` |
-| 3: The readings on both adapters, the audit at the tip, and the documents | dev | done but (5): audit 0 differ on four runs, the step under the base, gate 1 443 of 1 443; the bytes not read ([readings log](../logs/0101.md)) | `5312afb7` |
-| 4: The fix pass | dev | done: (a) the verdict read at the push, (b) the border faces, each red then green; (c) the hash line, RTX forest 3 lockstep and 3 thread runs zero the same 3 589 chunks, every hash equal, thread audit 0 differ, step B p50 -6.9 to +5.6 % of the base ([readings log](../logs/0101.md)) | (a) `1c85d787`; (b) `11445eb6`; (c) `2c1b860f`, `fca23ca9`, readings committed with this row |
-| 5: The pool counts a ruled chunk awaiting its block as in a job | dev | done: both tests red on `9838fb4d`'s code (test 2 red in release too, `zeroed` 2), green with `ruled` in `sync_pool`'s job set ([readings log](../logs/0101.md)) | `248f1511` |
+| 1: The audit and the re-read, no behaviour change | dev | done: 0 blocks differ in every case on all runs, both forests over the 10 % job line ([readings log](logs/0101.md)) | wip `67062697`; the readings `30e771b9` |
+| 2: The rule at every opening | dev | done: the rule on every ready candidate; CPU tests (1)-(3), two soak-born lavapipe rigs (4) ([readings log](logs/0101.md)) | `85bf694d` |
+| 3: The readings on both adapters, the audit at the tip, and the documents | dev | done but (5): audit 0 differ on four runs, the step under the base, gate 1 443 of 1 443; the bytes not read ([readings log](logs/0101.md)) | `5312afb7` |
+| 4: The fix pass | dev | done: (a) the verdict read at the push, (b) the border faces, each red then green; (c) the hash line, RTX forest 3 lockstep and 3 thread runs zero the same 3 589 chunks, every hash equal, thread audit 0 differ, step B p50 -6.9 to +5.6 % of the base ([readings log](logs/0101.md)) | (a) `1c85d787`; (b) `11445eb6`; (c) `2c1b860f`, `fca23ca9`, readings committed with this row |
+| 5: The pool counts a ruled chunk awaiting its block as in a job | dev | done: both tests red on `9838fb4d`'s code (test 2 red in release too, `zeroed` 2), green with `ruled` in `sync_pool`'s job set ([readings log](logs/0101.md)) | `248f1511` |
 
 ### Notes
 

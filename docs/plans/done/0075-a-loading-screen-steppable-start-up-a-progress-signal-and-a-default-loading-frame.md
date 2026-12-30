@@ -388,7 +388,7 @@ Answered by the owner at the go, 2026-11-15 (Amended 2026-11-15 (owner)):
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0075.md`](../logs/0075.md).
+> attempts and resume notes go to [`docs/plans/logs/0075.md`](logs/0075.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

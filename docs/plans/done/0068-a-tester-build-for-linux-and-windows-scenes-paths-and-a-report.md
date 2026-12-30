@@ -330,7 +330,7 @@ for them. The release profile's build time on CI is recorded there too.
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0068.md`](../logs/0068.md).
+> attempts and resume notes go to [`docs/plans/logs/0068.md`](logs/0068.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

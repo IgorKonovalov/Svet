@@ -36,7 +36,7 @@ owner's pick and only where the readings pay.
 
 ## Context & problem
 
-- **The pre-roll** ([Plan 0103's log](../logs/0103.md), loaded, indicative): with warm pipelines
+- **The pre-roll** ([Plan 0103's log](logs/0103.md), loaded, indicative): with warm pipelines
   the first world frame comes at 6.5 to 9.5 s on the RTX 3080 Laptop and 6.8 to 7.1 s on the
   RENOIR, 5.7 to 7 s of it the pre-roll's two stages, against the 3 s proposal of
   `docs/nfr.md` section 7. The pre-roll runs in lockstep on the render thread behind the
@@ -45,7 +45,7 @@ owner's pick and only where the readings pay.
   chunks mirrored at that moment. So the coarse box is at most 5 s of the 5.7 to 7.
 - **What changed:** with the bake thread on, every in-view chunk of the forest has some
   light about 8 s after the first frame, at an 8.3 ms frame
-  ([Plan 0099's log](../logs/0099.md), RTX host). The coarse pass no longer has to hold the
+  ([Plan 0099's log](logs/0099.md), RTX host). The coarse pass no longer has to hold the
   first frame to be affordable. Whether the first picture holds without it is the owner's
   first rule (a stable image; no waiting for light, but no unlit first picture either), and
   only his eye decides it. The pop counter that would count it (Plan 0090) is not built.
@@ -430,12 +430,12 @@ Phase 3 runs on (it does not wait for the sitting and the sitting does not wait 
 > resume notes go to the plan's readings log, `docs/plans/logs/0108.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings: [`logs/0108.md`](../logs/0108.md).
+Readings: [`logs/0108.md`](logs/0108.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: `--pre-roll`, and what the first frames show | dev | done; stop not met (forest: `near` about 5 s sooner on both adapters) | e6721462 |
-| 2: the owner looks at the start (skipped if 1 stops) | human | done 2026-11-27 (session 8, joint with Plan 0109 Phase 4): outdoors "near", the hall "b"; Ruling 4's row (b) `near`, hall (b) ([log](../logs/0108.md)) | no commit (his words land with Phase 4) |
+| 2: the owner looks at the start (skipped if 1 stops) | human | done 2026-11-27 (session 8, joint with Plan 0109 Phase 4): outdoors "near", the hall "b"; Ruling 4's row (b) `near`, hall (b) ([log](logs/0108.md)) | no commit (his words land with Phase 4) |
 | 3: the cold pipelines on 1, 2 and 4 threads | dev | done, before Phase 2; line not met (N = 4 cuts the cold span 43 % RTX, 38 % RENOIR); stand-in N = 2 sooner | 984477bf |
 | 4: the picks written down | dev | done: `--pre-roll` unset is `near` in a window over `cave` and `outdoor`, `full` over a bounded source, under `--headless` and with `--pre-roll-drain`; `--pipeline-threads` unset 4 on 16+ logical CPUs, else 2; the fix brief's CPU twin; nfr section 7 lines | 85f36761 |
 

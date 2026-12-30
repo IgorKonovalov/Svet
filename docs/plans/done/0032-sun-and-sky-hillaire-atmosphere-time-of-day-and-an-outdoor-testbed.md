@@ -1232,7 +1232,7 @@ apply: the guard and the long emissive history are gone, and Plan 0048 was dropp
 > resume notes go to the plan's readings log, `docs/plans/logs/0032.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings and gate counts: [`logs/0032.md`](../logs/0032.md).
+Readings and gate counts: [`logs/0032.md`](logs/0032.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

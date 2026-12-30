@@ -443,7 +443,7 @@ terraces), the quiet re-read of the gate's saving, the settle rig's seed stride.
 > resume notes go to the plan's readings log, `docs/plans/logs/0102.md`, and this section links
 > it once it exists.
 
-Readings: [`logs/0102.md`](../logs/0102.md).
+Readings: [`logs/0102.md`](logs/0102.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

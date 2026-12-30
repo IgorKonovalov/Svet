@@ -362,7 +362,7 @@ Answered 2026-11-17 (owner): the recommended option on all five.
 > resume notes go to the plan's readings log, `docs/plans/logs/0088.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings, gate counts and the route's attempts: [`logs/0088.md`](../logs/0088.md).
+Readings, gate counts and the route's attempts: [`logs/0088.md`](logs/0088.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
@@ -391,7 +391,7 @@ Readings, gate counts and the route's attempts: [`logs/0088.md`](../logs/0088.md
 
 - **What shipped:** feature. The tester's fourth scene, `outdoor`: `Scene::Outdoor`, the 73.4 s `outdoor` camera path, `--path outdoor`'s parse rule, the tester's README.
 - **Public API changed:** `flythrough::path::Scene` gains `Outdoor` (`Scene::ALL` is `[Scene; 4]`); `flythrough::path::OUTDOOR`; `PATHS` is `[CameraPath; 4]`; the fly-through's `--path` takes `outdoor` and refuses it without `--source outdoor` at the `outside` spawn, the sparse trees and the default leaf fill. No `run.json` field or schema change.
-- **Budget readings** (no `nfr.md` line moved; readings added, all loaded, before Plan 0086): section 2, the outdoor bench at 1280 x 720 Floor, release at fa8394ea, headless: RTX 3080 Laptop wall p50/p95/p99 20.4/57.0/114.0 ms, GPU 4.61/10.90/13.00; RADV RENOIR wall 29.5/54.7/77.5, GPU 22.34/25.14/26.33. Section 5: `update + poll + sync` p99 23.1 ms (RTX) and 17.5 (RADV), `sync_us` p99 19.2 and 16.0 ms, `light_us` p99 1.23 and 1.27 ms; the RTX glide sparse/forest `update + poll + sync` p99 18.3/15.7 ms. Windowed (Phase 3, RTX, 0abe991a, load 7 to 9): outdoor bench wall p50/p95 15.6/33.0 and 10.0/28.3 ms. Section 7: `the_outdoor_path_flies_in_air` 0.67 to 0.75 s in the gate; `a_path_run_writes_its_report` 130.2 to 140.2 s, soak. Tables in [`logs/0088.md`](../logs/0088.md).
+- **Budget readings** (no `nfr.md` line moved; readings added, all loaded, before Plan 0086): section 2, the outdoor bench at 1280 x 720 Floor, release at fa8394ea, headless: RTX 3080 Laptop wall p50/p95/p99 20.4/57.0/114.0 ms, GPU 4.61/10.90/13.00; RADV RENOIR wall 29.5/54.7/77.5, GPU 22.34/25.14/26.33. Section 5: `update + poll + sync` p99 23.1 ms (RTX) and 17.5 (RADV), `sync_us` p99 19.2 and 16.0 ms, `light_us` p99 1.23 and 1.27 ms; the RTX glide sparse/forest `update + poll + sync` p99 18.3/15.7 ms. Windowed (Phase 3, RTX, 0abe991a, load 7 to 9): outdoor bench wall p50/p95 15.6/33.0 and 10.0/28.3 ms. Section 7: `the_outdoor_path_flies_in_air` 0.67 to 0.75 s in the gate; `a_path_run_writes_its_report` 130.2 to 140.2 s, soak. Tables in [`logs/0088.md`](logs/0088.md).
 - **Gate at the tip** (0abe991a's code): `cargo nextest run --workspace --profile gate` exit 0, 1105 run, 1105 passed, 125 skipped, 1136.7 s; doctests 10 passed; `cargo clippy --workspace --all-targets -- -D warnings` 0; `cargo fmt --all --check` 0; `cargo deny check` 0; the doc and tier scripts 0; the soak test by name 1 passed.
 - **Outstanding `human` phases:** none (Phase 3 done in the orchestrator's session, 2026-11-17).
 

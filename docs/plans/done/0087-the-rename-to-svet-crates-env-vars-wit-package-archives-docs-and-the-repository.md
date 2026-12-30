@@ -428,7 +428,7 @@ close compares it with the figure the lane read from `main` at its start.
 > resume notes go to the plan's readings log, `docs/plans/logs/0087.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings log: [`logs/0087.md`](../logs/0087.md). Nested `.claude/` repository commits: Phase 1 `d0bf832` (the GPU lock path), Phase 4 `122d89d` (the rest of the harness).
+Readings log: [`logs/0087.md`](logs/0087.md). Nested `.claude/` repository commits: Phase 1 `d0bf832` (the GPU lock path), Phase 4 `122d89d` (the rest of the harness).
 
 | phase | owner | state | commit |
 |---|---|---|---|

@@ -885,7 +885,7 @@ own start commit, not against Plan 0044's close: other commits may land between 
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 0: the inventory at the start commit | dev | inventory done; "before" readings at `c7072b7` (21 runs, 2026-11-12) and the close's "after" at `5283ad7`, met or missed per bar in the log's close section; drift (3 rows) ruled at `70793b6`; [`logs/0045.md`](../logs/0045.md) | `22df5d4` |
+| 0: the inventory at the start commit | dev | inventory done; "before" readings at `c7072b7` (21 runs, 2026-11-12) and the close's "after" at `5283ad7`, met or missed per bar in the log's close section; drift (3 rows) ruled at `70793b6`; [`logs/0045.md`](logs/0045.md) | `22df5d4` |
 | 1: one home for each shared fixture | dev | done; bench fixtures at `benches/support/`; five same-named audio helpers stay local; deviations in the log | `1d5b932` |
 | 2: `GpuWorld` becomes a directory of owned parts | dev | done; 11 fields; root 100 names, `debug` 15, `internals` 95; 13 items past Phase 0's 131 paths housed; `opaque_table`, `is_glass` deleted; `unnameable_types` denied too; deviations in the log | `2a53aa2`, `032b3ee`, `efaeeab` |
 | 3: `marcher.rs`, `bake.rs` and `fsr2.rs` become directories | dev | done; `Frame` 15 fields, no fn over 150, 1 readback copy; gpu gate 189/189 at `d71c21b`; frame CPU p50 (for `encode`, orchestrator's pick) and pooled queue step p50 met on both adapters; queue step B p50 on the RTX missed (9.149 over 9.103); deviations in the log | `8b51a31`..`54f7b56`, `d71c21b` |
@@ -894,7 +894,7 @@ own start commit, not against Plan 0044's close: other commits may land between 
 | 6: audio, net, wasm and assets split their long functions | dev | done; `reverb/`, `acoustics/`, `mixer/`; `render_block` in five parts, one `Spatialiser`, one `fibonacci_sphere`; `test-hooks` feature; `format_error`; `parse` per chunk; `add_host` per import; the `placements` cache not built (deviations in the log); mixer bench: 3 of 6 met, 3 missed by 0.1 to 0.6 % | `0c410a5`..`730ba26`, `7ecfc0e` |
 | 7: the testbed's library takes the binary's contents | dev | done; `main.rs` 36 lines, its contents in `cli/`, `run/` and seven lib modules; no `src` file over 1200 or function over 150; one flag table with `--help` and refused rows; `toggles::TOGGLES` 26 rows, one-shot keys listed; typed `DigEvent`; `vxe_app::run_headless`; `nearest_rank`; `N(gate)` 291 to 295, `N(full)` 356 to 360 (the four new tests); `hud.png` re-blessed with the five mode rows; `hero.rs`'s `main` 181 lines (Phase 8's lint); deviations in the log | `bac0903`..`79e7b26`, `3078033`, `b48392d`..`3782fb6`, `a2b8538` |
 | 8: the mega test files split, and two gates keep everything small | dev | done; `gpu_mirror` in three, `gpu_look`, `gpu_queue` and `support/settle` split; the strip, settle and bake readings are examples on the flag table (26 readings); `Steady` gone; `check-file-size` and the env-name cap gate the tree and CI; `too_many_lines` denied at 150, no `src` fn carries the expect, four tests and `settle_run` do; quick 655, gpu 189, gate 844, soak 68, full 912 before and after (full does not fall: readings were already outside it); deviations in the log | `8a12301`..`bcfface`, `0c7ba09` |
-| 9: the owner reads every toggle on screen | human | done 2026-11-12 (`live/session45.sh`, 21:31 to 21:40, after a first attempt that closed the window after one step); every answer "yes": each toggle's mode shows in the window, the frame looks as before; no rejection; [`logs/0045.md`](../logs/0045.md) | `c943df6` |
+| 9: the owner reads every toggle on screen | human | done 2026-11-12 (`live/session45.sh`, 21:31 to 21:40, after a first attempt that closed the window after one step); every answer "yes": each toggle's mode shows in the window, the frame looks as before; no rejection; [`logs/0045.md`](logs/0045.md) | `c943df6` |
 
 ### Notes
 
@@ -904,11 +904,11 @@ own start commit, not against Plan 0044's close: other commits may land between 
   drops read 6.87 to 8.69 ms against before 6.87 to 8.66 and after 8.86 to 10.60; seven of
   ten collapse bars met; slab `drop_region` 10 (+0.4 %), `remove_region` (+0.3 %) and
   `pile_rubble` (+4.3 %) over the before max. Edits, raycast and coarse unchanged by the fix.
-  Readings in [`logs/0045.md`](../logs/0045.md), "Fix pass".
+  Readings in [`logs/0045.md`](logs/0045.md), "Fix pass".
 
 ### Close triggers
 
-The facts live in [`logs/0045.md`](../logs/0045.md): the public items removed from `vxe-render` in
+The facts live in [`logs/0045.md`](logs/0045.md): the public items removed from `vxe-render` in
 its Phase 2 section, `World`'s and `vxe-audio`'s feature-gated items in Phases 5 and 6, and the
 before and after readings in "Close: the before and after readings" and "Fix pass".
 

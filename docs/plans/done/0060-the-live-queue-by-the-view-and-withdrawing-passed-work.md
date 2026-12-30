@@ -388,7 +388,7 @@ pub const QUEUE_REFINE_WEIGHT: f32 = 2.0; // the same
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings, attempts and resume
-> notes go to [`docs/plans/logs/0060.md`](../logs/0060.md).
+> notes go to [`docs/plans/logs/0060.md`](logs/0060.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

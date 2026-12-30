@@ -8,7 +8,7 @@
 > follows Plan 0136's merge. On the look track, ahead of Plan 0034.
 > **Source:** Plan 0137's Phases 3, 5, 6, 7 and 8, moved by the two-day rule (owner, 2026-12-13). Plan
 > 0137's answers 1 to 3 stand here.
-> **Readings** go in `docs/plans/logs/0142.md`; Plan 0137's are in [`logs/0137.md`](../logs/0137.md).
+> **Readings** go in `docs/plans/logs/0142.md`; Plan 0137's are in [`logs/0137.md`](logs/0137.md).
 
 ## TL;DR
 
@@ -29,7 +29,7 @@ first thing seen is Phase 1's error table against the reference, cells beside vo
   pixel wide, each jittered sample meets another voxel, and its normal is recomputed there
   (`walk.wgsl` `gradient27_normal`, called from `hit.wgsl`, `sky_light.wgsl` and `temporal.wgsl`). The
   backlog's entries: trees that wobble, crowns that sparkle, shimmering streaks on distant sunlit walls.
-- **What Plan 0137 read** ([its log](../logs/0137.md)). The error against the reference sits in near-window
+- **What Plan 0137 read** ([its log](logs/0137.md)). The error against the reference sits in near-window
   pixels whose voxel is under two pixels, 13.1 % of the normals row on the forest's vista and 0.46 %
   on the bare slope (item 7b). At `canopy` the image before FSR 2 cycles with its 8 jitter phases, the
   error in leaves of 2 to 8 px a voxel (item 7d). At the seam the far field already gives the normal.

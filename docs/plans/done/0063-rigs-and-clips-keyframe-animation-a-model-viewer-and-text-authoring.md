@@ -44,7 +44,7 @@
 > clip plays, and `blend` from rest, still need the laid-out pose). The phases below carry the
 > rule, Phase 1 done-when 8 and Phase 2 done-when 7 defend it, and the tree's names replace
 > the draft's (Notes under Implementation log; mapping in
-> [`logs/0063.md`](../logs/0063.md)). This is owner point 5 below. Phases 1 and 2 were built to
+> [`logs/0063.md`](logs/0063.md)). This is owner point 5 below. Phases 1 and 2 were built to
 > this rule on this branch (7aed6b7, 5c87d16) before the amendment was written; it records the
 > contract, it does not change their code. Other names from Plan 0062 Phase 1's tree: a
 > "Q14 quaternion" is `Quat([i16; 4])`; a pose's root is `root: Fixed3` and `root_q: Quat`;
@@ -383,7 +383,7 @@ questions under Risks.
 > Keep it shorter than `## Implementation phases`. Readings, gate counts, attempts, sweeps and
 > resume notes go to `docs/plans/logs/0063.md`.
 
-Readings and the name mapping: [`logs/0063.md`](../logs/0063.md).
+Readings and the name mapping: [`logs/0063.md`](logs/0063.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

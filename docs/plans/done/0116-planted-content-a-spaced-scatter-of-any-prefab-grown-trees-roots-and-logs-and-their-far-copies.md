@@ -477,7 +477,7 @@ Branch `plan-0116` (Phase 3b) adds no knob (`+0` net), and raises no cap in
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0116.md`](../logs/0116.md).
+> attempts and resume notes go to [`docs/plans/logs/0116.md`](logs/0116.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
@@ -507,7 +507,7 @@ Branch `plan-0116` (Phase 3b) adds no knob (`+0` net), and raises no cap in
   `svet_world::plant::drape::{Cut, lay_in}` (re-exported as `svet_world::plant::Cut`);
   `Item::with_drape` builds near and level-1 cuts at registration.
 - **Budget readings:** RTX 3080 Laptop (ROG GA503QS, Ryzen 9 5900HS, loaded: indicative;
-  details in [`logs/0116.md`](../logs/0116.md)):
+  details in [`logs/0116.md`](logs/0116.md)):
   - Phase 3b interleaved `roots_lay` whole/culled ratio (`46073dc5`, seed 1, median of 3):
     giant broadleaf v0 column 43.0x (902.1 to 21.0 ms), grove core 8x8 column 29.6x (1661.8 to
     56.1 ms), 0 chunks differing (bar >= 10x).
@@ -527,7 +527,7 @@ Branch `plan-0116` (Phase 3b) adds no knob (`+0` net), and raises no cap in
   passed / 64 skipped; 29 `plant`/`drape`/`far_field_source` tests passed; `cargo test
   --workspace --doc` 20 passed / 2 ignored; `cargo clippy --workspace --all-targets -- -D
   warnings` clean; `cargo fmt --all --check` clean; `cargo deny check` clean;
-  `node scripts/ci-cheap.mjs` 20/20; details in [`logs/0116.md`](../logs/0116.md)).
+  `node scripts/ci-cheap.mjs` 20/20; details in [`logs/0116.md`](logs/0116.md)).
 - **Outstanding `human` phases:** none (Phase 7 near and far verdicts recorded).
 
 ### Close review (2026-12-17)

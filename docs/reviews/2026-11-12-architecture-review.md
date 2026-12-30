@@ -45,7 +45,7 @@ existing plan (with an amendment note), a new plan drafted in this review, or th
 
 **Evidence.** Plan 0068's bench runs, release build of `12ffee5`, RTX 3080 Laptop, 2530 x 1378
 window, FSR 2 at 1.5, one run per scene, exclusive perf lock
-([`docs/plans/logs/0068.md`](../plans/logs/0068.md), Phase 2):
+([`docs/plans/logs/0068.md`](../plans/done/logs/0068.md), Phase 2):
 
 | scene | wall p50 / p95 / p99 ms | CPU p50 / p95 ms | GPU p50 / p95 ms | frames over 33 ms |
 |---|---|---|---|---|

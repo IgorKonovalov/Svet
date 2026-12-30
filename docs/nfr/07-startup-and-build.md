@@ -161,7 +161,7 @@ in parallel, and this test's fly-through process competes with them).
 
 ### The `gpu_wobble` soak tests on one baked store (Plan 0104 Phase 0b, `127e7672`)
 
-Quoted from [`plans/logs/0104.md`](../plans/logs/0104.md) ("Phase 0b"), not read again. The
+Quoted from [`plans/logs/0104.md`](../plans/done/logs/0104.md) ("Phase 0b"), not read again. The
 RTX 3080 Laptop (driver 615.78.08) and lavapipe (llvmpipe Mesa 26.2.5, LLVM 23.1.3) on the RTX
 laptop machine, each test alone under the exclusive perf lock, nice 19, from a frozen release
 copy of the binary at `127e7672`; the 1-minute load at the lock.
@@ -249,7 +249,7 @@ notes below the table are the readings as recorded, in the same order.
 **Reading (Plan 0096 close review, 2026-11-23, the plan's tip `466460bd` (main `3e268ad0` merged), dev reference on lavapipe, exclusive perf lock, 16G cap, 12 build jobs, the gate's binaries built before the lock):** 1348 run, 1348 passed, 230 skipped, **1470.4 s, over the 19 min line** by 330 s; load 17.66 at the lock (the gate's own build just before) and 1.21 at the end, two lanes active, so **loaded, indicative**; 29.6 min serial, 27 tests over the 10 s line (6.0 min of it; `docs/backlog.md`, the gate entry). The first review's run at `05d0e6fe`: 1344 of 1344, 1463.3 s; the dev's tip run at `501bcd95`: 1437.1 s with one failure, fixed before the reviews. **The owner's acceptance of this wall is owed** (not assumed).
 **Reading (Plan 0098 close review, 2026-11-24, the plan's tip `1f08691b`, whose tree for the tests is the merge `c5af509a` (main `f08ccff1` merged), dev reference on lavapipe, exclusive perf lock, the lane's run, verified by the review and not repeated (the owner's rule: one gate a plan, on the tree that holds main)):** 1361 run, 1361 passed, 242 skipped, **2153.4 s, over the 19 min line** by 1013 s; load 21.6 at the lock (the gate's own build just before), so **loaded, indicative**; 42.4 min serial, 74 tests over the 10 s line (17.4 min of it). The lane's four earlier runs on this branch read 2011 to 2177 s (2011.1 s at `89222195` at a load of 2.2). **Not attributed to the plan:** against Plan 0096's lane gate of 2026-11-23 (`p9-gate3.log` in its archived `live/`, 1344 tests, 1437 s) the CPU tests this plan does not touch read 1.25 to 1.4 times longer in every one of the branch's logs (`determinism::castle_vector` 16.7 s there, 20.4 to 23.4 s here; `showcase_vector` 11.8 against 15.5 to 16.2), the same ratio as the GPU binaries (`gpu_walk`'s eight tests 41.9 s against 59.5 to 63.3; `gpu_sun` 147.6 against 204 to 219 with one test more), so the box's state between the two days explains the reading as well as the plan's shaders do; no baseline of main was read on the same day. The plan's own gate tests: `gpu_queue::a_dig_jumps_every_open_job_and_withdraws_its_stale_one` 9.4 s, `gpu_sun::the_defaults_near_key_shadow_is_the_column_horizon` 5.8 s, the CPU tests under 0.1 s; its image tests are soak marks. The backlog's gate entry takes the attribution (a quiet run of main and of this tip back to back).
 **Reading (Plan 0087 close review, 2026-11-24, the plan's tip `27cb1c65` (main `db1f4471` merged; the commit after it is docs only), dev reference on lavapipe, exclusive perf lock, 16G cap, 12 build jobs, the gate's binaries built before the lock, the lane's run, verified by the review and not repeated):** 1363 run, 1363 passed, 242 skipped, **849.9 s, under the 19 min line**; load 1.89 at the lock and 3.07 at the end, quiet. **The first gate reading at the dev box's full CPU clock** since the cap of 2026-11-23 lifted, so it is the re-read the 1133.2 s below was owed, not a like comparison of the rename (which moves no test: main's 1361 plus two new CPU tests). 33.0 min serial, 31 tests over the 10 s line (6.5 min of it; the longest `run::structure_tests::the_spider_builds_on_every_source_castle` 18.1 s), none of them the plan's.
-**Reading (Plan 0102 Phase 4, 2026-11-24, the base `be97152a` and the tip `860c0ae6`, back to back in one hold of the exclusive perf lock, dev reference on lavapipe, 6G cap, 4 build jobs, 2 test threads (three lanes open), each run's binaries built before the lock):** base 1363 run, 1363 passed, 242 skipped, **894.3 s** (load 1.51 at the start, 3.12 at the end: loaded); tip 1358 run, 1358 passed, 233 skipped, **868.3 s** (load 3.12 to 2.97: loaded). The removal of the engine's own upscaler saves **26.0 s** of wall, under the plan's 30 s expectation; serial time 29.8 to 28.9 min. Per binary, base to tip: `gpu_upscale` 8 tests 43.6 s to none; `gpu_golden` 16 tests 128.6 s to 15, 116.3 s; `gpu_fsr2` 9 tests 81.7 s to 9, 77.5 s; `svet-render::gpu_frame` 6 tests 24.1 s to 12, 46.9 s (the four inventory tests and the scale-1.5 sizes test moved in). A new frame builds 13 compute pipelines (15 at the base); the two removed pipelines' creation read, cold, at the base (Plan 0102 Phase 1, `pipeline_times`, exclusive perf lock, loaded): `upscale` 28.1 ms and `sharpen` 1.8 ms on lavapipe (of 6602.5 ms for the frame's set), 124.0 and 11.1 ms on the RTX 3080 Laptop (of 40 913 ms cold, 5.8 and 1.5 ms warm), which is what a first frame no longer pays. The fix pass and the close ran no gate again (no gate test's code changed after `860c0ae6`); a quiet re-read of the saving is in the backlog. Logs `live/p4-gate-*.log` in the lane, [Plan 0102's readings log](../plans/logs/0102.md), Phase 4.
+**Reading (Plan 0102 Phase 4, 2026-11-24, the base `be97152a` and the tip `860c0ae6`, back to back in one hold of the exclusive perf lock, dev reference on lavapipe, 6G cap, 4 build jobs, 2 test threads (three lanes open), each run's binaries built before the lock):** base 1363 run, 1363 passed, 242 skipped, **894.3 s** (load 1.51 at the start, 3.12 at the end: loaded); tip 1358 run, 1358 passed, 233 skipped, **868.3 s** (load 3.12 to 2.97: loaded). The removal of the engine's own upscaler saves **26.0 s** of wall, under the plan's 30 s expectation; serial time 29.8 to 28.9 min. Per binary, base to tip: `gpu_upscale` 8 tests 43.6 s to none; `gpu_golden` 16 tests 128.6 s to 15, 116.3 s; `gpu_fsr2` 9 tests 81.7 s to 9, 77.5 s; `svet-render::gpu_frame` 6 tests 24.1 s to 12, 46.9 s (the four inventory tests and the scale-1.5 sizes test moved in). A new frame builds 13 compute pipelines (15 at the base); the two removed pipelines' creation read, cold, at the base (Plan 0102 Phase 1, `pipeline_times`, exclusive perf lock, loaded): `upscale` 28.1 ms and `sharpen` 1.8 ms on lavapipe (of 6602.5 ms for the frame's set), 124.0 and 11.1 ms on the RTX 3080 Laptop (of 40 913 ms cold, 5.8 and 1.5 ms warm), which is what a first frame no longer pays. The fix pass and the close ran no gate again (no gate test's code changed after `860c0ae6`); a quiet re-read of the saving is in the backlog. Logs `live/p4-gate-*.log` in the lane, [Plan 0102's readings log](../plans/done/logs/0102.md), Phase 4.
 **Reading (the gate-time chore, 2026-11-24, branch `chore-gate-time` from main `193cae15`, dev reference on lavapipe, exclusive perf lock, 16G cap, the gate's binaries built before the lock, each run started at a load under 2; the CPU capped at its 3.3 GHz base clock since the AC drop of 2026-11-23, so about 1.42 times slower than full clock):** before, `193cae15` with the lavapipe group at one thread: **2145.0 s**, 1361 of 1361 passed, load 1.83 at the start and 3.05 at the end; the wall is the group's serial sum (334 GPU tests, 2141.2 s), most of a GPU test being single-threaded pipeline compilation. After, `909a2552` with the group at two threads (the owner's go of 2026-11-22) and eight tests' independent arms overlapped on threads (no assertion changed): **1133.2 s, under the 19 min line**, 1361 of 1361 passed, load 1.98 at the start and 4.14 at the end. No test changed tier. The 2153 s of Plan 0098's close is the clock cap, not the plan (the shared tests' ratios against Plan 0096's run of 2026-11-23 match the cap). The attribution, the thread sweep (three threads: 889.7 s), the shortened tests, the ten tests still over the line and the sole mark: [`docs/nfr/07-startup-and-build.md`](#the-test-gates-wall-time-the-gate-time-chore-2026-11-24).
 **Reading (Plan 0100 Phase 9, 2026-11-25, the lane's tip `c5316ca7`, dev reference on lavapipe, exclusive perf lock, 16G cap, the gate's binaries built before the lock, two lanes open; the dev's run, not repeated at the close by the owner's rule):** 1385 tests, all passed, 239 skipped, **1419.6 s at load 29.9 at the lock and 7.3 at the end: loaded, indicative, over the 19 min line and not a reading against it.** Thirteen slow; the tests over 10 s are none of the plan's (the largest 10.0 to 10.3 s). The plan adds four tests to the gate, one on the GPU (`gpu_sun`'s `the_approach_penumbra_under_the_column_scores_the_cover_ray_alone`, 8.8 s in that run). A quiet re-read is owed (`docs/backlog.md`, "Plan 0100's leftovers").
 **Reading (Plan 0099 Phase 6c, 2026-11-26, the merged tree `fed59ead` (main `c87bf7a6` in it; only documents changed after it), dev reference on lavapipe, 16G cap, the binaries archived before the locks, two lanes open; the dev's run in four parts, not repeated at the close by the owner's rule):** 1417 tests, all passed: the CPU part outside the lock 1081 (nextest 23.1 s) and three holds of the exclusive perf lock for the `gpu_*` binaries, 108, 100 and 128 tests (264.9, 303.7 and 408.3 s), **the nextest walls summed 1000.0 s, under the 19 min line; 1232 s with the CPU part's build and the three extractions. Loaded at every hold (2.1 to 15.9), and a sum of parts is not the one-run wall the line names: indicative.** `node scripts/test-times.mjs` names 49 tests over the 10 s line across the three holds at that load (10, 16 and 23), none of them a test the plan added. The plan's two soak-marked tests ran once by name (13.0 and 47.9 s).
@@ -618,7 +618,7 @@ and 12 811.2 ms on one (Plan 0122 Phase 4, 73677f10, Ryzen 9 5900HS, loaded); th
 `--woods biomes` source with its two spawn searches in 4 549.4 to 4 626.0 ms on 4 threads
 (Phase 8, loaded). That was over §7's 3 s first-frame line on its own, before any chunk;
 `--woods first`, the default, builds Plan 0116's set in 72 ms on 4 threads. Every figure:
-[Plan 0122's readings log](../plans/logs/0122.md).
+[Plan 0122's readings log](../plans/done/logs/0122.md).
 
 **Plan 0150 (`d20568ba`, 2026-12-18, Ryzen 9 5900HS, release, exclusive perf lock, loaded and
 CPU-capped at `3301 / 4683 MHz`: indicative; uncapped quiet re-read owed):** parallel species
@@ -630,15 +630,15 @@ crown pre-builds (`build_crowns`) plus non-cubic `levels_tiled` stopping at dept
 encode/parse **0 ms** (skipped), map **1 138 ms** (1 126–1 158), place **9 ms** (6–18) =
 **1 535 ms** total, vs **1 758 ms** with `--castle-out` (generate 397, encode 128 for 191.9 MB
 `.vox`, parse 136, map 1 092, place 5 — eliminating 264 ms and 192 MB on default `--castle`
-startup). Full figures: [Plan 0150's readings log](../plans/logs/0150.md).
+startup). Full figures: [Plan 0150's readings log](../plans/done/logs/0150.md).
 
 **Plan 0159 (`d5c6971b`, 2026-12-21, Ryzen 9 5900HS uncapped, release, zero GPU lock;
-[Plan 0159's readings log](../plans/logs/0159.md)):** expanded 80-item multi-species library
+[Plan 0159's readings log](../plans/done/logs/0159.md)):** expanded 80-item multi-species library
 (`build_classes(1, 4, true)`) builds in **`678.1 ms` median** (`677.6-680.1 ms`, **met** `< 1.5 s`
 plan bar and `< 3.0 s` §7 line).
 
 **Plan 0185 (`980dc187`, 2026-12-22, Ryzen 9 5900HS uncapped, release, exclusive perf lock;
-[Plan 0185's readings log](../plans/logs/0185.md)):** `ruins::shared_layers` (27 canyon flora
+[Plan 0185's readings log](../plans/done/logs/0185.md)):** `ruins::shared_layers` (27 canyon flora
 items) builds in **`146.17 ms`** parallel across up to 8 workers (`285.90 ms` 1-thread; warm cache
 hit **`0.008 µs`**, **met** `< 150 ms`).
 
@@ -692,7 +692,7 @@ dev reference (AMD Ryzen 9 5900HS, 16 threads, 30 GiB), RTX 3080 Laptop and llvm
 `lane-run.sh 12 16G` (`mold` + `sccache`, 2 lanes in `.git/svet-lane-count`). Both timed runs were
 **loaded and CPU-capped at 3.30/4.68 GHz** (`CAPPED max 3301/4683 MHz`), so wall figures are
 indicative. Full logs in `live/p5-inc-quick.log`, `live/p5-rtx-phase.log` and
-[Plan 0147's readings log](../plans/logs/0147.md).
+[Plan 0147's readings log](../plans/done/logs/0147.md).
 
 | Reading | Conditions & lock | Result |
 |---|---|---|
@@ -704,7 +704,7 @@ indicative. Full logs in `live/p5-inc-quick.log`, `live/p5-rtx-phase.log` and
 
 ## Touch-area soak and dig-landing readings (Plan 0165)
 
-2026-12-20, `c86e9a1a` + Phase 3, dev reference (AMD Ryzen 9 5900HS, 16 threads, 30 GiB; CPU-capped `3301 / 4683 MHz`), RTX 3080 Laptop (NVIDIA 615.78.08) and llvmpipe (Mesa 26.2.5, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`). Full breakdown in [Plan 0165's readings log](../plans/logs/0165.md).
+2026-12-20, `c86e9a1a` + Phase 3, dev reference (AMD Ryzen 9 5900HS, 16 threads, 30 GiB; CPU-capped `3301 / 4683 MHz`), RTX 3080 Laptop (NVIDIA 615.78.08) and llvmpipe (Mesa 26.2.5, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`). Full breakdown in [Plan 0165's readings log](../plans/done/logs/0165.md).
 
 | Reading | Conditions & lock | Result |
 |---|---|---|
@@ -714,7 +714,7 @@ indicative. Full logs in `live/p5-inc-quick.log`, `live/p5-rtx-phase.log` and
 
 ## Post-jump far-field fill and per-level timings (Plan 0161)
 
-2026-12-21, Plan 0161 (`a5a7653c`) vs `c6eb4b41`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 8 workers, RTX 3080 Laptop 8 GB, Floor 1920 x 1080, exclusive perf lock, uncapped). Full breakdown in [Plan 0161's readings log](../plans/logs/0161.md).
+2026-12-21, Plan 0161 (`a5a7653c`) vs `c6eb4b41`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 8 workers, RTX 3080 Laptop 8 GB, Floor 1920 x 1080, exclusive perf lock, uncapped). Full breakdown in [Plan 0161's readings log](../plans/done/logs/0161.md).
 
 | Reading | Conditions & lock | Result |
 |---|---|---|
@@ -727,7 +727,7 @@ indicative. Full logs in `live/p5-inc-quick.log`, `live/p5-rtx-phase.log` and
 
 Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, Floor `1280x720`,
 `--settle-far`, commit `a5704060`, exclusive perf lock, load `4.95..5.80`: loaded, indicative;
-[`docs/plans/logs/0160.md`](../plans/logs/0160.md)):
+[`docs/plans/logs/0160.md`](../plans/done/logs/0160.md)):
 
 | Run | `streaming the far ground` | Pre-roll first-frame | `--settle-far` first-frame | GPU frame (`far raster`) | Peak RSS |
 |---|---|---|---|---|---|
@@ -744,7 +744,7 @@ in `8.183 s` on lavapipe (`< 9 s` plan bar and `< 10 s` soak line).
 ## Night sky 1: star catalogue startup and gate timings (Plan 0037)
 
 Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
-[`docs/plans/logs/0037.md`](../plans/logs/0037.md)):
+[`docs/plans/logs/0037.md`](../plans/done/logs/0037.md)):
 
 - **Star catalogue decode + `6 x 32 x 32` cube binning (`reading::earth_catalog_build_time`,
   release, best of 5):** `StarCatalog::earth()` (`9,096` BSC5 `V/50` stars from `72,768 B`
@@ -759,7 +759,7 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
 ## macOS Metal Naga MSL 2.4 portability check (Plan 0175) and ADR-0136 note
 
 - **Offline Naga MSL 2.4 portability (`afeb881a`, 2026-12-21, Ryzen 9 5900HS, exclusive lavapipe;
-  [`docs/plans/logs/0175.md`](../plans/logs/0175.md)):** translating every shader entry point to
+  [`docs/plans/logs/0175.md`](../plans/done/logs/0175.md)):** translating every shader entry point to
   MSL 2.4 and verifying Metal's 31-buffer-slot cap adds **`0.534 s`** (`gpu_shader_portability`
   **`1.207 s`** total, **met** `< 1.5 s`). Live `macos-latest` GitHub Actions wall time remains
   pending verification in `docs/backlog/tooling-and-process.md`.
@@ -770,7 +770,7 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
 ## Parallel `ci-cheap.mjs` Node gates ([Plan 0189](../plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)) and `Fsr2::new` ([Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md))
 
 - **Cheap Node gate block (`054c9a2c` / `b6d5a0b3`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS,
-  2026-12-25; [`docs/plans/logs/0189.md`](../plans/logs/0189.md)):** single-pass lexing in
+  2026-12-25; [`docs/plans/logs/0189.md`](../plans/done/logs/0189.md)):** single-pass lexing in
   `check-spelling.mjs` (`4.04 -> 1.23 s`, `--self-test` `4.04 -> 0.15 s`), `check-test-clocks.mjs`
   (`--self-test` `1.96 -> 0.08 s`) and 8-way parallel `ci-cheap.mjs` cut the 20-step Node gate
   block to **`2.20 s`** (`< 2.5 s` bar **met**), while `svet-tester` dropped `flythrough`,
@@ -783,7 +783,7 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
 
 - **Warm `Floor` 1080p startup (`f8e04275`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS uncapped,
   NVIDIA RTX 3080 Laptop 8 GB at P0 `1755 MHz`, exclusive perf lock, load `4.89`,
-  [`docs/plans/logs/0177.md`](../plans/logs/0177.md)):** `--source notre-dame --shot parvis`
+  [`docs/plans/logs/0177.md`](../plans/done/logs/0177.md)):** `--source notre-dame --shot parvis`
   (`World::with_voxel_size(0.05)`, `r_full = 32`, zero whole-cathedral startup `.vox` build) reaches
   **`first frame after 1,391 ms` (`1.39 s < 3.0 s`, met)** (`device ready 284 ms`, `pipelines 93 ms`,
   `near residency 645 ms`, `far ground 386 ms`).
@@ -797,7 +797,7 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
 Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `145ce1bf`, exclusive perf lock,
 post-`sparse.rs`/`detail.rs` tightening, 1-minute load `8.96 -> 8.41`, CPU `82 -> 88 C`,
 `3854 -> 3881 MHz` vs `4683 MHz` peak: loaded/thermal, indicative;
-[`docs/plans/logs/0188.md`](../plans/logs/0188.md)):
+[`docs/plans/logs/0188.md`](../plans/done/logs/0188.md)):
 
 - **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, 80 items, 4 threads):**
   `1340.4 / 1267.1 / 1291.7 ms`, median **`1,291.66 ms < 1.5 s`** (`< 1.5 s` grown library and `< 3.0 s`
@@ -812,7 +812,7 @@ post-`sparse.rs`/`detail.rs` tightening, 1-minute load `8.96 -> 8.41`, CPU `82 -
 
 Release readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop
 GPU 8 GB, exclusive perf lock, commit `71212e75`;
-[`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
+[`docs/plans/logs/0194.md`](../plans/done/logs/0194.md)):
 
 - **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, 80 items, 4 threads; load `7.01 -> 6.39`, CPU `79 -> 87 C`, `3211 -> 3819 MHz`, loaded: indicative):**
   `1239.87 / 1227.26 / 1225.58 ms`, median **`1,227.26 ms < 1.5 s` (met** against §7's post-Plan
@@ -828,7 +828,7 @@ GPU 8 GB, exclusive perf lock, commit `71212e75`;
 ## Shared `apps/flora` multi-habit table builds and `Tab::Specimens` regrow ([Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), 2026-12-27)
 
 Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `bc7c5a8d3`,
-`--release`, `live/p5-ram-build.log`, `perf-lock.sh exclusive`; [`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
+`--release`, `live/p5-ram-build.log`, `perf-lock.sh exclusive`; [`docs/plans/logs/0199.md`](../plans/done/logs/0199.md)):
 
 - **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, 82 items, 4 threads):**
   `1,071.18 / 1,060.31 / 1,062.04 ms`, median **`1,062.04 ms` (`1.06 s`, met** `<= 1.2 s` target /
@@ -846,7 +846,7 @@ Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `bc
 
 Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `43e718cdb`,
 `--release`, `live/p5-cpu-readings.log`, `perf-lock.sh exclusive`, load `5.59 -> 4.55`,
-`3519–3720 MHz`, `87–88 C`, loaded: indicative; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+`3519–3720 MHz`, `87–88 C`, loaded: indicative; [`docs/plans/logs/0200.md`](../plans/done/logs/0200.md)):
 
 - **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, `108` items, 4 threads):**
   `1,410.23 / 1,398.47 / 1,400.20 ms`, median **`1,400.20 ms` (`1.40 s`, met** `<= 1.5 s` cap even
@@ -859,7 +859,7 @@ Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `43
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 `Floor` `1920x1080`, `r_full = 32, r_lod = 34`, `perf-lock.sh exclusive`,
-[`docs/plans/logs/0179.md`](../plans/logs/0179.md)):
+[`docs/plans/logs/0179.md`](../plans/done/logs/0179.md)):
 
 - **Warm startup (`< 3.0 s` met):** `warm-parvis-floor` first frame **`2,110 ms`** (`path-floor`
   **`1,803 ms`**, `load_ms = 1,286 ms`: pipelines `43.4 ms`, near chunks `149.6 ms`, near light
@@ -898,7 +898,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, lavapipe software adap
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 Vulkan NVIDIA `615.78.08`, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 7.19`,
-`live/p4-{cold,warm,screen,arrival}.{out,err}`, [`docs/plans/logs/0212.md`](../plans/logs/0212.md)):
+`live/p4-{cold,warm,screen,arrival}.{out,err}`, [`docs/plans/logs/0212.md`](../plans/done/logs/0212.md)):
 
 - **Warm `--profile rich` `building the pipelines` (`<= 2.0 s` and `<= 0.10x` cold met):**
   back-to-back `SVET_PIPELINE_CACHE=<tmp>/p4-pc.bin flythrough --headless --source ruins --path ruins --profile rich --frames 1 --adapter NVIDIA --report`:

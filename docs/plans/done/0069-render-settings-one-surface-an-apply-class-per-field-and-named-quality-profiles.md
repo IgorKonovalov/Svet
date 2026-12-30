@@ -373,7 +373,7 @@ the readings cannot see. No determinism risk: nothing here reaches `vxe-world`'s
 ## Implementation log
 
 > Written by `dev`: one row per phase, then the close block. Readings, sweeps and resume notes
-> go to [`docs/plans/logs/0069.md`](../logs/0069.md).
+> go to [`docs/plans/logs/0069.md`](logs/0069.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

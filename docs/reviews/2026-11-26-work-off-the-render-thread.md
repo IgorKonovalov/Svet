@@ -21,7 +21,7 @@
 else today.** The bake step was the one large piece of CPU work on the render thread. With
 the bake thread on, the render thread's whole CPU frame at a still camera reads 1.49 ms p50
 and 2.84 ms p99 on the RTX host (forest, headless 1080p, while the view bakes;
-[Plan 0099's log](../plans/logs/0099.md), the thread-on row of its grouped table). There is
+[Plan 0099's log](../plans/done/logs/0099.md), the thread-on row of its grouped table). There is
 no second 20 ms step hiding in a still frame.
 
 What is left over the frame line is three things, and only the first is a threading question:

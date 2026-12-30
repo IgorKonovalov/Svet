@@ -8,7 +8,7 @@
 > **Source:** the owner, 2026-12-09: "we have way too many problems due to running half lighting resolution"; Plan
 > 0033 answer 21 (its bars 2 and 6 move here); main's backlog entry "Prefiltering beyond the far field" (its 7f and
 > 7g lines; this plan takes those two lines, the entry's three stores stay for the prefiltering plan).
-> **Readings** go in [`logs/0136.md`](../logs/0136.md).
+> **Readings** go in [`logs/0136.md`](logs/0136.md).
 
 ## TL;DR
 
@@ -26,7 +26,7 @@ Plan 0137. Phase 3 is done on its readings and the window is next.
 
 ## Context & problem
 
-- **Phase 1** (RTX 3080 Laptop, High, ruins; [`logs/0136.md`](../logs/0136.md), `f463fd22`). Changed share at rest,
+- **Phase 1** (RTX 3080 Laptop, High, ruins; [`logs/0136.md`](logs/0136.md), `f463fd22`). Changed share at rest,
   near / band / far, %: as built 2.11 / 3.86 / 2.96; full 1.10 / 2.05 / 1.57; filter off 1.38 / 2.85 / 2.53; both
   0.38 / 1.06 / 0.63. The out-of-range metric holds (albedo 0, 0.019, 0.019 of the changed share). Dots at rest and
   on the glide: 190 / 850 as built, 643 / 1614 with both; `heldlit` 31 / 61.
@@ -395,7 +395,7 @@ Recommended option first. Not taken: each changes the plan's scope or a bar. Rea
 
 ## Implementation log
 
-> Written by `dev`. Readings go to [`logs/0136.md`](../logs/0136.md).
+> Written by `dev`. Readings go to [`logs/0136.md`](logs/0136.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

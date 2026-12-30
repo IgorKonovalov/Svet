@@ -718,7 +718,7 @@ compares cell means of the decoded files, not pixels; a shot is taken of a settl
 headless start the fly-through gains here; the script holds the GPU lock per batch of renders,
 not per entry. Phase 2's remainder is Phases 2b to 2d below; Phase 3 changes in two places.
 
-### B1. What Phase 2 read (RTX 3080 Laptop, [the log](../logs/0093.md), Phase 2)
+### B1. What Phase 2 read (RTX 3080 Laptop, [the log](logs/0093.md), Phase 2)
 
 - The shoot works and re-encoding its frames gives the same bytes. `--check` after it: `hero`
   0.117263 against 0.007, the two clips 0 against 0.
@@ -890,7 +890,7 @@ worst frame printed beside it and not judged; the clip example's run-to-run diff
 noise this check carries and a finding for [the backlog](../../backlog.md), not for this plan.
 Phase 2d's remainder is Phases 2e and 2f below; 2d's row stays as it reads.
 
-### C1. What Phase 2d read (RTX 3080 Laptop, [the log](../logs/0093.md), Phase 2d)
+### C1. What Phase 2d read (RTX 3080 Laptop, [the log](logs/0093.md), Phase 2d)
 
 - The cell share, the batches and the settled start work: a shoot of 317 s with one hold of
   56 s; the hero 0.002478 against 0.004; `walker-walk` 0 against 0.
@@ -1577,7 +1577,7 @@ question: the picture is the picked one.
 
 ### G9. Ruling 1: `lamp-cave`'s reading is noise, and its set of six was too small
 
-Read from [the log](../logs/0093.md) (Phases 6c and 6d) and from `live/p6c/`, `live/p6d/` and
+Read from [the log](logs/0093.md) (Phases 6c and 6d) and from `live/p6c/`, `live/p6d/` and
 the renders' own logs under `live/r/p6c/`.
 
 - **By the plan's measure it is on the noise side.** A wrong picture is a render of something
@@ -1727,7 +1727,7 @@ question: the pictures are the picked ones.
 
 ### G12. Ruling 1: `spider-walk`'s reading is noise, with a thinner margin than `lamp-cave`'s
 
-Read from [the log](../logs/0093.md) (Phase 6d2), `live/p6d2/` and the frames themselves.
+Read from [the log](logs/0093.md) (Phase 6d2), `live/p6d2/` and the frames themselves.
 
 - **By the plan's line it is on the noise side.** 0.004395 is 1/18 of the smallest wrong
   share (the loop one frame late, 0.079048) and 1/6 of the ceiling (0.026349); the largest
@@ -1854,27 +1854,27 @@ rest.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the still flags and the idempotence reading | dev | done; readings in [the log](../logs/0093.md) | `420bcf16` |
+| 1: the still flags and the idempotence reading | dev | done; readings in [the log](logs/0093.md) | `420bcf16` |
 | 2: the manifest and the shoot script | dev | stopped: `--check` after the shoot over tolerance on `hero` (log) | `5bc46942` (wip) |
-| 2b: the settled start | dev | done; readings in [the log](../logs/0093.md) | `66f3bd66` |
-| 2c: the check's quantity, read | dev | done: C 8, L 4; the hero 0.004; readings in [the log](../logs/0093.md) | `f5f3632c` |
+| 2b: the settled start | dev | done; readings in [the log](logs/0093.md) | `66f3bd66` |
+| 2c: the check's quantity, read | dev | done: C 8, L 4; the hero 0.004; readings in [the log](logs/0093.md) | `f5f3632c` |
 | 2d: the check, the batches, the shoot | dev | stopped: `--check` after the shoot over tolerance on `spider-walk` (log) | `3ece99fb` (wip) |
 | 2e: the noise sets, read | dev | stopped: both loops' `--filter off` reads 0, under their noise; the hero 0.004 (log) | `bceef9a9` |
-| 2f: the tolerances, the worst frame, the shoot | dev | done; readings in [the log](../logs/0093.md) | `30213ffa` |
-| 3: the image gate, fragments, CI | dev | done; readings in [the log](../logs/0093.md) | `5b3fdd71` |
-| 4: candidates and contact sheets | dev | done; sheets under `target/shots/candidates/`; readings in [the log](../logs/0093.md) | `19603a3f` |
+| 2f: the tolerances, the worst frame, the shoot | dev | done; readings in [the log](logs/0093.md) | `30213ffa` |
+| 3: the image gate, fragments, CI | dev | done; readings in [the log](logs/0093.md) | `5b3fdd71` |
+| 4: candidates and contact sheets | dev | done; sheets under `target/shots/candidates/`; readings in [the log](logs/0093.md) | `19603a3f` |
 | 5: the owner picks | human | done 2026-11-26: seven picks, three re-shoots, no drop (F1, verbatim) | recorded by the architect |
-| 5b: the re-shoot round (dig, walkers, castle) | dev | done but walkers 4 (settled start fails near the crystals); no sun reaches the nave; the default body is the spider; page and readings in [the log](../logs/0093.md) | `383fb994` |
+| 5b: the re-shoot round (dig, walkers, castle) | dev | done but walkers 4 (settled start fails near the crystals); no sun reaches the nave; the default body is the spider; page and readings in [the log](logs/0093.md) | `383fb994` |
 | 5c: the owner confirms the three | human | replaced by 5d (G4) | |
-| 6a: main merged and the final shoot (G7) | dev | done: main `cbedce57` merged at `3c3e82e2` (two conflicts, both sides kept); 12 of 12 shot in one 272 s hold; both bars hold on the final frames; no flag replaced; readings in [the log](../logs/0093.md) | `e485b931` |
-| 6: the rewrite | dev | done but three clauses: the `svet-world` fence not run by a doctest (no `crates/` edit on this track; run outside the tree), the old `hero.png` and GIFs not removed (in `frozen`, Phase 6c owns the manifest), the E1 and E4 commands not run (no GPU); readings in [the log](../logs/0093.md) | `59864b55` |
-| 6b: a minimal window as the second example | dev | done: `crates/svet-app/examples/minimal_window.rs`, 60 lines neither blank nor comment (66 with blanks), span 30; headless gpu test and README byte-equality test; no resize handling; `scripts/test-changed.test.mjs` assertion moved (svet-app now a dev-dependent of svet-world); readings in [the log](../logs/0093.md) | `dda39537` |
+| 6a: main merged and the final shoot (G7) | dev | done: main `cbedce57` merged at `3c3e82e2` (two conflicts, both sides kept); 12 of 12 shot in one 272 s hold; both bars hold on the final frames; no flag replaced; readings in [the log](logs/0093.md) | `e485b931` |
+| 6: the rewrite | dev | done but three clauses: the `svet-world` fence not run by a doctest (no `crates/` edit on this track; run outside the tree), the old `hero.png` and GIFs not removed (in `frozen`, Phase 6c owns the manifest), the E1 and E4 commands not run (no GPU); readings in [the log](logs/0093.md) | `59864b55` |
+| 6b: a minimal window as the second example | dev | done: `crates/svet-app/examples/minimal_window.rs`, 60 lines neither blank nor comment (66 with blanks), span 30; headless gpu test and README byte-equality test; no resize handling; `scripts/test-changed.test.mjs` assertion moved (svet-app now a dev-dependent of svet-world); readings in [the log](logs/0093.md) | `dda39537` |
 | 7: the README on GitHub | none | no phase (owner, 2026-11-26, G5): the orchestrator's check after the push | |
 | 5d: the three picks by the bars, the dig's flash read (replaces 5c) | dev | done: dig 4, walkers 6 (the spider), castle 2; the dig a still of frame 96 by G3's rule; `walkers` and `dig` `--print` differ from the legend line in `--still-at` too (log) | `7e1a79d2` |
-| 6c: the noise sets and the tolerances | dev | done: 76 renders in four holds (1798 s, the longest 631 s), eleven tolerances, `walkers` unjudged (twice its largest pair over the ceiling; G2 read as covering it); `--check` exit 0; files beyond the list: the image gate's seeded fixture and its README; readings in [the log](../logs/0093.md) | `23871869` |
-| 6d: the tip | dev | stopped: the second `--check` exits 1, `lamp-cave` 0.002345 over its 0 (log); Phase 6's owed doctest item (`29fee52d`, the window fence marked `rust ignore` and `readme_example.rs` with it, beyond the item's file) and old images removed (`150ad734`); README commands headless exit 0; no draft; gate tier 1464 passed, 1128 s; readings in [the log](../logs/0093.md) | committed with this row (wip) |
-| 6d2: `lamp-cave`'s set read again, the third check | dev | stopped: the third `--check` exits 1, `spider-walk` 0.004395 over its 0.004 (log); thirteen `lamp-cave` renders, two groups (12 and r7), largest pair 0.002345, tolerance 0.005 (G10); `dig` and `chapel` 0; readings in [the log](../logs/0093.md) | committed with this row (wip) |
-| 6d3: every set takes the checks' renders, the final check (closes 6d) | dev | done: eleven tolerances by G13 (hero 0.02, hall 0.003, canopy 0.006, skylight 0.006, spider-walk 0.01, castle 0.003, hud 0.03; lamp-cave, walker-walk, dig, chapel unchanged), `walkers` unjudged; final `--check` exit 0, no entry over, one 275 s hold; readings in [the log](../logs/0093.md) | committed with this row |
+| 6c: the noise sets and the tolerances | dev | done: 76 renders in four holds (1798 s, the longest 631 s), eleven tolerances, `walkers` unjudged (twice its largest pair over the ceiling; G2 read as covering it); `--check` exit 0; files beyond the list: the image gate's seeded fixture and its README; readings in [the log](logs/0093.md) | `23871869` |
+| 6d: the tip | dev | stopped: the second `--check` exits 1, `lamp-cave` 0.002345 over its 0 (log); Phase 6's owed doctest item (`29fee52d`, the window fence marked `rust ignore` and `readme_example.rs` with it, beyond the item's file) and old images removed (`150ad734`); README commands headless exit 0; no draft; gate tier 1464 passed, 1128 s; readings in [the log](logs/0093.md) | committed with this row (wip) |
+| 6d2: `lamp-cave`'s set read again, the third check | dev | stopped: the third `--check` exits 1, `spider-walk` 0.004395 over its 0.004 (log); thirteen `lamp-cave` renders, two groups (12 and r7), largest pair 0.002345, tolerance 0.005 (G10); `dig` and `chapel` 0; readings in [the log](logs/0093.md) | committed with this row (wip) |
+| 6d3: every set takes the checks' renders, the final check (closes 6d) | dev | done: eleven tolerances by G13 (hero 0.02, hall 0.003, canopy 0.006, skylight 0.006, spider-walk 0.01, castle 0.003, hud 0.03; lamp-cave, walker-walk, dig, chapel unchanged), `walkers` unjudged; final `--check` exit 0, no entry over, one 275 s hold; readings in [the log](logs/0093.md) | committed with this row |
 
 ### Notes
 

@@ -1071,7 +1071,7 @@ one in Phase 6.
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0067.md`](../logs/0067.md).
+> attempts and resume notes go to [`docs/plans/logs/0067.md`](logs/0067.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

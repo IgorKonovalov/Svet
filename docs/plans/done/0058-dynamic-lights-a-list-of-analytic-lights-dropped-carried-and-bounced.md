@@ -42,7 +42,7 @@
 > "the next free at the start commit", which dev reads from the tree.
 
 > **Amended 2026-11-14 (owner).** Phase 4's window ran 2026-11-14 (the verdict, (a) to (j), is
-> in [the log](../logs/0058.md)); the stop rule did not trip: (a), (b) and (h) pass. The owner's
+> in [the log](logs/0058.md)); the stop rule did not trip: (a), (b) and (h) pass. The owner's
 > picks (Owner answers 11 to 15):
 > 1. **Dropped and fired lights take intensity 600**, not 1200 (`1`, `6`; the `--lights` ring
 >    is 600 already). The box tests' 1200 and the analytic figures stay: they are the tests'
@@ -1110,7 +1110,7 @@ questions with recommendations):
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The list, white, with the fly-through's drop and carry | dev | done (exploration; readings in [the log](../logs/0058.md)) | 5bfae33, be6126e |
+| 1: The list, white, with the fly-through's drop and carry | dev | done (exploration; readings in [the log](logs/0058.md)) | 5bfae33, be6126e |
 | 2: Colour: the direct part in a target of its own | dev | done (exploration) | 4854340 |
 | 3: The bounce flag | dev | done (exploration) | a616204 |
 | 4: The owner's window | human | done 2026-11-14 (verdict in the log; picks, faults to Phase 5) | |

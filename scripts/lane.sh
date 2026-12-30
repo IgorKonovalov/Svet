@@ -7,6 +7,11 @@
 # when the orchestrator harness is linked (falling back to plain cargo/node otherwise).
 #
 # Usage:
+#   scripts/lane.sh new <name> [<base>] [--full-checkout]
+#       Creates `.agents/worktrees/<name>` on branch `<name>` from `<base>` (default `main`),
+#       wires and verifies `LLM_Skills/link.sh`, seeds `target/guests/*.wasm` when guest/WIT
+#       sources match `main`, and configures sparse-checkout on `plan-*` lanes unless
+#       `--full-checkout` (`arch-*` keeps a full checkout).
 #   scripts/lane.sh phase [--since <rev>] [gpu_a,gpu_b]
 #       Runs: cargo fmt --all --check, narrowed test-changed.mjs --clippy,
 #             narrowed test-changed.mjs --profile quick, narrowed cargo test --doc on
@@ -32,6 +37,7 @@ fi
 usage() {
   cat >&2 <<'EOF'
 usage:
+  scripts/lane.sh [--dry-run] new <name> [<base>] [--full-checkout]
   scripts/lane.sh [--dry-run] phase [--since <rev>] [gpu_a,gpu_b]
   scripts/lane.sh [--dry-run] soak-one <pkg> <binary> <test>
   scripts/lane.sh [--dry-run] tip [--since <rev>]
@@ -169,6 +175,74 @@ changed_doc_crates() {
 }
 
 case "$cmd" in
+  new)
+    full_checkout=0
+    name=""
+    base=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --full-checkout)
+          full_checkout=1
+          shift
+          ;;
+        -*)
+          usage
+          ;;
+        *)
+          if [ -z "$name" ]; then
+            name=$1
+          elif [ -z "$base" ]; then
+            base=$1
+          else
+            usage
+          fi
+          shift
+          ;;
+      esac
+    done
+    [ -n "$name" ] || usage
+    case "$name" in */* | .*) echo "lane.sh: invalid lane name '$name'" >&2; exit 2 ;; esac
+    base=${base:-main}
+    main_root=$(dirname "$git_common")
+    wt="$main_root/.agents/worktrees/$name"
+    sparse=0
+    case "$name:$full_checkout" in
+      plan-*:0) sparse=1 ;;
+    esac
+
+    if [ "$dry_run" != 1 ]; then
+      mkdir -p "$main_root/.agents/worktrees"
+    fi
+    if [ "$sparse" = 1 ]; then
+      run_cmd git -C "$main_root" config extensions.worktreeConfig true
+      run_cmd git -C "$main_root" worktree add --no-checkout -b "$name" "$wt" "$base"
+      run_cmd git -C "$wt" sparse-checkout set --no-cone '/*' '!/docs/plans/done/' '!/docs/reviews/' '!/docs/images/' '!/site/'
+      run_cmd git -C "$wt" checkout
+    else
+      run_cmd git -C "$main_root" worktree add -b "$name" "$wt" "$base"
+    fi
+
+    link_sh=${SVET_LINK_SH:-"$HOME/Work/LLM_Skills/link.sh"}
+    if [ "$dry_run" != 1 ] && [ ! -x "$link_sh" ]; then
+      echo "lane.sh: missing executable $link_sh" >&2
+      exit 1
+    fi
+    run_cmd "$link_sh" voxel-engine "$wt"
+    run_cmd "$link_sh" --check voxel-engine "$wt"
+
+    if [ "$dry_run" = 1 ]; then
+      echo "lane.sh: seed $wt/target/guests/*.wasm from $main_root/target/guests when guest/WIT paths match main" >&2
+    elif compgen -G "$main_root/target/guests/*.wasm" >/dev/null; then
+      cmp_ref="main"
+      git -C "$wt" rev-parse --verify --quiet main >/dev/null || cmp_ref="$base"
+      if git -C "$wt" diff --quiet "$cmp_ref" -- crates/svet-script-wasm/guests apps/flythrough/logic crates/svet-script-wasm/wit; then
+        mkdir -p "$wt/target/guests"
+        cp -p "$main_root/target/guests/"*.wasm "$wt/target/guests/"
+        echo "lane.sh: seeded $(ls -1 "$wt/target/guests/"*.wasm | wc -l) guest .wasm artifact(s) into $wt/target/guests/" >&2
+      fi
+    fi
+    ;;
+
   phase)
     since=""
     gpu_bins=""

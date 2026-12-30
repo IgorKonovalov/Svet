@@ -96,7 +96,7 @@
   voxels a second on the RTX (`--spawn forest --glide 30 --frames 2400`, no path; start load
   13.3 and 25.6): `update + poll + sync` p99 18.3 and 15.7 ms, sync p99 15.5 and 14.5 ms, the
   sync's light p99 1.07 and 1.01 ms. Every figure: [Plan 0088's readings
-  log](../plans/logs/0088.md), Phase 2.
+  log](../plans/done/logs/0088.md), Phase 2.
 
 ## The decoration pass (Plan 0113)
 
@@ -108,7 +108,7 @@
   level-1 clip chunks, 8 around it: 1.24 ms undecorated, 30.18 ms decorated. Streaming the
   fly-through's default residency on 4 workers: 85.5 s undecorated, 2240.4 s decorated. A
   source with a direct `halo` and `coarse_halo` avoids the 27 generations; the hills have
-  neither. Every figure: [Plan 0113's readings log](../plans/logs/0113.md), Phase 5.
+  neither. Every figure: [Plan 0113's readings log](../plans/done/logs/0113.md), Phase 5.
 - **The shaped halo and the presence pre-test (Plan 0121 Phases 2 to 4, 2026-12-02, 29919a0b
   plus Phase 4's tree, dev profile at opt-level 2, Ryzen 9 5900HS, exclusive perf lock, loaded:
   1-minute load 5.6 to 24.4, indicative; quiet runs owed):** a decorated chunk, one thread,
@@ -121,7 +121,7 @@
   over 20 minutes before), 17 077 full and 40 700 LOD-only chunks either way, `Full` bricks
   770 391 bare and 770 554 vined in the full chunks, 551 378 in the mips. The canyon's
   residency to idle: see Plan 0114's reading below. Every figure: [Plan 0121's
-  readings log](../plans/logs/0121.md), Phases 2 to 4.
+  readings log](../plans/done/logs/0121.md), Phases 2 to 4.
 - **The hills' carve test per brick (Plan 0121 Phase 5, 2026-12-03, 0e80fa3c, the same rig,
   quiet under `quiet-gate.sh`, the cores capped at 3.30 of 4.68 GHz):** the vined mouth chunk
   56.3 ms (halo 34.6 ms) against its bar of 75 ms x 1.370 (the surface set's `plain` against
@@ -144,7 +144,7 @@
   22.1 ms on the surface (6.5x), against the 2x line of `docs/nfr.md` section 5. The owner's
   drift 2 (Phase 4) adds 4 to 9 % to the whole chunk in an interleaved pair. Exact counts:
   surface anchor calls 12 308 460 to 0, mouth 3 110 076 to 4 635 (322 anchors either way).
-  [Plan 0115's readings log](../plans/logs/0115.md), Phases 4b and 4.
+  [Plan 0115's readings log](../plans/done/logs/0115.md), Phases 4b and 4.
 
 ## Planted content and the region kinds (Plan 0122)
 
@@ -157,7 +157,7 @@
   grove-glade border 3.815 against 6.991 (1.83x); the plan's guess was at most 2x. With the
   lookup per column (the same run, before the cut): 1.81x, 1.51x, 1.68x and 1.89x. Per clip
   chunk at level 1 the grove reads 27.34 ms against 2.41 bare (the level-1 drapes), the glade
-  2.62 against 1.95. Every figure: [Plan 0122's readings log](../plans/logs/0122.md), Phase 8;
+  2.62 against 1.95. Every figure: [Plan 0122's readings log](../plans/done/logs/0122.md), Phase 8;
   the `sizes` and `first` arms in its Phases 3 and 4.
 - **Drape lay pruning (Plan 0116 Phase 3b, 2026-12-08, 46073dc5, `parts::reading::roots_lay`,
   dev profile at opt-level 2, Ryzen 9 5900HS, one thread, exclusive perf lock, interleaved
@@ -194,7 +194,7 @@
   without the keep (862 MB more against the 476 MB the keep accounts). In the 30 m/s glide
   378 to 385 MiB at 60 s, about 1 960 promotions a second taken from it.
 
-Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
+Every figure: [Plan 0135's readings log](../plans/done/logs/0135.md), Phases 2 to 5.
 
 ## Ruins band early-outs, halo/site caches and `SITE_OFFSETS` (Plan 0150)
 
@@ -207,7 +207,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
   - `decor_cost residency --scene canyon --workers 4` (57,777 chunks: 17,077 full + 40,700 LOD):
     bare **5.7 s** (**10,136 chunks/s**, 1.58x–1.91x faster vs Plan 0114's 9.0–10.9 s);
     `--overgrown` **67.5 s** (**856 chunks/s**, 2.11x–2.50x faster vs Plan 0114's 142.4–168.9 s).
-  - Full figures and bit-identical proof hashes: [Plan 0150's readings log](../plans/logs/0150.md).
+  - Full figures and bit-identical proof hashes: [Plan 0150's readings log](../plans/done/logs/0150.md).
 
 ## Mirror sync, delta bake residency and `PoolAlloc` bitsets in flight (Plan 0151)
 
@@ -227,7 +227,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
   - `cave` (load `3.19-5.45`, CPU capped `3301/4683 MHz`: loaded, indicative):
     `update + poll + sync` p99 `19.94 -> 19.09 ms` (`-4.2%`); `sync_us` p99 `16,175 -> 15,167 us`
     (`-6.2%`); `belt_copies` p99 `1,566 -> 1,422` (`-9.2%`).
-  - Full tables and `tree.txt` breakdowns: [Plan 0151's readings log](../plans/logs/0151.md).
+  - Full tables and `tree.txt` breakdowns: [Plan 0151's readings log](../plans/done/logs/0151.md).
 
 ## Grand Canyon strata, sheer-cliff `rock_floor` and arid scrub generation (Plan 0154)
 
@@ -238,7 +238,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     (`+1.2%` vs `3544bd38`), `overgrown=true 6.627 ms/chunk` (`+2.3%` vs `3544bd38`); Phase 4b
     sparse arid scrub lowered settled far-field live quads by `-13.0%` (`overlook` `23.29M ->
     20.26M`) and `-13.6%` (`canyon` `24.64M -> 21.28M`).
-  - Full readings: [Plan 0154's readings log](../plans/logs/0154.md).
+  - Full readings: [Plan 0154's readings log](../plans/done/logs/0154.md).
 
 ## View-ordered streaming and coalesced far columns (Plan 0161)
 
@@ -257,7 +257,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     `far field: filled` in 900 frames while tip completed in `34.77 / 37.03 s` (`L3=5.20/5.68 s,
     L2=32.34/7.88 s, L1=32.88/34.90 s`), delivering `6.5-9.9x` more surface chunk landings
     (`refaded 102/110 -> 1008/686`) under Phase 1 view + surface-sibling `Tier::Full` ordering.
-  - Full tables and `profile-top.mjs` diffs: [Plan 0161's readings log](../plans/logs/0161.md).
+  - Full tables and `profile-top.mjs` diffs: [Plan 0161's readings log](../plans/done/logs/0161.md).
 
 ## Canyon pinyon pines, junipers, reeds and scrub generation (Plan 0185)
 
@@ -272,13 +272,13 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     `< 150 ms` met) via bit-identical scoped parallel build across up to 8 workers; warm cache hit
     **0.008 µs** (`< 1 ms` met); cached table RAM **792,968 B (`0.756 MiB`)** (`606,660 B` near +
     `186,308 B` far, `< 15 MiB` met).
-  - Full readings: [Plan 0185's readings log](../plans/logs/0185.md).
+  - Full readings: [Plan 0185's readings log](../plans/done/logs/0185.md).
 
 ## Kilometre-relief alpine mountains & `MountainForest` streaming (Plan 0166)
 
 - **`--source mountains --shot lake --settle-far` (2026-12-25, ROG Zephyrus G15 GA503QS, Ryzen 9
   5900HS, RTX 3080 Laptop 8 GB, release, exclusive perf lock, load `5.00–7.05` loaded / indicative,
-  `c8d2fc89`; [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):**
+  `c8d2fc89`; [`docs/plans/logs/0166.md`](../plans/done/logs/0166.md)):**
   - `MountainSource` implements `WorldSource::direct_column = true` (voxel-identical to `fill` via
     `ROCK_SKIN_DEPTH = 12`) and exact analytical `footprint_z_bounds` early-outs (`< 0.01 ms` on
     air/deep-rock chunks); `MountainForest` derives `max_reach`, `max_up`, and `max_down` from its
@@ -293,7 +293,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
 - **`--source beach --shot shore|overlook --time 12:00 --settle-far` (2026-12-26, ROG Zephyrus G15
   GA503QS, Ryzen 9 5900HS uncapped, RTX 3080 Laptop 8 GB, 8 workers, release, exclusive perf lock,
   load `6.23–13.38` loaded: indicative, `2a3e1a02` + Mode-4 cleanup;
-  [`docs/plans/logs/0183.md`](../plans/logs/0183.md)):**
+  [`docs/plans/logs/0183.md`](../plans/done/logs/0183.md)):**
   - `AtollSource` evaluates integer bathymetry, 3D karst headlands/arch/peaks and planted
     `(Arc<Prefab>, Rot)` palms/corals in `O(1)` without region-tile erosion, returning
     `ClipFill::Uniform` across `~90–93 %` of pelagic ocean clip chunks (`[19593..20578,
@@ -309,7 +309,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
 
 ## Undergrowth, boulders, driftwood and `FungalGrove` near-chunk generation ([Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), 2026-12-27)
 
-- **`--woods biomes` near-chunk generation vs bare hills (`planted_fungal::reading::biomes_near_chunk_gen_vs_bare_hills`, commit `43e718cdb`, Ryzen 9 5900HS, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 4.55`, `3519–3720 MHz`, `87–88 C`, loaded: indicative, `live/p5-cpu-readings.log`; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):**
+- **`--woods biomes` near-chunk generation vs bare hills (`planted_fungal::reading::biomes_near_chunk_gen_vs_bare_hills`, commit `43e718cdb`, Ryzen 9 5900HS, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 4.55`, `3519–3720 MHz`, `87–88 C`, loaded: indicative, `live/p5-cpu-readings.log`; [`docs/plans/logs/0200.md`](../plans/done/logs/0200.md)):**
   Interleaved ABBA median of 64 surface chunks (`z = (hills.height - 16) / 64`) per biome core/border on `seed = 1`, bare `OutdoorSource` vs `ForestSource` (`Woods::Biomes`, `TreeDensity::Forest`):
   - `grove_core`: `1.962 ms` bare -> `3.078 ms` biomes (**`1.57x`**, met `<= 2.0x`)
   - `conifer_core`: `2.167 ms` bare -> `2.873 ms` biomes (**`1.33x`**, met `<= 2.0x`)
@@ -319,7 +319,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
 
 ## `96 m/s` turbo-flight, moving-sun and `32`-shard `ImagePool` streaming ([Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md), [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), 2026-12-27)
 
-- **Headless RTX 3080 Laptop 1080p 2-pair ABBA (`51d7f471a` vs `main` `5c7ca68ef`, Ryzen 9 5900HS, `--release --features profiler`, `perf-lock.sh exclusive`, load `2.21–11.23`, loaded: indicative; `live/p4-rtx/`, [`docs/plans/logs/0204.md`](../plans/logs/0204.md)):**
+- **Headless RTX 3080 Laptop 1080p 2-pair ABBA (`51d7f471a` vs `main` `5c7ca68ef`, Ryzen 9 5900HS, `--release --features profiler`, `perf-lock.sh exclusive`, load `2.21–11.23`, loaded: indicative; `live/p4-rtx/`, [`docs/plans/logs/0204.md`](../plans/done/logs/0204.md)):**
   - **Worker `SlotImage` cap refusals (`32`-shard evicting `64 MiB` `ImagePool`):** `mountains` `--glide 960` **`12,333 -> 5,051–5,076`** (`-59%`), `beach` `--glide 960` **`12,044–12,052 -> 4,728`** (`-61%`), `ruins` `--glide 960` **`13,391 -> 8,381–8,387`** (`-37%`), `path-ruins` **`12,503 -> 4,963`** (`-60%`); all remaining refusals are outer-rim `d2 > 16` fast-skips while near chunks (`d2 <= 16`) evict farthest entries.
   - **`far` p99 (`FarState::scroll` + `FarOrder` + `ViewEpoch` hysteresis):** `mountains` **`26.95–39.08 -> 12.64–12.80 ms`** (`-61%`), `beach` **`20.41–22.57 -> 11.09–13.96 ms`** (`-42%`), `ruins` **`21.78–64.72 -> 14.02–15.12 ms`** (`-66%`), `notre-dame` **`18.25–47.50 -> 12.62–14.56 ms`** (`-59%` at `2x` glide speed), `path-outdoor` **`13.38 -> 8.48 ms`**, `path-ruins` **`14.35 -> 7.78 ms`**.
   - **Residency latency p95 (`after the first frame`):** `path-outdoor` **`178 ms`** (base `166 ms`), `path-ruins` **`314 ms`** (base `347 ms`, **met** `< 500 ms`); `96 m/s` glides: `ruins` **`375–550 ms`** (base `557–595 ms`), `mountains` `815–845 ms` (base `733–870 ms`), `beach` `1,470–1,477 ms` Floor (base `1,703–1,768 ms`), `notre-dame` (`--glide 1920`, `r_full = 32`) `8,863–9,674 ms`.
@@ -331,7 +331,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
 - **`--source notre-dame --path notre-dame --path-mode bench` (`59.0 s`, `3,420` measured frames +
   `120` warmup, `r_full = 32, r_lod = 34`, `Floor` `1920x1080`, ROG Zephyrus G15 GA503QS, RTX 3080
   Laptop P0 `1740 MHz`, `perf-lock.sh exclusive`, load `2.46 -> 3.55`, loaded: indicative;
-  `live/p3-nfr/path-floor/{run.log,run.json}`, [`docs/plans/logs/0179.md`](../plans/logs/0179.md)):**
+  `live/p3-nfr/path-floor/{run.log,run.json}`, [`docs/plans/logs/0179.md`](../plans/done/logs/0179.md)):**
   - `gpu_ms` p50 / p95 / p99 / max: **`11.581` / `13.972` / `14.560` / `16.777 ms`** (`<= 16.6 ms` p99).
   - `streaming.sync_us` p50 / p95 / p99 / max: **`7.727` / `17.918` / `24.581` / `123.769 ms`**
     (`select` `0.720 / 14.009`, `copy` `1.653 / 13.700`, `alloc` `3.484 / 4.997`, `far` `0.002 /
@@ -342,7 +342,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
 ## Five-level split inner/outer clip rings and `PlantedSource` level pruning ([Plan 0201](../plans/done/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), `b6e97c2f2`, 2026-12-28)
 
 Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `--release`,
-`perf-lock.sh exclusive`, `live/p4-abba/`; [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
+`perf-lock.sh exclusive`, `live/p4-abba/`; [`docs/plans/logs/0201.md`](../plans/done/logs/0201.md)):
 
 - **Split 5-level clip ball (`r_clip = 17` on `L1..L4`, `r_clip = 22` on `L5`):** total settled
   clip-chunk residency is **`126,389`** (`4 * 20,479 + 44,473`, `-5.3%` below 3-level `133,419`)
@@ -361,7 +361,7 @@ Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `--r
 ## Nepal Himalayas `5.2 km` Khumbu DEM streaming and uniform early-out ([Plan 0203](../plans/done/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
 
 Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `--release --features
-profiler`, `perf-lock.sh exclusive`, `live/p4-rtx-abba/`; [`docs/plans/logs/0203.md`](../plans/logs/0203.md)):
+profiler`, `perf-lock.sh exclusive`, `live/p4-rtx-abba/`; [`docs/plans/logs/0203.md`](../plans/done/logs/0203.md)):
 
 - **Analytical `footprint_z_bounds` early-out & `z`-band scatter cull (`apps/nepal/tests/cpu.rs`):**
   early-outs **`> 90 %`** of air and deep-crust chunks across the `49,000`-voxel vertical column as
@@ -377,7 +377,7 @@ profiler`, `perf-lock.sh exclusive`, `live/p4-rtx-abba/`; [`docs/plans/logs/0203
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 Vulkan NVIDIA `615.78.08`, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 7.19`,
-`live/p4-{cold,warm,screen,arrival}.{out,err}`, [`docs/plans/logs/0212.md`](../plans/logs/0212.md)):
+`live/p4-{cold,warm,screen,arrival}.{out,err}`, [`docs/plans/logs/0212.md`](../plans/done/logs/0212.md)):
 
 - **`ruins` 5-level `L5` `far ground` settle (`<= 3.0 s` met, down from `39.1–47.2 s`):**
   widening `apps/ruins::Bounded` from `3` to `5` levels, setting `Decoration::MAX_COARSE_LEVEL = 3`

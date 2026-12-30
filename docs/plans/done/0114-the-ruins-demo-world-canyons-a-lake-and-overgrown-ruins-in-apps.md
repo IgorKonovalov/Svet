@@ -285,14 +285,14 @@ readings log. The dated amendments inside Phases 3, 4 and 7 predate this rule.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 16b696bb |
-| 2: the ruins | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 09bb2bb7 |
-| 3: the far path | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 888f5a68 (wip), bad143ec |
-| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](../logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), 98e4ea6b, 97202f27 (residency) |
-| 5: the vegetation | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | ff959317 |
-| 6: the tester scene and the shots | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 3e71b51d (wip), 654f7352 |
-| 7: the owner's window | human | done (2026-12-08, window 0114): the picks as they are; the ruins tour path slowed 1.5x on the owner's note; readings in [the log](../logs/0114.md) | dce2eb60 |
-| 8: the picks as defaults and vectors | dev | done; deviations in Notes; readings in [the log](../logs/0114.md) | 816029e7 |
+| 1: the canyon on paper, then the lake | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 16b696bb |
+| 2: the ruins | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 09bb2bb7 |
+| 3: the far path | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 888f5a68 (wip), bad143ec |
+| 4: the overgrowth rules | dev | done but for the 2.5x generation bar (unmet, Notes); readings in [the log](logs/0114.md); the owed residency read 2026-12-08 | 5608f56b (wip), 98e4ea6b, 97202f27 (residency) |
+| 5: the vegetation | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | ff959317 |
+| 6: the tester scene and the shots | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 3e71b51d (wip), 654f7352 |
+| 7: the owner's window | human | done (2026-12-08, window 0114): the picks as they are; the ruins tour path slowed 1.5x on the owner's note; readings in [the log](logs/0114.md) | dce2eb60 |
+| 8: the picks as defaults and vectors | dev | done; deviations in Notes; readings in [the log](logs/0114.md) | 816029e7 |
 
 ### Notes
 

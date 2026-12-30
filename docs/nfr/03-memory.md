@@ -480,7 +480,7 @@ voxels of sky becomes a new material, reach 8). `Full` bricks of full chunks 770
 339 278 464 B (+13.2 %). Mirror bytes in the uploader's layout (`world_budget`'s count:
 slots by bin, records, the `W^3` table, material rows) 304 608 556 and 345 676 716 B (290.5
 and 329.7 MiB, +13.5 %): full 143 755 008 and 165 774 016 B, LOD 160 322 176 and
-179 371 328 B. Rig and raw lines: [Plan 0113's readings log](../plans/logs/0113.md), Phase 5.
+179 371 328 B. Rig and raw lines: [Plan 0113's readings log](../plans/done/logs/0113.md), Phase 5.
 
 ## Planted content: the grown item tables (Plan 0122)
 
@@ -491,7 +491,7 @@ giants): 52 items, 41 137 840 B of prefabs and 12 753 032 B of far copies, **53 
 under the plan's 192 MB cap (its projection about 125 MB). A giant broadleaf variant stores
 4 684 632 / 1 485 916 B (base / far) and its build peaks at +5 740 KiB of RSS over the start
 on the brick-sparse builder. Not read: the near census and the far mirror under `biomes`
-(`world_budget` has no `--woods` arm). Every figure: [Plan 0122's readings log](../plans/logs/0122.md),
+(`world_budget` has no `--woods` arm). Every figure: [Plan 0122's readings log](../plans/done/logs/0122.md),
 Phases 1, 3 and 4.
 
 ## The change feed: the index and the edit ring (Plan 0132)
@@ -589,7 +589,7 @@ Moved from `docs/nfr.md` section 3 (Plan 0168).
 
 Paired readings (`main` `05ff1594` vs Phase 5 tip `696a9ef8`, ROG Zephyrus G15 GA503QS, RTX 3080
 Laptop 8 GB `live/p5-rtx-abba/` and RADV RENOIR `live/p5-radv/`, `--settle-far`, 2026-12-20;
-Phase 3 breakdown in [`docs/plans/logs/0156.md`](../plans/logs/0156.md)):
+Phase 3 breakdown in [`docs/plans/logs/0156.md`](../plans/done/logs/0156.md)):
 
 - **`GpuWorld` VRAM saved (`-97.81 MiB` on Floor/High, `-80.96 MiB` on Portable):** narrowing
   `level_store` from `Rgba32Uint` to `Rg32Uint` cuts `FarStats::column_bytes` from `156,070,268 B`
@@ -720,7 +720,7 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
 Moved from `docs/nfr.md` section 3 (2026-12-25):
 
 - **Plan 0159 (`d5c6971b`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS & RTX 3080 Laptop 8 GB,
-  2026-12-21; [`docs/plans/logs/0159.md`](../plans/logs/0159.md)):** 80-item multi-species
+  2026-12-21; [`docs/plans/logs/0159.md`](../plans/done/logs/0159.md)):** 80-item multi-species
   `Woods::Sizes` / `Biomes` prefab library holds **`90.08 MB` (`85.91 MiB`)** in RAM (`70.36 MB`
   near + `19.72 MB` far; `--woods first` holds `3.1 MB`; compressed next by
   [Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `Prefab`
@@ -729,7 +729,7 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   `biomes` uses `566 MiB` (`62.13 M` live / `68.11 M` pooled), far reserved holds
   **`654.8 MB <= 0.72 GB`**, and mirror live reads `338.7-389.7 MB`.
 - **Plan 0185 (`980dc187`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS & RTX 3080 Laptop 8 GB,
-  2026-12-22; [`docs/plans/logs/0185.md`](../plans/logs/0185.md)):** `ruins::shared_layers` (27
+  2026-12-22; [`docs/plans/logs/0185.md`](../plans/done/logs/0185.md)):** `ruins::shared_layers` (27
   canyon pinyon, juniper, reed and scrub items) caches **`792,968 B` (`0.756 MiB`)** in RAM
   (`606,660 B` near + `186,308 B` far), with settled `ruins` `far levels` live **`252-260 MiB`**
   (`20.88-21.92 M` quads, `<= 0.72 GB` far budget) and mirror live `188.10-268.59 MB`.
@@ -742,7 +742,7 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   `Floor`/`Rich` 1080p, `-2.07 MB` `High` 1080p).
 - **`Prefab` palette bit-planes & `Turned` crown clusters (`13f92267`, ROG Zephyrus G15 GA503QS,
   Ryzen 9 5900HS, `build_classes(1, 4, true)`, 80 items, 2026-12-25;
-  [`docs/plans/logs/0191.md`](../plans/logs/0191.md)):** grown flora table dropped from `90.08 MB`
+  [`docs/plans/logs/0191.md`](../plans/done/logs/0191.md)):** grown flora table dropped from `90.08 MB`
   (`d5c6971b`; `66.93 MB` at `a7923d9f`) to **`8.98 MB` (`8.56 MiB`: `6.98 MB` near + `2.00 MB`
   far, `-81.10 MB` / `-90.0%`)** with bit-identical `Prefab::id()` content hashes. Runtime `.vox`
   `PaletteRows::resolve` (`e2eec436`) allocates slab rows only for referenced palette indices
@@ -763,7 +763,7 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
 ## Dedicated render-res `spec` target ([Plan 0173](../plans/done/0173-opaque-metallic-and-ggx-specular-shading.md), [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md))
 
 - **Render-resolution `rgba16float` (`8 B/px`) `Targets::spec` (`9d2f3c66` / `497c8bc6`, RTX 3080
-  Laptop 8 GB & lavapipe, 2026-12-25; [`docs/plans/logs/0173.md`](../plans/logs/0173.md)):**
+  Laptop 8 GB & lavapipe, 2026-12-25; [`docs/plans/logs/0173.md`](../plans/done/logs/0173.md)):**
   - `Floor` / `Rich` (`960 x 540` internal, `1920 x 1080` output, measured across `castle` cells):
     `527,376,148 -> 531,523,348 B` (**`+4,147,200 B` / `+4.15 MB`**, `35.4%` of §3's `1.5 GB`).
   - Bare `1280 x 720` (`svet-render::gpu_frame`, lavapipe): `188,925,864 -> 196,298,664 B`
@@ -774,7 +774,7 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
 
 ## Posed entity world-bake `Prefab` footprint ([Plan 0192](../plans/done/0192-posed-entity-baked-and-stamped-into-world.md), [ADR-0069](../adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md))
 
-- **14-part posed `dead` spider (`be2e9ad3`, reading at `48998bba`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS, `--release`, `death` clip end tick `36`, `Coverage::Half`, 2026-12-26; [`docs/plans/logs/0192.md`](../plans/logs/0192.md)):**
+- **14-part posed `dead` spider (`be2e9ad3`, reading at `48998bba`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS, `--release`, `death` clip end tick `36`, `Coverage::Half`, 2026-12-26; [`docs/plans/logs/0192.md`](../plans/done/logs/0192.md)):**
   - Resampled bounds `[53, 47, 34]`, `3,798` solid voxels across `155` uniform + `55` packed bricks.
   - **In-memory `Prefab::bytes()`:** **`9,096 B` (`8.88 KiB`)** via [Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) palette bit-planes.
   - **Wire / `LogFile` prefab-table `Prefab::encoded_len()`:** **`60,062 B` (`58.65 KiB`)** per unique baked corpse (plus `35 B` for the wire kind-`11` `StampPolicy::IntoAir` stamp op).
@@ -785,7 +785,7 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
 Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU
 8 GB, `1920x1080` FSR 2 `scale=2`, `World::with_voxel_size(0.05)`, `r_full = 32, r_lod = 32, h = 1`
 across `137,065` full near chunks + `3 x 44,473` clip chunks out to `512 m` / `1.024 km`, commit
-`f8e04275`, 2026-12-26; [`docs/plans/logs/0177.md`](../plans/logs/0177.md)):
+`f8e04275`, 2026-12-26; [`docs/plans/logs/0177.md`](../plans/done/logs/0177.md)):
 
 - **Near mirror VRAM (`<= 3.0 GB`):** settled **`467.5–484.2 MB` (`0.47–0.48 GB`, met)** across
   `parvis` (`467.5–479.5 MB`, `812,094–864,593` full bricks), `crossing` (`479.3 MB`, `905,040`
@@ -811,7 +811,7 @@ across `137,065` full near chunks + `3 x 44,473` clip chunks out to `512 m` / `1
 
 Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA RTX 3080 Laptop 8 GB, commit `145ce1bf`,
 `planted::reading::grown_library_build_and_ram`, `planted::reading::ruins_shared_layers_build_time`,
-and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../plans/logs/0188.md)):
+and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../plans/done/logs/0188.md)):
 
 - **80-item grown flora table (`build_classes(1, 4, true)`, bit-plane `Prefab`s post-[Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)):**
   **`13,157,836 B` (`12.55 MB`)** prefabs + **`3,294,176 B` (`3.14 MB`)** far copies =
@@ -826,7 +826,7 @@ and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../pla
 ## Kilometre-relief alpine mountains ([Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md), 2026-12-25)
 
 - **`--source mountains --shot lake --settle-far` (ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB,
-  1080p `Floor` & `Rich`, exclusive perf lock, `c8d2fc89`, 2026-12-25; [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):**
+  1080p `Floor` & `Rich`, exclusive perf lock, `c8d2fc89`, 2026-12-25; [`docs/plans/logs/0166.md`](../plans/done/logs/0166.md)):**
   - Far-field reserved VRAM: `mesh_bytes = 557,290,920 B` (`69.0 M` quad pool) + `column_bytes =
     96,126,844 B` + `table_bytes = 1,272,384 B` = **`654.7 MB` (`0.61 GiB` <= `0.72 GB` budget, met)**.
   - Settled far clip levels (`[44473, 44473, 44473]` of `44473`, `refused = [0, 0, 0]`,
@@ -837,7 +837,7 @@ and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../pla
 ## Temporal froxel volumetrics ([Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), 2026-12-26)
 
 Measured via `flythrough` `frame targets` across all 4 RTX 3080 1080p ABBA scenes (`castle`,
-`ruins`, `forest`, `cave`, commit `c2b49862`; [`docs/plans/logs/0180.md`](../plans/logs/0180.md)):
+`ruins`, `forest`, `cave`, commit `c2b49862`; [`docs/plans/logs/0180.md`](../plans/done/logs/0180.md)):
 
 - **Lazy 3D froxel targets (three `Rgba16Float` D3 volumes + `Rg32Float` depth + `3 KiB` uniform,
   offset by `-0.52..1.04 MB` retired `SkyLuts::shaft`):**
@@ -856,7 +856,7 @@ Measured via `flythrough` `frame targets` across all 4 RTX 3080 1080p ABBA scene
 
 Settled `--source beach --shot shore|overlook --time 12:00 --settle-far` readings on ROG Zephyrus
 G15 GA503QS (RTX 3080 Laptop 8 GB, `1920x1080` `Floor` & `Rich`, exclusive perf lock, commit
-`2a3e1a02` + Mode-4 cleanup; [`docs/plans/logs/0183.md`](../plans/logs/0183.md)):
+`2a3e1a02` + Mode-4 cleanup; [`docs/plans/logs/0183.md`](../plans/done/logs/0183.md)):
 
 - **World near mirror VRAM (`<= 3.0 GB`):** **`194.50 MB`** live (`174,235` full bricks,
   `594,313` GPU pool live slots) on `shore`, **`192.21 MB`** live (`160,989` full bricks,
@@ -874,7 +874,7 @@ G15 GA503QS (RTX 3080 Laptop 8 GB, `1920x1080` `Floor` & `Rich`, exclusive perf 
 ## Interior material anatomy in trees and masonry ([Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md), 2026-12-26)
 
 Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
-exclusive perf lock, commit `71212e75`; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
+exclusive perf lock, commit `71212e75`; [`docs/plans/logs/0194.md`](../plans/done/logs/0194.md)):
 
 - **80-item grown flora table (`build_classes(1, 4, true)`, concentric bark/sapwood/heartwood bit-plane `Prefab`s):**
   **`15,728,940 B` (`15.00 MB`)** prefabs + **`3,926,676 B` (`3.74 MB`)** far copies =
@@ -891,7 +891,7 @@ exclusive perf lock, commit `71212e75`; [`docs/plans/logs/0194.md`](../plans/log
 ## Toroidal shallow-water wave heightfield ([Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), 2026-12-26)
 
 Measured via `flythrough --headless --adapter NVIDIA --render 1920x1080` `frame targets` comparing
-`main` (`5ab3932a`) against `plan-0184` (`13880005`; [`docs/plans/logs/0184.md`](../plans/logs/0184.md)):
+`main` (`5ab3932a`) against `plan-0184` (`13880005`; [`docs/plans/logs/0184.md`](../plans/done/logs/0184.md)):
 
 - **Dry worlds (`--source cave --profile floor`):** `551,931,892 B` (`main`) vs `551,931,892 B`
   (`plan-0184`) -> **`+0 B` exact** (lazy `WaterWave` targets unallocated on `!world.has_liquid()`,
@@ -907,7 +907,7 @@ Measured via `flythrough --headless --adapter NVIDIA --render 1920x1080` `frame 
 ## `5 cm` Notre-Dame *La Forêt*, lead roof and `96 m` *flèche* ([Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-27)
 
 Settled `r_full = 32` readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, NVIDIA GeForce RTX 3080
-Laptop GPU 8 GB, `1920x1080` FSR 2 `scale=2`, commit `983fc6af` / tip `5f159730e`; [`docs/plans/logs/0178.md`](../plans/logs/0178.md)):
+Laptop GPU 8 GB, `1920x1080` FSR 2 `scale=2`, commit `983fc6af` / tip `5f159730e`; [`docs/plans/logs/0178.md`](../plans/done/logs/0178.md)):
 
 - **Near mirror VRAM (`<= 3.0 GB`):** settled **`391.2–435.0 MB` (`0.39–0.44 GB`, met)** across
   `forest` (`435.0 MB`, `831,196` full bricks), `fleche` (`429.5–429.8 MB`, `788,969` full bricks)
@@ -925,7 +925,7 @@ Laptop GPU 8 GB, `1920x1080` FSR 2 `scale=2`, commit `983fc6af` / tip `5f159730e
 
 Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
 `frame targets` comparing `--clouds off` against active defaults (`49ae2a1d8`, Plan 0187 Phase 5;
-[`docs/plans/logs/0187.md`](../plans/logs/0187.md)):
+[`docs/plans/logs/0187.md`](../plans/done/logs/0187.md)):
 
 - **`CloudQuality::Off` (or `set_clouds(None)` / caves):** `595,999,124 B` Floor / `613,786,004 B`
   Rich -> **`+0 B` exact** (lazy 3D noise and cloud targets unallocated; matches pre-0187 `frame targets`
@@ -945,7 +945,7 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ru
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU
 8 GB, commit `bc7c5a8d3`, `--release`, `planted::reading::grown_library_build_and_ram` +
 `phase3_all_worlds_build_and_ram`, and `live/p5-rtx/` exclusive perf lock;
-[`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
+[`docs/plans/logs/0199.md`](../plans/done/logs/0199.md)):
 
 - **4-world bit-plane `Prefab` + `FarCopy` RAM (`<= 30 MB` Plan 0199 bar, `<= 40 MB` Plans 0199–0200 track cap):**
   - `outdoor` (`82` items across 12 species + 7 ecological `Habit`s): **`17.30 MB`** (`14,578,044 B` / `13.90 MB` prefabs + `3,558,768 B` / `3.39 MB` far copies; `-1.45 MB` vs Plan 0194's `18.75 MB` while adding all 7 habits).
@@ -961,7 +961,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 30
 
 Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
 `frame targets` comparing `--weather off` / `--weather clear` against `--weather storm` / `--weather snow`
-(`fd8dbfd65`, Plan 0036 Phase 5; [`docs/plans/logs/0036.md`](../plans/logs/0036.md)):
+(`fd8dbfd65`, Plan 0036 Phase 5; [`docs/plans/logs/0036.md`](../plans/done/logs/0036.md)):
 
 - **Clear weather (`WeatherState::default()`) or `WeatherQuality::Off`:** `614,694,108 B` Floor /
   `632,480,988 B` Rich -> **`+0 B` exact** (`1 x 1` sentinel placeholder; matches `plan-0187`
@@ -980,7 +980,7 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ru
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU
 8 GB, commit `43e718cdb`, `--release`, `live/p5-cpu-readings.log`, `live/p5-rtx/`,
-`live/p5-rtx-sizes/`, `perf-lock.sh exclusive`; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+`live/p5-rtx-sizes/`, `perf-lock.sh exclusive`; [`docs/plans/logs/0200.md`](../plans/done/logs/0200.md)):
 
 - **Combined 4-world bit-plane `Prefab` + `FarCopy` RAM (`<= 40 MB` track cap):**
   - `outdoor` (`108` items across 12 tree species + 7 `Habit`s + 4-tier undergrowth + boulders + woodland/glowing fungi + crooked buttressed `25–40 m` giant mushrooms + bracket snags/logs): **`18.63 MB`** (`15,700,120 B` / `14.97 MB` prefabs + `3,833,372 B` / `3.66 MB` far copies; `+1.33 MB` over Plan 0199).
@@ -994,7 +994,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 30
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68ef`;
-`live/p3-notre-dame-rss.log`, `live/p4-rtx/`, [`docs/plans/logs/0204.md`](../plans/logs/0204.md)):
+`live/p3-notre-dame-rss.log`, `live/p4-rtx/`, [`docs/plans/logs/0204.md`](../plans/done/logs/0204.md)):
 
 - **CPU `World` + active-ring `BakeQueue`/`Store` (`r_full = 32` `notre-dame`, `r_bake = 20`, `live/p3-notre-dame-rss.log`):** `137,065` resident chunks, `33,401` inside `r_bake = 20`, `1,937` surface chunks, `8,328,416` faces, `9.4 MiB` `Store::words` -> `world_rss = 1.385 GB`, **`settled_hwm = 1.388 GB` (`1,388,183,552 B <= 4.0 GB`)**, down from `6.81–8.29 GB` unringed full-ball bake.
 - **Full-RTX Linux `flythrough` `VmHWM` (`1920x1080`, `perf-lock.sh exclusive` / `rtx`):**
@@ -1006,7 +1006,7 @@ Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68e
 
 Measured via `Frame::frame_bytes` and `svet_render::debug::rubble_bytes` on NVIDIA GeForce RTX
 3080 Laptop GPU (`1920x1080` `Floor` and `Rich` `castle`, `gpu_rubble_scene::reading::rtx_1080p_castle_abba_budget`,
-[`docs/plans/logs/0196.md`](../plans/logs/0196.md)) and `gpu_rubble` on lavapipe:
+[`docs/plans/logs/0196.md`](../plans/done/logs/0196.md)) and `gpu_rubble` on lavapipe:
 
 - **Idle (unedited world, `0` chips pushed):** **`+0 B` exact** (`rubble_bytes = 0 B`, `0` dispatches/draws).
 - **Active `Floor` / `Rich` at `1920x1080`:** **`+8,342,392 B` (`+7.96 MiB <= 8.0 MiB` met)** —
@@ -1021,7 +1021,7 @@ Measured via `Frame::frame_bytes` and `svet_render::debug::rubble_bytes` on NVID
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 `--source notre-dame --settle-far --census --frames 60`, `r_full = 32, r_lod = 34`, `1920x1080`,
 `b0e85f8c5`, `perf-lock.sh exclusive`, `live/p5-nfr/*/run.log`,
-[`docs/plans/logs/0179.md`](../plans/logs/0179.md)):
+[`docs/plans/logs/0179.md`](../plans/done/logs/0179.md)):
 
 - **Committed assets & `PackedClass::Wide` share:** `4` RLE stained-glass maps total **`126,500 B`
   (`123.5 KiB < 128 KiB`)**; `13` unique `.vox` prefabs (`89` `(Arc<Prefab>, Rot)` placements) total
@@ -1037,7 +1037,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 308
 ## Five-level far clipmap VRAM and `MeshPool` covered/far-limit eviction ([Plan 0201](../plans/done/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
 
 Measured across all 32 settled 1080p RTX 3080 Laptop ABBA cells (`live/p4-abba/`, base `51d7f471a`
-vs `b6e97c2f2`, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
+vs `b6e97c2f2`, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/0201.md`](../plans/done/logs/0201.md)):
 
 - **Reserved 5-level far-field VRAM (`<= 0.72 GB` / `720 MB`):** **`647.0–647.2 MB`** across all
   four worlds (`column_bytes = 156.44 MB` across 5 layers of `level_columns` + `level_store` +
@@ -1056,7 +1056,7 @@ vs `b6e97c2f2`, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/0201
 ## Toroidal heightfield far skirt VRAM ([Plan 0202](../plans/done/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
 
 Measured across all 18 RTX 3080 Laptop 1080p ABBA cells (`live/p3-abba/`, base `b6e97c2f2` vs
-`plan-0202` tip, `perf-lock.sh exclusive`; [`docs/plans/logs/0202.md`](../plans/logs/0202.md)):
+`plan-0202` tip, `perf-lock.sh exclusive`; [`docs/plans/logs/0202.md`](../plans/done/logs/0202.md)):
 
 - **Toroidal heightfield ring array (`< 4.0 MiB` budget):** **`3,276,800 B` (`3.125 MiB`)** for
   `4 x 320 x 320` `Rg32Uint` rings (`16/32/64/128 m` cells spanning `+-20.48 km`) + `112 B`
@@ -1071,7 +1071,7 @@ Measured across all 18 RTX 3080 Laptop 1080p ABBA cells (`live/p3-abba/`, base `
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB)
 across all 12 1080p cells (`live/p4-rtx-abba/`, `perf-lock.sh exclusive`;
-[`docs/plans/logs/0203.md`](../plans/logs/0203.md)):
+[`docs/plans/logs/0203.md`](../plans/done/logs/0203.md)):
 
 - **Committed DEM asset (`<= 320 KiB` budget):** `apps/nepal/assets/khumbu_dem.bin` = **`177,726 B`
   (`173.6 KiB`, met)** (`576 x 576` planar-predicted Golomb-Rice `k=2` US Public-Domain
@@ -1085,7 +1085,7 @@ across all 12 1080p cells (`live/p4-rtx-abba/`, `perf-lock.sh exclusive`;
 ## Weather 2 `LightningMesh` and subterranean `WeatherZone`s ([Plan 0182](../plans/done/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [ADR-0134](../adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md), 2026-12-28)
 
 Measured via `flythrough --headless --adapter RTX --render 1920x1080` (`live/p5-rtx/`,
-[`docs/plans/logs/0182.md`](../plans/logs/0182.md)):
+[`docs/plans/logs/0182.md`](../plans/done/logs/0182.md)):
 
 - **Clear weather / idle between bolts / dry caves:** `frame targets` `614,694,108 B` Floor /
   `632,480,988 B` Rich -> **`+0 B` exact** (lazy `LightningMesh` unallocated; empty `WeatherZone`s
@@ -1103,7 +1103,7 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080` (`live/p5-
 ## Water 1.5 stateless coastal foam, swash, caustics and submerged shafts ([Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md), [ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), 2026-12-29)
 
 Measured across all 34 RTX 3080 Laptop 1080p ABBA + dry cells (`main 8777576e5` vs `05148cffb`,
-`live/p5-abba/`, [`docs/plans/logs/0207.md`](../plans/logs/0207.md)):
+`live/p5-abba/`, [`docs/plans/logs/0207.md`](../plans/done/logs/0207.md)):
 
 - **Wet `Floor` (`beach shore`, `beach reef`, `ruins lake`, submerged `ruins lake`):**
   `618,841,308 B` base vs **`618,841,308 B`** tip (**`+0 B` exact**; reuses `liquid_add`/`liquid_mul`,
@@ -1116,7 +1116,7 @@ Measured across all 34 RTX 3080 Laptop 1080p ABBA + dry cells (`main 8777576e5` 
 ## Toroidal near-camera sub-voxel grass pool ([Plan 0127](../plans/done/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md), [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md), 2026-12-29)
 
 Measured across all 13 RTX 3080 Laptop 1080p ABBA + control cells (`b8095820f`, `live/p6-abba/`,
-[`docs/plans/logs/0127.md`](../plans/logs/0127.md)):
+[`docs/plans/logs/0127.md`](../plans/done/logs/0127.md)):
 
 - **Fixed up-front VRAM reservation (`<= 26.00 MiB`, `ADR-0013` / `ADR-0129`):**
   **`27,099,392 B` (`25.84 MiB`, met)** when active (`Grass::On` + grass materials registered):
