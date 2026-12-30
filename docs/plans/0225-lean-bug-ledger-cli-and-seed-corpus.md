@@ -1,6 +1,6 @@
 # 0225: Lean bug ledger, CLI and seed corpus
 
-> **Status:** approved 2026-12-30
+> **Status:** in-progress 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0153
@@ -82,7 +82,7 @@ Seed entries for Phase 2 (`BUG-0001..0018`):
 
 | phase | owner | state |
 |---|---|---|
-| 1: `docs/bugs.md`, `scripts/bugs.mjs` CLI/gate and silent `close-plan.mjs` cleanup | dev | not started |
+| 1: `docs/bugs.md`, `scripts/bugs.mjs` CLI/gate and silent `close-plan.mjs` cleanup | dev | done |
 | 2: Seed `BUG-0001..0018` in `docs/bugs.md` and prune 7 defects from `docs/backlog/` | dev | not started |
 | 3: Wire minimal on-demand `LLM_Skills` pointers (`+0` cap raises, `0` startup reads) | dev | not started |
 

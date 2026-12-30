@@ -75,6 +75,31 @@ test("close_plan_moves_rewrites_drops_roster_row_and_passes_all_doc_gates", () =
     mkdirSync(join(dir, "docs/plans/done"), { recursive: true });
     mkdirSync(join(dir, "docs/plans/logs"), { recursive: true });
     mkdirSync(join(dir, "docs/adrs"), { recursive: true });
+    mkdirSync(join(dir, "crates/svet-render/src"), { recursive: true });
+    writeFileSync(join(dir, "crates/svet-render/src/sky.rs"), "pub fn sky() {}\n");
+    writeFileSync(
+      join(dir, "docs/bugs.md"),
+      [
+        "<!-- next-bug: 0004 -->",
+        "# Active bugs",
+        "",
+        "### BUG-0001 [major · svet-render · open] Untouched open bug",
+        "- **Cite:** `crates/svet-render/src/sky.rs:1`",
+        "- **Repro:** `cargo test -p svet-render`",
+        "- **Symptom:** Stays open when plan 0147 closes.",
+        "",
+        "### BUG-0002 [minor · svet-render · taken:plan:0147] Fixed by closing plan 0147",
+        "- **Cite:** `crates/svet-render/src/sky.rs:1`",
+        "- **Repro:** `cargo test -p svet-render`",
+        "- **Symptom:** Deleted silently on close.",
+        "",
+        "### BUG-0003 [minor · svet-render · taken:plan:0148] Taken by still-open plan 0148",
+        "- **Cite:** `crates/svet-render/src/sky.rs:1`",
+        "- **Repro:** `cargo test -p svet-render`",
+        "- **Symptom:** Stays taken by plan 0148.",
+        "",
+      ].join("\n"),
+    );
 
     writeFileSync(
       join(dir, "docs/roadmap.md"),
@@ -163,6 +188,13 @@ test("close_plan_moves_rewrites_drops_roster_row_and_passes_all_doc_gates", () =
     const readme = readFileSync(join(dir, "docs/plans/README.md"), "utf8");
     assert.ok(!readme.includes("[0147]"));
     assert.ok(readme.includes("[0148](0148-other.md)"));
+
+    const bugsAfter = readFileSync(join(dir, "docs/bugs.md"), "utf8");
+    assert.match(bugsAfter, /^<!-- next-bug: 0004 -->/m);
+    assert.ok(bugsAfter.includes("BUG-0001"), "open bug preserved");
+    assert.ok(!bugsAfter.includes("BUG-0002"), "taken:plan:0147 bug deleted");
+    assert.ok(bugsAfter.includes("BUG-0003"), "taken:plan:0148 bug preserved");
+    assert.equal(existsSync(join(dir, "docs/bugs/fixed")), false, "no archived bug files left behind");
 
     // git status shows both renames staged by `git mv` (and worktree M from outgoing link rewrites).
     const status = git("status", "--porcelain");
