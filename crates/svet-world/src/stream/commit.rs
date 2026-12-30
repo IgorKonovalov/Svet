@@ -18,6 +18,8 @@ pub(super) struct Absorbed {
     pub(super) overlays: Vec<(ChunkCoord, u64, Arc<ChunkMips>)>,
     /// Generated chunks of the LOD-only loads inserted, for the keep.
     pub(super) kept: Vec<(ChunkCoord, Box<Chunk>)>,
+    /// LOD-tier feed transitions deferred so the whole poll commits in one post-lock batch.
+    pub(super) lod_feed_ops: Vec<(ChunkCoord, ChunkState)>,
 }
 
 impl Streamer {
@@ -38,6 +40,7 @@ impl Streamer {
         let mut clip_skipped = Vec::new();
         let mut overlays = Vec::new();
         let mut kept = Vec::new();
+        let mut lod_feed_ops = Vec::new();
         for d in done {
             match d {
                 Done::Full {
@@ -108,7 +111,8 @@ impl Streamer {
                         if let Some(c) = stamped {
                             mips = Arc::new(ChunkMips::build(&c));
                         }
-                        world.insert_lod(coord, mips);
+                        world.put_lod(coord, mips);
+                        lod_feed_ops.push((coord, ChunkState::Lod));
                         self.plan.set_resident(coord, Tier::LodOnly);
                         ev.loaded.push((coord, Tier::LodOnly));
                         if self.keep_cap_bytes() > 0
@@ -124,13 +128,14 @@ impl Streamer {
                     if self.plan.wanted_tier(coord) != Some(Tier::Full)
                         && self.plan.d2(coord) <= keep_lod2
                     {
-                        world.insert_lod(coord, mips);
+                        world.put_lod(coord, mips);
+                        lod_feed_ops.push((coord, ChunkState::Lod));
                         self.plan.set_resident(coord, Tier::LodOnly);
                         ev.demoted.push(coord);
                     } else {
                         // Wanted full again, or out of range: the mirror still holds the
                         // full chunk it had, so report it gone.
-                        world.store.feed.gone(coord);
+                        lod_feed_ops.push((coord, ChunkState::Gone));
                         self.plan.unset_resident(coord);
                         ev.evicted.push(coord);
                         requeue.push(coord);
@@ -174,6 +179,7 @@ impl Streamer {
             clip_skipped,
             overlays,
             kept,
+            lod_feed_ops,
         }
     }
 
@@ -266,6 +272,7 @@ impl Streamer {
         world: &World,
         mut inserts: Vec<LoadedFull>,
         outside: Vec<ChunkCoord>,
+        mut feed_ops: Vec<(ChunkCoord, ChunkState)>,
     ) -> (Vec<(ChunkCoord, Tier)>, Vec<Held>, Vec<ChunkCoord>) {
         let mut evict = Vec::new();
         let mut demote = Vec::new();
@@ -319,11 +326,13 @@ impl Streamer {
         let mut demoting = Vec::new();
         let mut placed = Vec::new();
         let mut inserted_coords = Vec::with_capacity(inserts.len());
+        let mut external_bumps = 0u64;
         let needs_store_lock = !inserts.is_empty()
             || !demote.is_empty()
             || evict.iter().any(|(_, tier)| *tier == Tier::Full);
         if needs_store_lock {
-            let mut map = world.store.write_lock();
+            feed_ops.reserve(inserts.len() + evict.len());
+            let mut map = world.store.write_lock_with_ops(feed_ops);
             if !inserts.is_empty() {
                 let mut pending = crate::store::lock(&world.store.pending);
                 for (i, (coord, chunk, mut non_uniform)) in inserts.into_iter().enumerate() {
@@ -353,9 +362,10 @@ impl Streamer {
                     demoting.push((coord, chunk));
                 }
             }
+            (feed_ops, external_bumps) = map.finish_map();
         }
-        // Outside `world.store.write_lock()`: plan residency updates and LOD-map writes never
-        // hold the global chunk-store write lock (Plan 0151 Phase 1).
+        // Outside `world.store.write_lock()`: plan residency updates, LOD-map writes and the
+        // single batched ChangeFeed commit never hold `chunks.write()` (Plan 0151, ADR-0152).
         for (coord, non_uniform) in inserted_coords {
             self.plan.set_resident(coord, Tier::Full);
             self.plan.set_surface(coord, non_uniform);
@@ -363,10 +373,13 @@ impl Streamer {
             world.drop_lod(coord);
         }
         for &(coord, tier) in &evict {
-            if tier != Tier::Full {
-                world.remove_lod(coord);
+            if tier != Tier::Full && world.drop_lod(coord).is_some() {
+                feed_ops.push((coord, ChunkState::Gone));
             }
             self.plan.unset_resident(coord);
+        }
+        if !feed_ops.is_empty() || external_bumps > 0 {
+            world.store.feed.apply_batch(&feed_ops, external_bumps);
         }
         // Outside the map lock: persisting reads each chunk's flag under its own lock.
         for (coord, chunk) in removed {

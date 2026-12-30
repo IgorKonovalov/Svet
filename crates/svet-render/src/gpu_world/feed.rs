@@ -19,7 +19,7 @@
 //! chunks up in the world, as before.
 
 use super::*;
-use svet_world::layout::{Bricks as Changed, ChangeCursor, ChunkState};
+use svet_world::layout::{Bricks as Changed, ChangeCursor, Changes, ChunkState};
 
 /// Every brick slot of a chunk: a chunk queued whole.
 pub(super) const WHOLE: [u64; 8] = [u64::MAX; 8];
@@ -28,6 +28,10 @@ pub(super) const WHOLE: [u64; 8] = [u64::MAX; 8];
 #[derive(Default)]
 pub(super) struct FeedReader {
     pub(super) cursor: ChangeCursor,
+    /// Reusable pull buffer avoiding per-sync `Vec<Change>` allocations (ADR-0152).
+    pulled: Changes,
+    /// Reusable scratch buffer for sorting pulled `Gone` coordinates.
+    gone: Vec<ChunkCoord>,
     /// Resident chunks observed outside the mirror window (either pulled while outside the
     /// window or left behind when the window moved over a pre-populated or wider-residency
     /// world). Stays empty when the window encloses streamed residency so window moves pay O(1)
@@ -97,11 +101,13 @@ impl GpuWorld {
         // The three parts each run inside a scope nested in `mirror sync: pull changes`.
         {
             profiling::scope!("mirror sync: pull");
+            let mut pulled = std::mem::take(&mut self.feed.pulled);
+            let mut gone = std::mem::take(&mut self.feed.gone);
             let mut more = true;
             while more {
-                let changes = world.changes(&mut self.feed.cursor, max);
-                st.pulled_changes += changes.entries.len() as u64;
-                if changes.removals_lost {
+                world.changes_into(&mut self.feed.cursor, max, &mut pulled);
+                st.pulled_changes += pulled.entries.len() as u64;
+                if pulled.removals_lost {
                     st.removals_lost += 1;
                     let held = self
                         .recs
@@ -121,23 +127,27 @@ impl GpuWorld {
                 // A pull's removals are dropped in coordinate order, not the feed's: the order of
                 // the freed slots and records, which later allocations follow, is then the same
                 // whichever order the stream's workers finished in.
-                let mut gone = Vec::new();
-                for e in &changes.entries {
+                gone.clear();
+                for e in &pulled.entries {
                     match e.state {
                         ChunkState::Gone => gone.push(e.chunk),
                         _ => self.take_change(e.chunk, e.state, e.bricks),
                     }
                 }
                 gone.sort_unstable();
-                for c in gone {
+                for &c in &gone {
                     self.feed.outside_resident.remove(&c);
                     self.drop_chunk(c);
                 }
-                more = changes.more;
+                more = pulled.more;
                 if !drain {
                     break;
                 }
             }
+            pulled.entries.clear();
+            gone.clear();
+            self.feed.pulled = pulled;
+            self.feed.gone = gone;
             st.unread_changes = if more {
                 world.unread(&self.feed.cursor) as u64
             } else {

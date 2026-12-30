@@ -78,7 +78,7 @@ use crate::coords::{ChunkCoord, VoxelCoord};
 use crate::mips::ChunkMips;
 use crate::persist::{Persisted, SpillIo, StdIo, mips_bytes};
 use crate::source::WorldSource;
-use crate::store::{World, read};
+use crate::store::{ChunkState, World, read};
 // The world's residency handle; this module's own `Residency` is the radii it keeps.
 use crate::writer::Residency as ResidencyHandle;
 use clip::ClipPlan;
@@ -605,8 +605,12 @@ impl Streamer {
             &mut ev,
         );
         self.patch_clips(world, &changed, &inserted, &mut ev);
-        let (evict, demoting, placed) =
-            self.commit_residency(world, absorbed.inserts, absorbed.outside);
+        let (evict, demoting, placed) = self.commit_residency(
+            world,
+            absorbed.inserts,
+            absorbed.outside,
+            absorbed.lod_feed_ops,
+        );
         self.commit_keep(absorbed.kept, &evict);
         // A worker's result describes the chunk before a placement wrote into it.
         if !placed.is_empty() {

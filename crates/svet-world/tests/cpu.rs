@@ -1,5 +1,79 @@
 //! Consolidated CPU integration tests for `svet-world`.
 
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AllocTotals {
+    pub(crate) alloc_count: u64,
+    pub(crate) alloc_bytes: u64,
+}
+
+impl AllocTotals {
+    pub(crate) fn since(self, before: Self) -> Self {
+        Self {
+            alloc_count: self.alloc_count.wrapping_sub(before.alloc_count),
+            alloc_bytes: self.alloc_bytes.wrapping_sub(before.alloc_bytes),
+        }
+    }
+}
+
+thread_local! {
+    static THREAD_ALLOCS: Cell<AllocTotals> = const {
+        Cell::new(AllocTotals {
+            alloc_count: 0,
+            alloc_bytes: 0,
+        })
+    };
+}
+
+struct CountingAlloc;
+
+#[inline]
+fn record_thread_alloc(bytes: usize) {
+    let _ = THREAD_ALLOCS.try_with(|cell| {
+        let cur = cell.get();
+        cell.set(AllocTotals {
+            alloc_count: cur.alloc_count.wrapping_add(1),
+            alloc_bytes: cur.alloc_bytes.wrapping_add(bytes as u64),
+        });
+    });
+}
+
+// SAFETY: every operation delegates directly to `std::alloc::System`; per-thread counters live
+// in a const-initialized TLS `Cell` accessed via `try_with`, avoiding recursion or teardown panics.
+unsafe impl GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        record_thread_alloc(layout.size());
+        // SAFETY: caller upholds `GlobalAlloc::alloc` contract, forwarded to `System`.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        record_thread_alloc(layout.size());
+        // SAFETY: caller upholds `GlobalAlloc::alloc_zeroed` contract, forwarded to `System`.
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: `ptr` and `layout` came from `System` via `CountingAlloc`.
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        record_thread_alloc(new_size);
+        // SAFETY: `ptr`/`layout` came from `System` and caller upholds `realloc` preconditions.
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static ALLOC: CountingAlloc = CountingAlloc;
+
+pub(crate) fn thread_allocs() -> AllocTotals {
+    THREAD_ALLOCS.try_with(Cell::get).unwrap_or_default()
+}
+
 mod support;
 
 #[path = "cpu/bricks.rs"]
