@@ -111,17 +111,18 @@ pub enum ClipChunk {
 |---|---|---|
 | 1: Read-only `ChunkHandle` on `ChunkStore::get` and `compile_fail` write guard | dev | done (migrated remaining workspace `ChunkStore::get` callers in `svet-sim`, `svet-physics`, `svet-dst`, `notre-dame`, `svet-render` and `flythrough`) |
 | 2: Monotonic ring `ChangeFeed` and post-lock residency batching | dev | done (extracted `store/handle.rs`, wired `CountingAlloc` in `tests/cpu.rs`, updated `stream/residency_tests.rs`, added `World::changes_into` + `World::put_lod`) |
-| 3: Post-upload clean `ClipChunk::Cells` release and on-edit clip regeneration | dev | not started |
+| 3: Post-upload clean `ClipChunk::Cells` release and on-edit clip regeneration | dev | done (extracted `gpu_world/far/draws.rs`, moved `World` clip store to `clip.rs`, updated exhaustive `ClipChunk` matches and `gpu_runtime_example.rs`, placed GPU test in `apps/flythrough/tests/gpu_far_field/five_levels.rs`) |
 | 4: `96 m/s` `r_full = 32` throughput and `notre-dame` RAM tip verification | dev | not started |
 
 ### Notes
 
 - **Phase 1 caller migration:** Changing `ChunkStore::get` from `Option<Arc<RwLock<Chunk>>>` to `Option<ChunkHandle>` required migrating all remaining workspace callers of `ChunkStore::get` across `svet-world`, `svet-render`, `flythrough`, `svet-sim`, `svet-physics`, `svet-dst` and `notre-dame` tests (plus adding read-only `ChunkHandle::strong_count` for `svet-world/tests/cpu/stream.rs` and building `svet-sim/tests/cpu/sweep.rs`'s `f1_expanded` fixture through `WorldSource::chunk` instead of an out-of-band `.write()`).
 - **Phase 2 modularization & zero-alloc scratch:** Extracted `ChunkHandle` and `StoreWriteGuard` into `crates/svet-world/src/store/handle.rs` to keep `store.rs` under `900` lines, installed a thread-local `CountingAlloc` in `crates/svet-world/tests/cpu.rs` to assert `0` heap allocations on warmed `World::changes_into` pulls, and updated `crates/svet-world/src/stream/residency_tests.rs` for the `lod_feed_ops` signature on `Streamer::commit_residency`.
+- **Phase 3 `ClipChunk::Uploaded` workspace matches & test path:** `gpu_far_field` lives at `apps/flythrough/tests/gpu_far_field.rs` (`gpu_far_field/five_levels.rs`) rather than `crates/svet-render/tests/gpu_far_field.rs`; extracted draw suppression/restoration out of `crates/svet-render/src/gpu_world/far/sync.rs` into `far/draws.rs` (`< 910` lines), moved `World` clip storage helpers into `crates/svet-world/src/clip.rs`, added `ClipCensus::uploaded`, and updated exhaustive `ClipChunk` match arms across `svet-render`, `svet-runtime/tests/gpu_runtime_example.rs`, `flythrough`, `nepal` and `notre-dame`.
 
 ### Close triggers
 
-- **Public API changed:** `svet_world::ChunkHandle` added; `svet_world::ChunkStore::get` returns `Option<ChunkHandle>`; `svet_world::World::{changes_into, put_lod}` added; `svet_world::ClipChunk::Uploaded` variant & `World::release_clean_clips` added
+- **Public API changed:** `svet_world::ChunkHandle` added; `svet_world::ChunkStore::get` returns `Option<ChunkHandle>`; `svet_world::World::{changes_into, put_lod, set_coarse_clip_source, with_coarse_clip_source, can_regenerate_clips, clip_with_generation, materialize_clip, release_clean_clips, clip_cells_count, clips_heap_bytes}` added; `svet_world::ClipChunk::{Uploaded, heap_bytes}` & `svet_world::ClipCensus::uploaded` added
 - **Budget readings:** `docs/nfr.md` §§2, 3, 5 (`96 m/s` `r_full = 32` `--glide` `take arrivals` + `mirror sync: pull` ABBA p50/p99, `notre-dame --settled-start` `ClipChunk` RAM & `VmHWM`) on RTX 3080 Laptop + Ryzen 9 5900HS
 - **Tip check:** pending
 - **Outstanding `human` phases:** none

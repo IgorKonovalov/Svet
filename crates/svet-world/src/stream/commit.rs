@@ -235,6 +235,7 @@ impl Streamer {
                 q.clip.clear();
                 q.overlay.clear();
                 drop(q);
+                world.clear_coarse_clip_source();
                 for at in plan.disable() {
                     world.remove_clip(at);
                     ev.clip_evicted.push(at);
@@ -248,12 +249,11 @@ impl Streamer {
             self.generated_clip += 1;
             if let Some(ticks) = plan.arrived(at, self.plan.tick) {
                 // A result is of the chunk as generated: one the overlay rewrote has none.
-                if !overlay_into(&self.overlay, at, &mut chunk)
-                    && let Some(p) = prepared
-                {
+                let overlaid = overlay_into(&self.overlay, at, &mut chunk);
+                if !overlaid && let Some(p) = prepared {
                     ev.clip_prepared.push((at, p));
                 }
-                world.insert_clip(at, Arc::new(chunk));
+                world.insert_streamed_clip(at, Arc::new(chunk), overlaid);
                 inserted.insert(at);
                 ev.clip_loaded.push(at);
                 ev.clip_latency_ticks.push(ticks);

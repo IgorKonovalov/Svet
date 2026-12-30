@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGua
 
 use crate::brick::Brick;
 use crate::chunk::Chunk;
-use crate::clip::{ClipChunk, ClipCoord};
+use crate::clip::{ClipsStore, CoarseClipStore};
 use crate::coarse::CellCoord;
 use crate::coords::{ChunkCoord, ChunkExtent, VoxelCoord};
 use crate::hash::ChunkBuildHasher;
@@ -48,6 +48,7 @@ macro_rules! test_support_pub {
         pub(crate) $kw $($rest)*
     };
 }
+pub(crate) use test_support_pub;
 
 /// Read guard that survives a poisoned lock. A chunk is structurally valid at every point an
 /// edit can panic (bricks are replaced whole), so a panic elsewhere does not make it unsafe
@@ -100,6 +101,10 @@ impl ChunkStore {
 
     test_support_pub! {
         /// Inserts or replaces the chunk at `coord`, read whole by the change feed's readers.
+        #[cfg_attr(
+            not(any(test, feature = "test-support")),
+            expect(dead_code, reason = "generation and streaming insert through `write_lock`; tests call it")
+        )]
         fn insert(&self, coord: ChunkCoord, chunk: Chunk) {
             self.write_lock()
                 .insert(coord, Arc::new(RwLock::new(chunk)));
@@ -313,7 +318,8 @@ impl std::fmt::Debug for WaterTintStore {
 pub struct World {
     pub(crate) store: ChunkStore,
     lods: RwLock<HashMap<ChunkCoord, Arc<ChunkMips>, ChunkBuildHasher>>,
-    clips: RwLock<HashMap<ClipCoord, Arc<ClipChunk>, ChunkBuildHasher>>,
+    pub(crate) clips: RwLock<ClipsStore>,
+    pub(crate) coarse_clip: RwLock<CoarseClipStore>,
     extent: ChunkExtent,
     pub(crate) materials: RwLock<MaterialTable>,
     /// Rows the world started with, so [`World::appended_materials`] returns runtime rows only.
@@ -358,6 +364,7 @@ impl World {
             store: ChunkStore::new(),
             lods: RwLock::default(),
             clips: RwLock::default(),
+            coarse_clip: RwLock::default(),
             extent: ChunkExtent::new([0, 0, 0], [0, 0, 0]),
             initial_materials: table.len(),
             materials: RwLock::new(table.clone()),
@@ -442,6 +449,7 @@ impl World {
             store,
             lods: RwLock::default(),
             clips: RwLock::default(),
+            coarse_clip: RwLock::default(),
             extent,
             initial_materials: table.len(),
             materials: RwLock::new(table.clone()),
@@ -619,18 +627,26 @@ impl World {
         /// feed's readers (the mirror) take it. The streamer calls it; tests
         /// call it to build LOD scenes. A full chunk at `c` should be removed from the store
         /// first: the mirror prefers the full chunk.
+        #[cfg_attr(
+            not(any(test, feature = "test-support")),
+            expect(dead_code, reason = "the streamer batches LOD feed ops through `put_lod`; tests call it")
+        )]
         fn insert_lod(&self, c: ChunkCoord, mips: Arc<ChunkMips>) {
             self.put_lod(c, mips);
-            self.store.feed.resident(c, ChunkState::Lod);
+            self.store.feed.apply_batch(&[(c, ChunkState::Lod)], 0);
         }
     }
 
     test_support_pub! {
         /// Drops `c`'s mips and moves its change index entry to `Gone`.
+        #[cfg_attr(
+            not(any(test, feature = "test-support")),
+            expect(dead_code, reason = "the streamer batches LOD feed ops through `drop_lod`; tests call it")
+        )]
         fn remove_lod(&self, c: ChunkCoord) -> Option<Arc<ChunkMips>> {
             let mips = self.drop_lod(c);
             if mips.is_some() {
-                self.store.feed.gone(c);
+                self.store.feed.apply_batch(&[(c, ChunkState::Gone)], 0);
             }
             mips
         }
@@ -759,104 +775,6 @@ impl World {
     /// [`ChunkStore::get`] and [`ChunkStore::contains`] count nothing.
     pub fn scans(&self) -> u64 {
         self.store.scans.load(Ordering::Relaxed)
-    }
-
-    /// The resident clip chunk at `at`, if any.
-    pub fn clip(&self, at: ClipCoord) -> Option<Arc<ClipChunk>> {
-        read(&self.clips).get(&at).cloned()
-    }
-
-    test_support_pub! {
-        /// Makes `chunk` the resident clip chunk at `at`, replacing any there.
-        fn insert_clip(&self, at: ClipCoord, chunk: Arc<ClipChunk>) {
-            write(&self.clips).insert(at, chunk);
-        }
-    }
-
-    test_support_pub! {
-        /// Drops the clip chunk at `at`.
-        fn remove_clip(&self, at: ClipCoord) -> Option<Arc<ClipChunk>> {
-            write(&self.clips).remove(&at)
-        }
-    }
-
-    /// Resident clip chunks, ascending (level first, then chunk).
-    pub fn clip_coords(&self) -> Vec<ClipCoord> {
-        let mut v: Vec<_> = read(&self.clips).keys().copied().collect();
-        v.sort_unstable();
-        v
-    }
-
-    /// Resident clip coordinates of `level` inside `[min, min + edge)^3` and outside `exclude`
-    /// (`[old, old + edge)^3` when `Some(old)`), ascending, under one read lock. Probes only
-    /// the entering slab when its cell count is smaller than the resident clip map.
-    pub fn clips_in_window(
-        &self,
-        level: u8,
-        min: [i32; 3],
-        edge: i32,
-        exclude: Option<[i32; 3]>,
-    ) -> Vec<ClipCoord> {
-        if edge <= 0 {
-            return Vec::new();
-        }
-        let clips = read(&self.clips);
-        if clips.is_empty() {
-            return Vec::new();
-        }
-        let in_box =
-            |c: [i32; 3], lo: [i32; 3]| (0..3).all(|a| c[a] >= lo[a] && c[a] - lo[a] < edge);
-        let vol = i64::from(edge).pow(3);
-        let overlap = exclude.map_or(0, |old| {
-            (0..3)
-                .map(|a| {
-                    let lo = i64::from(min[a]).max(i64::from(old[a]));
-                    let hi = (i64::from(min[a]) + i64::from(edge))
-                        .min(i64::from(old[a]) + i64::from(edge));
-                    (hi - lo).max(0)
-                })
-                .product::<i64>()
-        });
-        let entering = vol - overlap;
-        let mut out = Vec::new();
-        if entering <= clips.len() as i64 {
-            let mut probe = |x: i32, y: i32, z: i32| {
-                let at = ClipCoord::new(level, [x, y, z]);
-                if clips.contains_key(&at) {
-                    out.push(at);
-                }
-            };
-            let (z_lo, z_hi) = (min[2], min[2] + edge);
-            for x in min[0]..min[0] + edge {
-                let x_old = exclude.is_some_and(|old| x >= old[0] && x - old[0] < edge);
-                for y in min[1]..min[1] + edge {
-                    let xy_old =
-                        x_old && exclude.is_some_and(|old| y >= old[1] && y - old[1] < edge);
-                    if let (true, Some(old)) = (xy_old, exclude) {
-                        let o_lo = old[2].clamp(z_lo, z_hi);
-                        let o_hi = (old[2] + edge).clamp(z_lo, z_hi);
-                        for z in z_lo..o_lo {
-                            probe(x, y, z);
-                        }
-                        for z in o_hi..z_hi {
-                            probe(x, y, z);
-                        }
-                    } else {
-                        for z in z_lo..z_hi {
-                            probe(x, y, z);
-                        }
-                    }
-                }
-            }
-        } else {
-            out.extend(clips.keys().copied().filter(|at| {
-                at.level == level
-                    && in_box(at.chunk.0, min)
-                    && !exclude.is_some_and(|old| in_box(at.chunk.0, old))
-            }));
-            out.sort_unstable();
-        }
-        out
     }
 
     /// Chunk and brick counts, read one chunk lock at a time.

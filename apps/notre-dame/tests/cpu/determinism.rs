@@ -65,6 +65,9 @@ fn hash_world_store_and_clips(world: &World) -> (u64, u64) {
             &ClipChunk::Uniform(m) => {
                 clip_h = mix_u64(clip_h, 0x1100_0000 | u64::from(m));
             }
+            &ClipChunk::Uploaded { non_empty } => {
+                clip_h = mix_u64(clip_h, 0x3300_0000 | u64::from(non_empty));
+            }
             ClipChunk::Cells(chunk) => {
                 clip_h = mix_u64(clip_h, 0x2200_0000);
                 clip_h = hash_chunk(clip_h, chunk);

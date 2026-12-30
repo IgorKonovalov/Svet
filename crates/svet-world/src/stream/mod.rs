@@ -127,6 +127,8 @@ pub struct Streamer {
     water_tint: crate::store::WaterTintFn,
     /// Pure `WorldSource::macro_surface` evaluator attached to the streamed world on first poll.
     macro_surface: crate::store::MacroSurfaceFn,
+    /// Pure `WorldSource::coarse_chunk` regenerator attached to the streamed world on first poll.
+    coarse_clip: crate::clip::CoarseClipFn,
 }
 
 /// A chunk and its coordinate, held outside the store: loaded, or leaving it.
@@ -161,6 +163,11 @@ impl Streamer {
         let macro_surface: crate::store::MacroSurfaceFn = {
             let source = Arc::clone(&source);
             Arc::new(move |xy, cell| source.macro_surface(xy, cell))
+        };
+        let clip_rule = cfg.residency.clip.unwrap_or_default().rule;
+        let coarse_clip: crate::clip::CoarseClipFn = {
+            let source = Arc::clone(&source);
+            Arc::new(move |at| crate::clip::eval_coarse_clip(&*source, at, clip_rule))
         };
         let (tx, results) = mpsc::channel();
         let workers = (0..cfg.workers.max(1))
@@ -204,6 +211,7 @@ impl Streamer {
             last_update: UpdateCounts::default(),
             water_tint,
             macro_surface,
+            coarse_clip,
         }
     }
 
@@ -383,14 +391,23 @@ impl Streamer {
     /// module docs). A build already queued for a chunk is not queued twice; it reads the chunk
     /// when it runs. Nothing happens without a far field.
     pub fn note_edits(&mut self, world: &World, touched: &[ChunkCoord]) {
-        if self.clip.as_ref().is_none_or(|c| c.unsupported) {
+        let Some(levels) = self
+            .clip
+            .as_ref()
+            .filter(|c| !c.unsupported)
+            .map(|c| c.cfg.levels.min(CLIP_LEVELS))
+        else {
             return;
-        }
+        };
+        let mut dirty_clips = Vec::new();
         let mut q = lock(&self.shared.queue);
         for &coord in touched {
             let Some(chunk) = world.store().get(coord) else {
                 continue;
             };
+            for level in 1..=levels {
+                dirty_clips.push(ClipCoord::of_chunk(level, coord));
+            }
             self.overlay_seq += 1;
             let seq = self.overlay_seq;
             self.overlay_wanted.insert(coord, seq);
@@ -404,6 +421,9 @@ impl Streamer {
             }
         }
         drop(q);
+        if !dirty_clips.is_empty() {
+            world.mark_clips_dirty(&dirty_clips);
+        }
         self.shared.wake.notify_all();
     }
 
@@ -450,6 +470,9 @@ impl Streamer {
     fn poll_world(&mut self, world: &World) -> StreamEvents {
         world.ensure_water_tint_source(&self.water_tint);
         world.ensure_macro_surface_source(&self.macro_surface);
+        if self.clip.as_ref().is_some_and(|c| !c.unsupported) {
+            world.ensure_coarse_clip_source(&self.coarse_clip);
+        }
         self.run_lockstep();
         let mut done = Vec::new();
         while let Ok(d) = self.results.try_recv() {
@@ -569,11 +592,23 @@ impl Streamer {
             let Some(cur) = world.clip(at) else {
                 continue;
             };
-            let mut chunk = (*cur).clone();
-            for c in fulls {
-                chunk.patch(at, c, &self.overlay[&c].mips);
-            }
-            world.insert_clip(at, Arc::new(chunk));
+            let chunk = match cur.as_ref() {
+                ClipChunk::Uploaded { .. } => {
+                    let Some(mut regen) = world.regenerate_clean_clip(at) else {
+                        continue;
+                    };
+                    commit::overlay_into(&self.overlay, at, &mut regen);
+                    regen
+                }
+                ClipChunk::Uniform(_) | ClipChunk::Cells(_) => {
+                    let mut c = (*cur).clone();
+                    for full in fulls {
+                        c.patch(at, full, &self.overlay[&full].mips);
+                    }
+                    c
+                }
+            };
+            world.insert_dirty_clip(at, Arc::new(chunk));
             ev.clip_patched.push(at);
         }
     }

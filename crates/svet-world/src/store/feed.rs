@@ -222,13 +222,6 @@ impl Feed {
         slot.whole_after = slot.generation;
     }
 
-    /// `c` became resident at `state` (inserted, promoted or demoted).
-    fn resident(&mut self, c: ChunkCoord, state: ChunkState) {
-        self.resident_no_compact(c, state);
-        self.trim_order_front();
-        self.maybe_compact_order();
-    }
-
     /// An op changed `bricks` of resident chunk `c`.
     fn edited(&mut self, c: ChunkCoord, bricks: [u64; MASK_WORDS]) {
         let generation = self.bump(c, ChunkState::Full).generation;
@@ -254,13 +247,6 @@ impl Feed {
         self.gone.push_back((g, c));
         self.live_gone += 1;
         true
-    }
-
-    /// `c` left residency; nothing if the feed never saw it resident.
-    fn gone(&mut self, c: ChunkCoord) {
-        if self.gone_no_trim(c) {
-            self.trim_gone();
-        }
     }
 
     fn trim_gone(&mut self) {
@@ -435,22 +421,8 @@ impl ChangeFeed {
         }
     }
 
-    pub(crate) fn resident(&self, c: ChunkCoord, state: ChunkState) {
-        self.lock_feed().resident(c, state);
-        self.generation.fetch_add(1, Ordering::Release);
-    }
-
     pub(crate) fn edited(&self, c: ChunkCoord, bricks: [u64; MASK_WORDS]) {
         self.lock_feed().edited(c, bricks);
-        self.generation.fetch_add(1, Ordering::Release);
-    }
-
-    pub(crate) fn gone(&self, c: ChunkCoord) {
-        #[cfg(feature = "test-support")]
-        if self.skip_gone.load(std::sync::atomic::Ordering::Relaxed) {
-            return;
-        }
-        self.lock_feed().gone(c);
         self.generation.fetch_add(1, Ordering::Release);
     }
 

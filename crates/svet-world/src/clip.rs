@@ -8,15 +8,17 @@
 //! reduced from full detail is its full chunks' [`ChunkMips`] written side by side
 //! ([`write_mips`], [`downsample_clip`]).
 
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 
 use crate::brick::Brick;
 use crate::chunk::Chunk;
 use crate::coords::{BRICK_EDGE, CHUNK_EDGE, ChunkCoord, ChunkExtent, brick_slot};
+use crate::hash::ChunkBuildHasher;
 use crate::material::{AIR, MaterialId};
 use crate::mips::{ChunkMips, MipRule};
 use crate::source::WorldSource;
-use crate::store::World;
+use crate::store::{World, read, test_support_pub, write};
 
 /// Clip levels the far field has: levels 1 to `CLIP_LEVELS`, as many as a chunk has mips.
 pub const CLIP_LEVELS: u8 = 5;
@@ -155,17 +157,42 @@ pub enum ClipFill {
     Cells,
 }
 
-/// A resident clip chunk: one material, or its cells laid out as a chunk.
+/// A resident clip chunk: one material, an uploaded clean stub, or its cells laid out as a chunk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClipChunk {
     /// Every cell is this material.
     Uniform(MaterialId),
+    /// Released after `GpuWorld` uploads `ClipMesh` and column heights on an unedited
+    /// [`ClipCoord`] (`ADR-0152`).
+    Uploaded {
+        /// Whether the uploaded clip chunk contained at least one non-air cell.
+        non_empty: bool,
+    },
     /// The cells, laid out as a chunk's voxels.
     Cells(Box<Chunk>),
 }
 
 impl ClipChunk {
+    /// Heap bytes owned inside this [`ClipChunk`] (`0` for [`Self::Uniform`] and
+    /// [`Self::Uploaded`], `Box<Chunk>` plus packed `Full` brick payloads for [`Self::Cells`]).
+    pub fn heap_bytes(&self) -> usize {
+        match self {
+            Self::Uniform(_) | Self::Uploaded { .. } => 0,
+            Self::Cells(chunk) => {
+                size_of::<Chunk>()
+                    + chunk
+                        .bricks()
+                        .iter()
+                        .map(Brick::payload_bytes)
+                        .sum::<usize>()
+            }
+        }
+    }
+
     /// The material of cell `c` (each component in `0..64`).
+    ///
+    /// Panics if called on [`Self::Uploaded`], whose cell payload was released after GPU upload;
+    /// call [`World::materialize_clip`] first when reading cells of a compacted clip.
     pub fn cell(&self, c: [i32; 3]) -> MaterialId {
         assert!(
             c.iter()
@@ -175,6 +202,9 @@ impl ClipChunk {
         );
         match self {
             Self::Uniform(m) => *m,
+            Self::Uploaded { .. } => {
+                panic!("ClipChunk::Uploaded cells were released after GPU upload")
+            }
             Self::Cells(chunk) => {
                 let b = c.map(|v| v / BRICK_EDGE);
                 let l = c.map(|v| v % BRICK_EDGE);
@@ -187,14 +217,81 @@ impl ClipChunk {
 
     /// Writes full chunk `full`'s level-`at.level` mips over the cells it covers, the edit
     /// overlay's patch (ADR-0028): a uniform clip chunk becomes its cells first. Panics when
-    /// `full` is not under `at`.
+    /// `full` is not under `at` or when called directly on [`Self::Uploaded`] without
+    /// regenerating its base cells first.
     pub fn patch(&mut self, at: ClipCoord, full: ChunkCoord, mips: &ChunkMips) {
-        if let Self::Uniform(m) = *self {
-            *self = Self::Cells(Box::new(Chunk::uniform(m)));
+        match self {
+            Self::Uniform(m) => {
+                let m = *m;
+                *self = Self::Cells(Box::new(Chunk::uniform(m)));
+            }
+            Self::Uploaded { .. } => {
+                panic!("ClipChunk::Uploaded must regenerate base cells before patch")
+            }
+            Self::Cells(_) => {}
         }
         if let Self::Cells(chunk) = self {
             write_mips(chunk, at, full, mips);
         }
+    }
+}
+
+pub(crate) type CoarseClipFn = Arc<dyn Fn(ClipCoord) -> Option<ClipChunk> + Send + Sync>;
+
+#[derive(Default)]
+pub(crate) struct CoarseClipStore(pub(crate) Option<CoarseClipFn>);
+
+impl std::fmt::Debug for CoarseClipStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(_) => f.write_str("CoarseClipStore(Some(..))"),
+            None => f.write_str("CoarseClipStore(None)"),
+        }
+    }
+}
+
+/// Evaluates `source.coarse_chunk(at, rule, ..)` into an owned [`ClipChunk`].
+pub(crate) fn eval_coarse_clip<S: WorldSource + ?Sized>(
+    source: &S,
+    at: ClipCoord,
+    rule: MipRule,
+) -> Option<ClipChunk> {
+    let mut out = Chunk::default();
+    match source.coarse_chunk(at, rule, &mut out) {
+        ClipFill::Unsupported => None,
+        ClipFill::Uniform(m) => Some(ClipChunk::Uniform(m)),
+        ClipFill::Cells => Some(ClipChunk::Cells(Box::new(out))),
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct ClipEntry {
+    pub(crate) chunk: Arc<ClipChunk>,
+    pub(crate) generation: u64,
+    pub(crate) dirty: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ClipsStore {
+    pub(crate) entries: HashMap<ClipCoord, ClipEntry, ChunkBuildHasher>,
+    pub(crate) dirty: HashSet<ClipCoord, ChunkBuildHasher>,
+    pub(crate) next_generation: u64,
+}
+
+impl ClipsStore {
+    fn next_gen(&mut self) -> u64 {
+        self.next_generation += 1;
+        self.next_generation
+    }
+}
+
+fn uploaded_stub(non_empty: bool) -> Arc<ClipChunk> {
+    static EMPTY: OnceLock<Arc<ClipChunk>> = OnceLock::new();
+    static NON_EMPTY: OnceLock<Arc<ClipChunk>> = OnceLock::new();
+    if non_empty {
+        Arc::clone(NON_EMPTY.get_or_init(|| Arc::new(ClipChunk::Uploaded { non_empty: true })))
+    } else {
+        Arc::clone(EMPTY.get_or_init(|| Arc::new(ClipChunk::Uploaded { non_empty: false })))
     }
 }
 
@@ -455,5 +552,293 @@ impl World {
             }
         });
         inserted
+    }
+
+    /// Attaches a live [`WorldSource::coarse_chunk`] regenerator so clean [`ClipChunk::Cells`]
+    /// payloads compacted via [`World::release_clean_clips`] can be regenerated on demand (`ADR-0152`).
+    pub fn set_coarse_clip_source<S: WorldSource + Send + Sync + 'static>(
+        &self,
+        source: Arc<S>,
+        rule: MipRule,
+    ) {
+        let f: CoarseClipFn = Arc::new(move |at| eval_coarse_clip(&*source, at, rule));
+        *write(&self.coarse_clip) = CoarseClipStore(Some(f));
+    }
+
+    /// Builder form of [`World::set_coarse_clip_source`].
+    pub fn with_coarse_clip_source<S: WorldSource + Send + Sync + 'static>(
+        self,
+        source: Arc<S>,
+        rule: MipRule,
+    ) -> Self {
+        self.set_coarse_clip_source(source, rule);
+        self
+    }
+
+    pub(crate) fn ensure_coarse_clip_source(&self, f: &CoarseClipFn) {
+        if read(&self.coarse_clip).0.is_some() {
+            return;
+        }
+        let mut guard = write(&self.coarse_clip);
+        if guard.0.is_none() {
+            guard.0 = Some(Arc::clone(f));
+        }
+    }
+
+    pub(crate) fn clear_coarse_clip_source(&self) {
+        write(&self.coarse_clip).0 = None;
+    }
+
+    /// Whether a live [`WorldSource::coarse_chunk`] regenerator is attached (`ADR-0152`).
+    pub fn can_regenerate_clips(&self) -> bool {
+        read(&self.coarse_clip).0.is_some()
+    }
+
+    /// The resident clip chunk at `at`, if any.
+    pub fn clip(&self, at: ClipCoord) -> Option<Arc<ClipChunk>> {
+        read(&self.clips)
+            .entries
+            .get(&at)
+            .map(|e| Arc::clone(&e.chunk))
+    }
+
+    /// The resident clip chunk at `at` paired with its monotonic residency/edit generation stamp
+    /// for race-free [`World::release_clean_clips`] handshakes (`ADR-0152`).
+    pub fn clip_with_generation(&self, at: ClipCoord) -> Option<(Arc<ClipChunk>, u64)> {
+        read(&self.clips)
+            .entries
+            .get(&at)
+            .map(|e| (Arc::clone(&e.chunk), e.generation))
+    }
+
+    /// Returns the resident clip chunk at `at`, regenerating clean cells transiently from the
+    /// attached [`WorldSource::coarse_chunk`] provider when `at` holds [`ClipChunk::Uploaded`].
+    pub fn materialize_clip(&self, at: ClipCoord) -> Option<Arc<ClipChunk>> {
+        let chunk = self.clip(at)?;
+        match chunk.as_ref() {
+            ClipChunk::Uploaded { .. } => self.regenerate_clean_clip(at).map(Arc::new),
+            ClipChunk::Uniform(_) | ClipChunk::Cells(_) => Some(chunk),
+        }
+    }
+
+    pub(crate) fn regenerate_clean_clip(&self, at: ClipCoord) -> Option<ClipChunk> {
+        let f = read(&self.coarse_clip).0.as_ref().map(Arc::clone)?;
+        f(at)
+    }
+
+    pub(crate) fn mark_clips_dirty(&self, coords: &[ClipCoord]) {
+        if coords.is_empty() {
+            return;
+        }
+        let mut clips = write(&self.clips);
+        for &at in coords {
+            clips.dirty.insert(at);
+            let g = clips.next_gen();
+            if let Some(entry) = clips.entries.get_mut(&at) {
+                entry.dirty = true;
+                entry.generation = g;
+            }
+        }
+    }
+
+    pub(crate) fn insert_streamed_clip(
+        &self,
+        at: ClipCoord,
+        chunk: Arc<ClipChunk>,
+        overlaid: bool,
+    ) {
+        let mut clips = write(&self.clips);
+        let dirty = overlaid || clips.dirty.contains(&at);
+        let generation = clips.next_gen();
+        clips.entries.insert(
+            at,
+            ClipEntry {
+                chunk,
+                generation,
+                dirty,
+            },
+        );
+    }
+
+    pub(crate) fn insert_dirty_clip(&self, at: ClipCoord, chunk: Arc<ClipChunk>) {
+        let mut clips = write(&self.clips);
+        clips.dirty.insert(at);
+        let generation = clips.next_gen();
+        clips.entries.insert(
+            at,
+            ClipEntry {
+                chunk,
+                generation,
+                dirty: true,
+            },
+        );
+    }
+
+    test_support_pub! {
+        /// Makes `chunk` the resident clip chunk at `at`, replacing any there.
+        fn insert_clip(&self, at: ClipCoord, chunk: Arc<ClipChunk>) {
+            let mut clips = write(&self.clips);
+            let dirty = clips.dirty.contains(&at);
+            let generation = clips.next_gen();
+            clips.entries.insert(
+                at,
+                ClipEntry {
+                    chunk,
+                    generation,
+                    dirty,
+                },
+            );
+        }
+    }
+
+    test_support_pub! {
+        /// Drops the clip chunk at `at`.
+        fn remove_clip(&self, at: ClipCoord) -> Option<Arc<ClipChunk>> {
+            write(&self.clips).entries.remove(&at).map(|e| e.chunk)
+        }
+    }
+
+    /// Compacts clean [`ClipChunk::Cells`] entries whose `(coord, generation)` still matches
+    /// `uploaded` and has not been touched by any runtime edit into zero-heap
+    /// [`ClipChunk::Uploaded`] stubs (`ADR-0152`). Returns the number of compacted entries.
+    pub fn release_clean_clips(&self, uploaded: &[(ClipCoord, u64)]) -> usize {
+        if uploaded.is_empty() {
+            return 0;
+        }
+        let mut dropped = Vec::new();
+        {
+            let mut clips = write(&self.clips);
+            for &(at, uploaded_gen) in uploaded {
+                if clips.dirty.contains(&at) {
+                    continue;
+                }
+                let Some(entry) = clips.entries.get_mut(&at) else {
+                    continue;
+                };
+                if entry.dirty || entry.generation != uploaded_gen {
+                    continue;
+                }
+                let non_empty = match entry.chunk.as_ref() {
+                    ClipChunk::Cells(ch) => ch
+                        .bricks()
+                        .iter()
+                        .any(|b| !matches!(b, Brick::Uniform(AIR))),
+                    ClipChunk::Uniform(_) | ClipChunk::Uploaded { .. } => continue,
+                };
+                let stub = uploaded_stub(non_empty);
+                dropped.push(std::mem::replace(&mut entry.chunk, stub));
+            }
+        }
+        let count = dropped.len();
+        drop(dropped);
+        count
+    }
+
+    /// Resident [`ClipChunk::Cells`] count currently held in CPU RAM.
+    pub fn clip_cells_count(&self) -> usize {
+        read(&self.clips)
+            .entries
+            .values()
+            .filter(|e| matches!(e.chunk.as_ref(), ClipChunk::Cells(_)))
+            .count()
+    }
+
+    /// Estimated heap bytes held by `World::clips`: the hash tables' capacities plus every
+    /// resident [`ClipChunk`]'s `Arc` allocation and [`ClipChunk::heap_bytes`] (`0 B` per
+    /// shared [`ClipChunk::Uploaded`] stub, `ADR-0152`).
+    pub fn clips_heap_bytes(&self) -> usize {
+        let clips = read(&self.clips);
+        let table_bytes = clips.entries.capacity() * size_of::<(ClipCoord, ClipEntry)>()
+            + clips.dirty.capacity() * size_of::<ClipCoord>();
+        let arc_overhead = 2 * size_of::<usize>() + size_of::<ClipChunk>();
+        let payload_bytes: usize = clips
+            .entries
+            .values()
+            .map(|e| match e.chunk.as_ref() {
+                ClipChunk::Uploaded { .. } => 0,
+                ClipChunk::Uniform(_) => arc_overhead,
+                ClipChunk::Cells(_) => arc_overhead + e.chunk.heap_bytes(),
+            })
+            .sum();
+        table_bytes + payload_bytes
+    }
+
+    /// Resident clip chunks, ascending (level first, then chunk).
+    pub fn clip_coords(&self) -> Vec<ClipCoord> {
+        let mut v: Vec<_> = read(&self.clips).entries.keys().copied().collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// Resident clip coordinates of `level` inside `[min, min + edge)^3` and outside `exclude`
+    /// (`[old, old + edge)^3` when `Some(old)`), ascending, under one read lock. Probes only
+    /// the entering slab when its cell count is smaller than the resident clip map.
+    pub fn clips_in_window(
+        &self,
+        level: u8,
+        min: [i32; 3],
+        edge: i32,
+        exclude: Option<[i32; 3]>,
+    ) -> Vec<ClipCoord> {
+        if edge <= 0 {
+            return Vec::new();
+        }
+        let clips = read(&self.clips);
+        if clips.entries.is_empty() {
+            return Vec::new();
+        }
+        let in_box =
+            |c: [i32; 3], lo: [i32; 3]| (0..3).all(|a| c[a] >= lo[a] && c[a] - lo[a] < edge);
+        let vol = i64::from(edge).pow(3);
+        let overlap = exclude.map_or(0, |old| {
+            (0..3)
+                .map(|a| {
+                    let lo = i64::from(min[a]).max(i64::from(old[a]));
+                    let hi = (i64::from(min[a]) + i64::from(edge))
+                        .min(i64::from(old[a]) + i64::from(edge));
+                    (hi - lo).max(0)
+                })
+                .product::<i64>()
+        });
+        let entering = vol - overlap;
+        let mut out = Vec::new();
+        if entering <= clips.entries.len() as i64 {
+            let mut probe = |x: i32, y: i32, z: i32| {
+                let at = ClipCoord::new(level, [x, y, z]);
+                if clips.entries.contains_key(&at) {
+                    out.push(at);
+                }
+            };
+            let (z_lo, z_hi) = (min[2], min[2] + edge);
+            for x in min[0]..min[0] + edge {
+                let x_old = exclude.is_some_and(|old| x >= old[0] && x - old[0] < edge);
+                for y in min[1]..min[1] + edge {
+                    let xy_old =
+                        x_old && exclude.is_some_and(|old| y >= old[1] && y - old[1] < edge);
+                    if let (true, Some(old)) = (xy_old, exclude) {
+                        let o_lo = old[2].clamp(z_lo, z_hi);
+                        let o_hi = (old[2] + edge).clamp(z_lo, z_hi);
+                        for z in z_lo..o_lo {
+                            probe(x, y, z);
+                        }
+                        for z in o_hi..z_hi {
+                            probe(x, y, z);
+                        }
+                    } else {
+                        for z in z_lo..z_hi {
+                            probe(x, y, z);
+                        }
+                    }
+                }
+            }
+        } else {
+            out.extend(clips.entries.keys().copied().filter(|at| {
+                at.level == level
+                    && in_box(at.chunk.0, min)
+                    && !exclude.is_some_and(|old| in_box(at.chunk.0, old))
+            }));
+            out.sort_unstable();
+        }
+        out
     }
 }

@@ -727,6 +727,13 @@ fn nepal_vector() {
                         h.write(&[1]);
                         h.write(&ma.to_le_bytes());
                     }
+                    (
+                        Some(ClipChunk::Uploaded { non_empty: a }),
+                        Some(ClipChunk::Uploaded { non_empty: b }),
+                    ) => {
+                        assert_eq!(a, b, "seed {seed} L{level} uploaded mismatch");
+                        h.write(&[3, u8::from(*a)]);
+                    }
                     (Some(ClipChunk::Cells(ca)), Some(ClipChunk::Cells(cb))) => {
                         let ha = chunk_hash(ca);
                         let hb = chunk_hash(cb);
