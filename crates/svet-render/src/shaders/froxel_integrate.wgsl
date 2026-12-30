@@ -102,22 +102,30 @@ fn froxel_depth(@builtin(global_invocation_id) gid: vec3<u32>) {
     let sx = max((x1 - x0) / 12, 1);
     let sy = max((y1 - y0) / 12, 1);
     let hi = vec2<i32>(params.size) - vec2<i32>(1);
-    var max_t_m = 0.0;
-    var prev_t_m = 0.0;
-    for (var py = y0; py < y1; py += sy) {
-        for (var px = x0; px < x1; px += sx) {
-            let q = clamp(vec2<i32>(px, py), vec2<i32>(0), hi);
-            let raw_t = textureLoad(froxel_hit_pos, q, 0).w;
-            max_t_m = max(max_t_m, select(far_m, min(raw_t * vox_m, far_m), raw_t < BIG));
-            let raw_p = textureLoad(froxel_prev_hit_pos, q, 0).w;
-            prev_t_m = max(prev_t_m, select(far_m, min(raw_p * vox_m, far_m), raw_p < BIG));
-        }
-    }
+    let raw_cap = far_m / vox_m;
     let center_px = froxel_center_pixel(gid.x, gid.y, grid_xy);
     let raw_center = textureLoad(froxel_hit_pos, center_px, 0).w;
-    max_t_m = max(max_t_m, select(far_m, min(raw_center * vox_m, far_m), raw_center < BIG));
+    var max_raw = select(raw_cap, min(raw_center, raw_cap), raw_center < BIG);
     let raw_prev = textureLoad(froxel_prev_hit_pos, center_px, 0).w;
-    prev_t_m = max(prev_t_m, select(far_m, min(raw_prev * vox_m, far_m), raw_prev < BIG));
+    var prev_raw = select(raw_cap, min(raw_prev, raw_cap), raw_prev < BIG);
+    for (var py = y0; py < y1; py += sy) {
+        if (max_raw >= raw_cap && prev_raw >= raw_cap) {
+            break;
+        }
+        let cy = clamp(py, 0, hi.y);
+        for (var px = x0; px < x1; px += sx) {
+            let q = vec2<i32>(clamp(px, 0, hi.x), cy);
+            let raw_t = textureLoad(froxel_hit_pos, q, 0).w;
+            max_raw = max(max_raw, select(raw_cap, min(raw_t, raw_cap), raw_t < BIG));
+            let raw_p = textureLoad(froxel_prev_hit_pos, q, 0).w;
+            prev_raw = max(prev_raw, select(raw_cap, min(raw_p, raw_cap), raw_p < BIG));
+            if (max_raw >= raw_cap && prev_raw >= raw_cap) {
+                break;
+            }
+        }
+    }
+    let max_t_m = min(max_raw * vox_m, far_m);
+    let prev_t_m = min(prev_raw * vox_m, far_m);
     textureStore(
         froxel_depth_out,
         vec2<i32>(gid.xy),

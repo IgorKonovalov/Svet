@@ -145,23 +145,32 @@ pub(crate) struct BakePipeline {
     pub(super) bind: wgpu::BindGroup,
 }
 
-/// The bake's module: the prelude, the walk's modules and the light pass's with the emissive
-/// estimator, then `bake.wgsl`, which provides `light_table_at` and `lod_origin_chunk` from the
-/// entry's job slot so one dispatch serves faces of many jobs.
-pub(crate) fn bake_source() -> String {
+/// The bake's module for `shader_f16`: the precision prelude, the walk's modules and the
+/// light pass's with the emissive estimator, then `bake.wgsl`, which provides `light_table_at`
+/// and `lod_origin_chunk` from the entry's job slot so one dispatch serves faces of many jobs.
+pub(crate) fn bake_source_for(shader_f16: bool) -> String {
     use crate::frame::{
-        COMMON_WGSL, EMISSIVE_WGSL, ENTITY_WGSL, HITREC_WGSL, MIRROR_WGSL, WALK_WGSL, compose,
+        COMMON_WGSL, EMISSIVE_WGSL, ENTITY_WGSL, HITREC_WGSL, MIRROR_WGSL, WALK_WGSL, compose_for,
     };
-    compose(&[
-        COMMON_WGSL,
-        MIRROR_WGSL,
-        WALK_WGSL,
-        HITREC_WGSL,
-        ENTITY_WGSL,
-        crate::internals::LIGHT_WGSL,
-        EMISSIVE_WGSL,
-        BAKE_WGSL,
-    ])
+    compose_for(
+        &[
+            COMMON_WGSL,
+            MIRROR_WGSL,
+            WALK_WGSL,
+            HITREC_WGSL,
+            ENTITY_WGSL,
+            crate::internals::LIGHT_WGSL,
+            EMISSIVE_WGSL,
+            BAKE_WGSL,
+        ],
+        shader_f16,
+    )
+}
+
+/// The bake's module under `alias hf = f32;`.
+#[cfg(test)]
+pub(crate) fn bake_source() -> String {
+    bake_source_for(false)
 }
 
 impl BakePipeline {
@@ -190,7 +199,7 @@ impl BakePipeline {
         let pipeline = compute_pipeline_with(
             device,
             "bake",
-            bake_source(),
+            bake_source_for(crate::frame::device_has_f16(device)),
             &[Some(world_layout), None, None, Some(&layout)],
             "bake_round",
             &[

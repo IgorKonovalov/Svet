@@ -1,6 +1,6 @@
 # Backlog: Performance and the frame
 
-GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0216`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0216`, `0218`–`0221`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## 300+ rigid-body / entity scaling: partitioned SAH BVH, per-brick `WorldBox` cache and off-thread solver (owner, 2026-12-21, updated 2026-12-27)
 
@@ -38,27 +38,17 @@ Two remaining render-thread offloading items from `2026-11-26-work-off-the-rende
 Plan 0147 cut startup compute pipelines from `13` to `6` via `OnceLock`, [Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) parallelizes `Fsr2::new`'s 8 pipeline compiles, and [Plan 0212](../plans/done/0212-pipeline-cache-frame-0-warm-up-and-clip-priority.md) ([ADR-0150](../adrs/0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md)) shipped device-scoped OS `ShaderCache` persistence (`160.6 ms` warm `--profile rich`) and background `Frame::prepare_startup` warm-up (`0` Frame-0 lazy compiles, `32 ms` handoff). Still open in `docs/nfr.md` §7: first-ever uncached driver compile before `ShaderCache` warms (`light` pipeline ~19–32 s cold), warm `--source cave` under `near` (`4.5 s` vs `3.0 s` line), `70–140 ms` bake-step frame intervals during the loading screen, and the `0154` window first-move stagger right after window open (capture a headless `--profiler-dump` with `--pan 4` at frame 10 without `--settle-far` to pinpoint the spike scope).
 **Pick up:** before packaging the next public `svet-tester` release archive or on the next streaming/startup pass.
 
-## Small residencies: `--residency 3,4` hang and `2,3` / `4,6` pre-roll cap (2026-11-20)
-
-Headless runs at tiny residencies (`--residency 3,4`, or `2,3` / `4,6 --near 0`) hang or hit the `120 s` pre-roll cap because the pre-roll wait condition expects chunks outside the tiny window (`logs/0032.md`, `logs/0075.md`).
-**Pick up:** clamp pre-roll wait radius to `r_full` before any consumer or test rig uses `r_full < 6`.
-
 ## Unpicked arms, each with the date it leaves by (owner, 2026-12-15)
 
 Standing close-review expiry ledger (`2026-12-15-weekly.md` question 2a):
 - **Never expires:** `EntitySunShadow::Off` (explicit shadow-off preset, Plan 0140 answer 4a); `0` dated arms pending.
 
-## GPU device-lost and uncaptured-error handling (owner, 2026-12-20)
-
-Neither `crates/` nor `apps/` registers `wgpu::Device::on_uncaptured_error` or `set_device_lost_callback`, so a Windows TDR driver reset, GPU hang or VRAM OOM hits `wgpu`'s default panic handler or `.expect(...)` in `readback.rs` / `readback_ring.rs`. Register explicit handlers and surface a typed `RenderError::DeviceLost` (and clean diagnostic exit in apps) so consumers can recover or save state instead of aborting.
-**Pick up:** before `v1.0` / first consumer shipping on Windows or next `svet-render` / `svet-app` resilience plan.
-
 ## Shader VGPR and subgroup occupancy register-pressure audit (owner, 2026-12-25)
 
 Heavy ray-marching and volumetric WGSL compute shaders often sit near a GPU hardware VGPR wave-occupancy step function (`@3merillon` *mote* / `@andreintg` *Unbound* reference, where cutting density-march register spills halved RTX 3080 frame times). Dump compiled pipeline executable statistics (`VK_KHR_pipeline_executable_properties` / `RADV_DEBUG=shaderstats` on RADV and Nsight Compute on RTX 3080) across `hit.wgsl`, `shade.wgsl`, `entity.wgsl`, `froxel_*.wgsl` and `cloud_*.wgsl` to pinpoint register spills and live-variable peaks, tightening loop-carried temporaries or narrow structs where crossing a VGPR tier lifts active waves per CU/SM.
-**Pick up:** alongside or immediately after [Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) (`SHADER_F16`) once M10 Look shaders settle.
+**Pick up:** alongside or immediately after [Plan 0110](../plans/done/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) (`SHADER_F16`) once M10 Look shaders settle.
 
 ## Open-air low-sun far-slice froxel shadow amortization (Plan 0180, 2026-12-26)
 
 On RTX 3080 Laptop 1080p ([Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), `c2b49862`), `froxel_depth + froxel_scatter + froxel_integrate` meets `<= 0.85 / 1.65 ms` on `castle` (`0.734 / 1.251 ms`) and `cave` (`0.376 / 0.517 ms`), while open-air low-sun `ruins` (`1.448 / 2.332 ms`) and `forest` (`1.407 / 2.511 ms`) keep total GPU `9.8–13.0 ms <= 16.6 ms` because surrounding canyon ridges and multi-layer canopy prevent `froxel_sun_clears_window_mip5` from early-accepting. Amortizing far `[24 m, 96 m]` open-air sun-shadow slices across 2 frames (checkerboard temporal update) or switching far slices to coarser mip-level DDA walks should cut open-air `froxel_scatter` under `0.85 / 1.65 ms` without changing indoor shaft sharpness.
-**Pick up:** alongside [Plan 0181](../plans/done/0181-volumetric-fire-plumes-and-editor-media-placement.md) or [Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) (`SHADER_F16`).
+**Pick up:** alongside [Plan 0181](../plans/done/0181-volumetric-fire-plumes-and-editor-media-placement.md) or [Plan 0110](../plans/done/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) (`SHADER_F16`).

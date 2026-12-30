@@ -9,9 +9,10 @@
 // The store's words and a record's layout: hitrec.wgsl's STORE_ORIGIN to TABLE_COARSE.
 
 // The value of an rgb9e5 word: three 9-bit mantissas over a shared exponent, biased by 15 + 9.
+// `e in 0..=31` maps exact IEEE-754 exponent `e - 24 + 127 = e + 103` without `ldexp`.
 fn rgb9e5_decode(w: u32) -> vec3<f32> {
     let m = vec3<u32>(w & 511u, (w >> 9u) & 511u, (w >> 18u) & 511u);
-    return vec3<f32>(m) * ldexp(1.0, i32(w >> 27u) - 24);
+    return vec3<f32>(m) * bitcast<f32>(((w >> 27u) + 103u) << 23u);
 }
 
 // The store's window in chunks and its brick level's cell as a shift, read once a pixel.
@@ -89,10 +90,10 @@ fn store_link(block: u32, shape: u32) -> StoreLink {
 }
 
 // The fade of the block whose table word, TABLE_COARSE off, is `word`; none without
-// TABLE_FADING (a block no fade runs on, read no further; 0: a parent record has no block).
+// TABLE_FADING or when `STORE_FADING` is specialized false (Plan 0110 Phase 1).
 fn store_fade(word: u32) -> StoreFade {
     let none = StoreLink(0u, 0u, false);
-    if ((word & TABLE_FADING) == 0u) {
+    if (!STORE_FADING || (word & TABLE_FADING) == 0u) {
         return StoreFade(1.0, none, 1.0, none);
     }
     let block = word & TABLE_FIRST;
@@ -135,7 +136,7 @@ fn store_link_rgb(link: StoreLink, rec: u32, face: u32) -> vec3<f32> {
 // block's fade; the word itself outside a fade.
 fn store_rgb(fade: StoreFade, rec: u32, face: u32) -> vec3<f32> {
     let to = rgb9e5_decode(store[rec + face]);
-    if (fade.t >= 1.0) {
+    if (!STORE_FADING || fade.t >= 1.0) {
         return to;
     }
     var was = store_link_rgb(fade.link, rec, face);
@@ -169,7 +170,7 @@ fn store_link_byte(link: StoreLink, rec: u32, face: u32) -> vec2<f32> {
 // interiors keep 255x finer resolution and decode back to linear via `v * v`.
 fn store_byte(fade: StoreFade, rec: u32, face: u32) -> f32 {
     var out = f32((store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u) / 255.0;
-    if (fade.t < 1.0) {
+    if (STORE_FADING && fade.t < 1.0) {
         let was = store_link_byte(fade.link, rec, face);
         if (was.y > 0.0) {
             var x = was.x;
@@ -220,7 +221,7 @@ fn store_link_tint(link: StoreLink, rec: u32, face: u32) -> vec4<f32> {
 // Direction `face`'s chromatic sky tint of record `rec` through its block's ADR-0108 fade.
 fn store_sky_tint(fade: StoreFade, rec: u32, face: u32) -> vec3<f32> {
     var out = decode_tint_face(rec, face);
-    if (fade.t < 1.0) {
+    if (STORE_FADING && fade.t < 1.0) {
         let was = store_link_tint(fade.link, rec, face);
         if (was.w > 0.0) {
             var x = was.xyz;
@@ -294,6 +295,39 @@ fn store_sky_cell_rgb(head: StoreHead, c: vec3<i32>, face: u32) -> vec4<f32> {
     return vec4<f32>(v * store_sky_tint(fade, rec, face), 1.0);
 }
 
+// Hoisted 2 x 2 in-plane cell basis (`store_tap`, hitrec.wgsl) computed once per 4-tap lookup
+// (Plan 0110 Phase 1).
+struct StoreTapGrid {
+    own: vec3<i32>,
+    lo: vec3<i32>,
+    ma: vec3<bool>,
+    mb: vec3<bool>,
+    fa: f32,
+    fb: f32,
+};
+
+fn store_tap_grid(v: vec3<i32>, face: u32, shift: u32) -> StoreTapGrid {
+    let size = f32(1u << shift);
+    let axis = face / 2u;
+    let ta = (axis + 1u) % 3u;
+    let tb = (axis + 2u) % 3u;
+    let own = v >> vec3<u32>(shift);
+    let g = (vec3<f32>(v) + 0.5) / size - 0.5;
+    let lo = vec3<i32>(floor(g));
+    let f = g - floor(g);
+    let axes = vec3<u32>(0u, 1u, 2u);
+    return StoreTapGrid(own, lo, axes == vec3<u32>(ta), axes == vec3<u32>(tb), f[ta], f[tb]);
+}
+
+fn store_tap_at(grid: StoreTapGrid, i: i32) -> StoreTap {
+    let oa = i & 1;
+    let ob = i >> 1u;
+    let cell = select(select(grid.own, grid.lo + vec3<i32>(oa), grid.ma), grid.lo + vec3<i32>(ob), grid.mb);
+    let wa = select(1.0 - grid.fa, grid.fa, oa == 1);
+    let wb = select(1.0 - grid.fb, grid.fb, ob == 1);
+    return StoreTap(cell, wa * wb);
+}
+
 // Face `face` of voxel `v`'s chromatic sky visibility (`vis * tint` in xyz, 1 in w): the 2 x 2
 // cells' (`store_tap`) bilinear over those that hold it; the voxel's own cell's where none does
 // with weight. 0 in w where its own cell holds none.
@@ -304,10 +338,11 @@ fn store_sky_visibility_rgb(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f3
     if (own.w == 0.0) {
         return own;
     }
+    let grid = store_tap_grid(v, face, s);
     var sum = vec3<f32>(0.0);
     var weight = 0.0;
     for (var i = 0; i < 4; i++) {
-        let tap = store_tap(v, face, s, i);
+        let tap = store_tap_at(grid, i);
         var r = own;
         if (!all(tap.cell == own_cell)) {
             r = store_sky_cell_rgb(head, tap.cell, face);
@@ -433,8 +468,9 @@ struct StoreValueSky {
 // tint on face `face` of voxel `v`: resolves `store_cell_at`, the tail word and `store_fade`
 // once per tap instead of twice (Plan 0149 Phase 2, ADR-0131).
 fn store_brick_value_and_sky(head: StoreHead, v: vec3<i32>, face: u32, want_sky: bool) -> StoreValueSky {
-    let s = head.shift;
-    let own_cell = vec3<i32>(v.x >> s, v.y >> s, v.z >> s);
+    let grid = store_tap_grid(v, face, head.shift);
+    let own_cell = grid.own;
+    let face_bit = 1u << (16u + face);
     var val_sum = vec3<f32>(0.0);
     var val_w = 0.0;
     var sky_sum = 0.0;
@@ -443,14 +479,14 @@ fn store_brick_value_and_sky(head: StoreHead, v: vec3<i32>, face: u32, want_sky:
     var any_tint = false;
     var own_sky_ok = false;
     for (var i = 0; i < 4; i++) {
-        let tap = store_tap(v, face, s, i);
+        let tap = store_tap_at(grid, i);
         let at = store_cell_at(head, tap.cell);
         let rec = at.x;
         if (rec == 0u) {
             continue;
         }
         let tail = store[rec + 6u];
-        if (((tail >> (16u + face)) & 1u) == 0u) {
+        if ((tail & face_bit) == 0u) {
             continue;
         }
         let fade = store_fade(at.y);
@@ -482,10 +518,11 @@ fn store_brick_value_and_sky(head: StoreHead, v: vec3<i32>, face: u32, want_sky:
 // the direction, or 0 in a where none does. hit.wgsl's `glass_store_value` is the same read over
 // the hit pass's binding.
 fn store_brick_value(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
+    let grid = store_tap_grid(v, face, head.shift);
     var sum = vec3<f32>(0.0);
     var weight = 0.0;
     for (var i = 0; i < 4; i++) {
-        let tap = store_tap(v, face, head.shift, i);
+        let tap = store_tap_at(grid, i);
         let r = store_cell(head, tap.cell, face);
         sum += r.xyz * (tap.w * r.w);
         weight += tap.w * r.w;

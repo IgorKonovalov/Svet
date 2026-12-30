@@ -441,16 +441,18 @@ pub fn run_headless<A: App>(mut app: A, config: HeadlessConfig) -> Result<(), Sh
     };
     let info = adapter.get_info();
     log::info!(
-        "headless: adapter {} ({}), driver {:?} {:?}, max storage binding {} B, max buffer {} B, timestamps {}",
+        "headless: adapter {} ({}), driver {:?} {:?}, max storage binding {} B, max buffer {} B, timestamps {}, shader_f16 {}",
         info.name,
         backend_label(info.backend),
         info.driver,
         info.driver_info,
         adapter.limits().max_storage_buffer_binding_size,
         adapter.limits().max_buffer_size,
-        adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY)
+        adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY),
+        adapter.features().contains(wgpu::Features::SHADER_F16),
     );
-    let (required_features, required_limits) = app.device_request(&adapter);
+    let (mut required_features, required_limits) = app.device_request(&adapter);
+    required_features |= adapter.features() & wgpu::Features::SHADER_F16;
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_features,
         required_limits,
@@ -858,7 +860,8 @@ impl<A: App> Shell<A> {
             .map_err(|e| e.to_string())?,
         };
         self.mark("adapter ready");
-        let (required_features, required_limits) = self.app.device_request(&adapter);
+        let (mut required_features, required_limits) = self.app.device_request(&adapter);
+        required_features |= adapter.features() & wgpu::Features::SHADER_F16;
         self.mark("device requested");
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             required_features,

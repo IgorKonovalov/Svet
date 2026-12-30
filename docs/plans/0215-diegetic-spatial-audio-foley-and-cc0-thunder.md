@@ -1,6 +1,6 @@
 # 0215: Diegetic spatial audio, foley and CC0 thunder
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M6 / M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0006, ADR-0015, ADR-0021, ADR-0127, ADR-0134, ADR-0135, ADR-0145, ADR-0151

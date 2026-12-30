@@ -1,6 +1,6 @@
 # 0217: Orographic cloud seas, skirt shadows and cirrus
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0026, ADR-0030, ADR-0090, ADR-0136, ADR-0142

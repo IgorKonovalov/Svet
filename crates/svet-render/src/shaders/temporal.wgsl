@@ -172,6 +172,10 @@ const ENTITY_STORE_CELLS: u32 = 4u;
 // Whether this pipeline counts the store's reads into `counters` (the HUD's and
 // `--read-missing`'s pipeline); off, `counters` is never written.
 override COUNT_STORE: bool = false;
+// Whether any chunk in `store` currently carries `TABLE_FADING` (ADR-0108, Plan 0110 Phase 1):
+// specialized false on steady-state `P_TEMPORAL` so landing-fade double-taps fold out at
+// pipeline creation, and true on `P_TEMPORAL_FADING` / `P_TEMPORAL_COUNTING`.
+override STORE_FADING: bool = true;
 
 // The far normal's blend weight of this frame's hit where it is over one half (ADR-0042: a voxel
 // smaller on screen than the blend's lower bound): set per pixel by `temporal` for a world
@@ -476,29 +480,35 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         var best_w = 0.0;
         var best_h = vec3<f32>(0.0);
         let tol = HISTORY_DIST + HISTORY_DIST_PER_T * rec.t;
+        let need_prev_accum = (!stored && rec.level == 0u) || (params.history >> 16u) > 0u;
         for (var i = 0; i < 4; i++) {
             let o = vec2<i32>(i & 1, i >> 1);
             let tap = base + o;
             if (!in_frame(tap)) {
                 continue;
             }
+            let wx = select(1.0 - f.x, f.x, o.x == 1);
+            let wy = select(1.0 - f.y, f.y, o.y == 1);
+            let w = wx * wy;
+            if (w <= 0.0) {
+                continue;
+            }
             let prev = unpack_hit(textureLoad(prev_pos_in, tap, 0), textureLoad(prev_info_in, tap, 0));
             if (!history_agrees(prev, rec, pp, tol, still && all(tap == px))) {
                 continue;
             }
-            let wx = select(1.0 - f.x, f.x, o.x == 1);
-            let wy = select(1.0 - f.y, f.y, o.y == 1);
-            let w = wx * wy;
             w_sum += w;
-            let ht = textureLoad(prev_accum_in, tap, 0);
-            h += w * ht;
+            if (need_prev_accum) {
+                let ht = textureLoad(prev_accum_in, tap, 0);
+                h += w * ht;
+                if (w > best_w) {
+                    best_w = w;
+                    best_h = ht.xyz;
+                }
+            }
             hd += w * textureLoad(prev_direct_in, tap, 0);
             let tp = textureLoad(prev_pair_in, tap, 0);
             hp += w * tp;
-            if (w > best_w) {
-                best_w = w;
-                best_h = ht.xyz;
-            }
             m += w * textureLoad(prev_moments_in, tap, 0).xyz;
         }
         // Load `near` history lazily only when the bilinear taps failed (`w_sum <= 1e-3`).
@@ -535,11 +545,13 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
                 if (best_tap.x >= 0) {
                     w_sum = 1.0;
-                    h = textureLoad(prev_accum_in, best_tap, 0);
+                    if (need_prev_accum) {
+                        h = textureLoad(prev_accum_in, best_tap, 0);
+                        best_w = 1.0;
+                        best_h = h.xyz;
+                    }
                     hd = textureLoad(prev_direct_in, best_tap, 0);
                     hp = textureLoad(prev_pair_in, best_tap, 0);
-                    best_w = 1.0;
-                    best_h = h.xyz;
                     m = textureLoad(prev_moments_in, best_tap, 0).xyz;
                 }
             }

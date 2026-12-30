@@ -296,18 +296,113 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("SUBVOXEL_MAX_BLADE_VOX", SUBVOXEL_MAX_BLADE_VOX),
 ];
 
-/// [`PRELUDE`] as WGSL, one `const` a line.
-pub(crate) fn prelude() -> String {
-    let mut s = String::from("// The constants Rust defines (frame/compose.rs).\n");
+/// Precision header emitted only for WGSL sources that reference `hf`/`hf2`/`hf3`/`hf4`
+/// (ADR-0088). Keeping pure-`f32` shaders free of `enable f16;` avoids slow driver `f16`
+/// mega-shader compilation on pipelines that do not use half precision.
+/// WGSL `enable` directives must precede all module declarations.
+pub(crate) fn hf_header(shader_f16: bool) -> &'static str {
+    if shader_f16 {
+        "enable f16;\nalias hf = f16;\nalias hf2 = vec2<f16>;\nalias hf3 = vec3<f16>;\nalias hf4 = vec4<f16>;\n"
+    } else {
+        "alias hf = f32;\nalias hf2 = vec2<f32>;\nalias hf3 = vec3<f32>;\nalias hf4 = vec4<f32>;\n"
+    }
+}
+
+/// Whether `source` references any precision alias identifier (`hf`, `hf2`, `hf3`, `hf4`)
+/// outside WGSL comments (`//` and nested `/* ... */`).
+pub(crate) fn uses_hf_alias(source: &str) -> bool {
+    let bytes = source.as_bytes();
+    let n = bytes.len();
+    let mut i = 0;
+    let mut block_depth = 0usize;
+    while i < n {
+        if block_depth > 0 {
+            if bytes[i] == b'/' && i + 1 < n && bytes[i + 1] == b'*' {
+                block_depth += 1;
+                i += 2;
+            } else if bytes[i] == b'*' && i + 1 < n && bytes[i + 1] == b'/' {
+                block_depth -= 1;
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i] == b'/' && i + 1 < n {
+            if bytes[i + 1] == b'/' {
+                i += 2;
+                while i < n && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes[i + 1] == b'*' {
+                block_depth = 1;
+                i += 2;
+                continue;
+            }
+        }
+        if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+            let start = i;
+            i += 1;
+            while i < n && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            if matches!(&bytes[start..i], b"hf" | b"hf2" | b"hf3" | b"hf4") {
+                return true;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// [`hf_header`] when any text in `sources` references `hf`/`hf2`/`hf3`/`hf4`, else empty.
+pub(crate) fn hf_header_for<'a>(
+    sources: impl IntoIterator<Item = &'a str>,
+    shader_f16: bool,
+) -> &'static str {
+    if sources.into_iter().any(uses_hf_alias) {
+        hf_header(shader_f16)
+    } else {
+        ""
+    }
+}
+
+/// Whether `device` enables `wgpu::Features::SHADER_F16` (ADR-0088).
+pub(crate) fn device_has_f16(device: &wgpu::Device) -> bool {
+    device.features().contains(wgpu::Features::SHADER_F16)
+}
+
+/// [`PRELUDE`] as WGSL, prefixed with [`hf_header`] only when `hf_mode` is `Some(shader_f16)`.
+fn prelude_with_hf(hf_mode: Option<bool>) -> String {
+    let mut s = match hf_mode {
+        Some(shader_f16) => String::from(hf_header(shader_f16)),
+        None => String::new(),
+    };
+    s.push_str("// The constants Rust defines (frame/compose.rs).\n");
     for (name, value) in PRELUDE {
         let _ = writeln!(s, "const {name}: u32 = {value}u;");
     }
     s
 }
 
-/// A pass's source: [`prelude`] then `modules`, joined by newlines.
+/// [`PRELUDE`] as WGSL with no `hf` header.
+#[cfg(test)]
+pub(crate) fn prelude() -> String {
+    prelude_with_hf(None)
+}
+
+/// A pass's source: [`PRELUDE`] (with [`hf_header`] only when any module uses `hf` tokens)
+/// then `modules`, joined by newlines.
+pub(crate) fn compose_for(modules: &[&str], shader_f16: bool) -> String {
+    compose_over_for(modules, &NO_OVERRIDES, shader_f16).source
+}
+
+/// A pass's source: [`PRELUDE`] then `modules`, joined by newlines (`f32` precision).
 pub(crate) fn compose(modules: &[&str]) -> String {
-    join_with_header(prelude(), modules, &NO_OVERRIDES).source
+    compose_for(modules, false)
 }
 
 /// A module's text read from disk, keyed by its file name under `src/shaders/`
@@ -539,10 +634,32 @@ impl Composed {
     }
 }
 
+/// [`compose_for`] taking each module [`SHADER_MODULES`] names from `overrides` where it holds
+/// one, the built-in text otherwise. Emits [`hf_header`] only when at least one resolved module
+/// references `hf`/`hf2`/`hf3`/`hf4`.
+pub(crate) fn compose_over_for(
+    modules: &[&str],
+    overrides: &ModuleOverrides,
+    shader_f16: bool,
+) -> Composed {
+    let uses_hf = modules.iter().any(|m| {
+        let text = module_name(m)
+            .and_then(|n| overrides.get(n))
+            .map_or(*m, String::as_str);
+        uses_hf_alias(text)
+    });
+    join_with_header(
+        prelude_with_hf(uses_hf.then_some(shader_f16)),
+        modules,
+        overrides,
+    )
+}
+
 /// [`compose`] taking each module [`SHADER_MODULES`] names from `overrides` where it holds one,
 /// the built-in text otherwise.
+#[cfg(test)]
 pub(crate) fn compose_over(modules: &[&str], overrides: &ModuleOverrides) -> Composed {
-    join_with_header(prelude(), modules, overrides)
+    compose_over_for(modules, overrides, false)
 }
 
 /// Joins `header` and `modules` by newlines, taking each module [`SHADER_MODULES`] names from
@@ -616,440 +733,102 @@ pub struct ShaderSource {
     pub entry: &'static str,
 }
 
-/// Every compute source the renderer compiles: the hit pass, each of
-/// `PASSES`, the composite's FSR 2 variant, FSR 2's passes (the accumulate pass in both its
-/// variants), the bloom's four entry points, the bake and the exposure pass, each composed as
-/// its pipeline composes it; last, the far raster pass's render source (`far_raster_pipeline`
-/// builds it). The HUD's and the present pass's render sources join no module and are not
-/// listed.
-pub fn shader_sources() -> Vec<ShaderSource> {
+/// Every composed source the renderer compiles (emitting `enable f16; alias hf = f16;` when
+/// `shader_f16` is true and `alias hf = f32;` when false, scoped strictly to shaders that
+/// reference `hf`/`hf2`/`hf3`/`hf4`, ADR-0088): the hit pass, each of `PASSES`, the
+/// composite's FSR 2 variant, FSR 2's passes (the accumulate pass in both its variants), the
+/// bloom's four entry points, the bake and the exposure pass, each composed as its pipeline
+/// composes it; last, the far raster and overlay render sources. The HUD's, the loading
+/// screen's and the present pass's render sources join no module and are not listed.
+pub fn shader_sources_for(shader_f16: bool) -> Vec<ShaderSource> {
     let s = |label, source, entry| ShaderSource {
         label,
         source,
         entry,
     };
-    let mut out = vec![s("hit", compose(HIT_MODULES), "main")];
-    out.extend(PASSES.iter().map(|p| s(p.label, p.source(), p.entry)));
-    out.push(s("composite hdr", composite_hdr_compose(), "composite"));
+    let mut out = vec![s("hit", compose_for(HIT_MODULES, shader_f16), "main")];
+    out.extend(
+        PASSES
+            .iter()
+            .map(|p| s(p.label, p.source_for(shader_f16), p.entry)),
+    );
+    out.push(s(
+        "composite hdr",
+        composite_hdr_compose_for(shader_f16),
+        "composite",
+    ));
     out.extend(
         SKY_PASSES
             .iter()
-            .map(|(label, modules, entry)| s(label, compose(modules), entry)),
+            .map(|(label, modules, entry)| s(label, compose_for(modules, shader_f16), entry)),
     );
     out.extend(
         crate::fsr2::FSR2_PIPES
             .iter()
-            .map(|p| s(p.label, p.composed(), p.entry)),
+            .map(|p| s(p.label, p.composed_for(shader_f16), p.entry)),
     );
     out.push(s(
         "fsr2 accumulate (LDR)",
-        crate::fsr2::fsr2_source(crate::fsr2::FSR2_ACCUMULATE_WGSL, false),
+        crate::fsr2::fsr2_source_for(crate::fsr2::FSR2_ACCUMULATE_WGSL, false, shader_f16),
         "accumulate",
     ));
+    let bloom = bloom_source_for(shader_f16);
     for entry in ["bloom_threshold", "bloom_down", "bloom_up", "bloom_add"] {
-        out.push(s(entry, BLOOM_WGSL.to_string(), entry));
+        out.push(s(entry, bloom.clone(), entry));
     }
-    out.push(s("bake", crate::bake::bake_source(), "bake_round"));
-    out.push(s("far sun", super::far_sun::far_sun_source(), "far_sun"));
+    out.push(s(
+        "bake",
+        crate::bake::bake_source_for(shader_f16),
+        "bake_round",
+    ));
+    out.push(s(
+        "far sun",
+        super::far_sun::far_sun_source_for(shader_f16),
+        "far_sun",
+    ));
     out.push(s(
         "far sun mips",
-        super::far_sun::far_sun_source(),
+        super::far_sun::far_sun_source_for(shader_f16),
         "far_sun_mips",
     ));
     out.push(s(
         "exposure",
-        crate::exposure::exposure_source(),
+        crate::exposure::exposure_source_for(shader_f16),
         "exposure",
     ));
-    out.push(s("far raster", super::far_field::raster_source(), "fs"));
+    out.push(s(
+        "far raster",
+        super::far_field::raster_source_for(shader_f16),
+        "fs",
+    ));
     out.push(s(
         "lightning",
-        crate::lightning::lightning_source(),
+        crate::lightning::lightning_source_for(shader_f16),
         "fs_lightning",
     ));
-    out.push(s("precip", crate::precip::precip_source(), "fs_precip"));
+    out.push(s(
+        "precip",
+        crate::precip::precip_source_for(shader_f16),
+        "fs_precip",
+    ));
     out.push(s(
         "rubble draw",
-        crate::rubble::rubble_draw_source(),
+        crate::rubble::rubble_draw_source_for(shader_f16),
         "fs_rubble",
     ));
     out.push(s(
         "thermal draw",
-        super::thermal::thermal_draw_source(),
+        super::thermal::thermal_draw_source_for(shader_f16),
         "fs_thermal",
     ));
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-    use std::path::Path;
-
-    use super::*;
-
-    /// Every `.wgsl` file under `src/shaders/`, by its path from there, and its text.
-    fn shader_files() -> BTreeMap<String, String> {
-        fn walk(dir: &Path, root: &Path, out: &mut BTreeMap<String, String>) {
-            for e in std::fs::read_dir(dir).expect("shaders dir reads") {
-                let p = e.expect("dir entry").path();
-                if p.is_dir() {
-                    walk(&p, root, out);
-                } else if p.extension().is_some_and(|x| x == "wgsl") {
-                    let rel = p.strip_prefix(root).expect("under root");
-                    let text = std::fs::read_to_string(&p).expect("shader reads");
-                    out.insert(rel.to_string_lossy().replace('\\', "/"), text);
-                }
-            }
-        }
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/shaders");
-        let mut out = BTreeMap::new();
-        walk(&root, &root, &mut out);
-        out
-    }
-
-    /// The functions defined in `text` that are not entry points (no stage attribute on the
-    /// line before or on their own line).
-    fn helper_fns(text: &str) -> Vec<String> {
-        let lines: Vec<&str> = text.lines().collect();
-        let mut out = Vec::new();
-        for (i, l) in lines.iter().enumerate() {
-            let Some(rest) = l.strip_prefix("fn ") else {
-                continue;
-            };
-            let stage = |s: &str| {
-                s.contains("@compute") || s.contains("@vertex") || s.contains("@fragment")
-            };
-            if i > 0 && stage(lines[i - 1]) {
-                continue;
-            }
-            let name: String = rest
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
-                .collect();
-            out.push(name);
-        }
-        out
-    }
-
-    fn count(source: &str, needle: &str) -> usize {
-        source.lines().filter(|l| l.starts_with(needle)).count()
-    }
-
-    /// Every composed source parses and validates under naga.
-    #[test]
-    fn every_composed_source_validates() {
-        let mut failed = Vec::new();
-        for ShaderSource { label, source, .. } in shader_sources() {
-            let module = match wgpu::naga::front::wgsl::parse_str(&source) {
-                Ok(m) => m,
-                Err(e) => {
-                    failed.push(format!("{label}: {}", e.emit_to_string(&source)));
-                    continue;
-                }
-            };
-            if let Err(e) = wgpu::naga::valid::Validator::new(
-                wgpu::naga::valid::ValidationFlags::all(),
-                wgpu::naga::valid::Capabilities::default(),
-            )
-            .validate(&module)
-            {
-                failed.push(format!("{label}: {e:?}"));
-            }
-        }
-        assert!(failed.is_empty(), "{}", failed.join("\n"));
-    }
-
-    /// [`SHADER_MODULES`] lists every file under `src/shaders/` but the four standalone sources
-    /// that join no module, each text as the file holds it, and every module a composed source
-    /// joins by its text.
-    #[test]
-    fn the_module_table_lists_every_composed_file() {
-        let files = shader_files();
-        let listed: BTreeMap<String, String> = SHADER_MODULES
-            .iter()
-            .map(|(n, t)| ((*n).to_string(), (*t).to_string()))
-            .collect();
-        let mut expected = files.clone();
-        for alone in ["hud.wgsl", "present.wgsl", "loading.wgsl", "bloom.wgsl"] {
-            assert!(expected.remove(alone).is_some(), "{alone} is a file");
-        }
-        assert_eq!(listed, expected);
-        for spec in &PASSES {
-            for m in spec.modules {
-                assert!(
-                    module_name(m).is_some(),
-                    "{} joins an unlisted module",
-                    spec.label
-                );
-            }
-        }
-        assert!(HIT_MODULES.iter().all(|m| module_name(m).is_some()));
-        assert!(
-            COMPOSITE_HDR_MODULES
-                .iter()
-                .all(|m| module_name(m).is_some())
-        );
-        for (label, modules, _) in &SKY_PASSES {
-            assert!(
-                modules.iter().all(|m| module_name(m).is_some()),
-                "{label} joins an unlisted module"
-            );
-        }
-        for spec in &crate::fsr2::FSR2_PIPES {
-            assert!(
-                spec.modules.iter().all(|m| module_name(m).is_some()),
-                "{} joins an unlisted module",
-                spec.label
-            );
-        }
-        assert!(
-            super::far_sun::FAR_SUN_MODULES
-                .iter()
-                .all(|m| module_name(m).is_some())
-        );
-    }
-
-    /// An override replaces its module by name, [`Composed::locate`] maps a line of the
-    /// composed source back to the module's own line, and with no override the source is
-    /// [`compose`]'s.
-    #[test]
-    fn an_override_composes_in_place_and_its_lines_locate() {
-        let spec = &PASSES[super::super::pass_specs::P_COMPOSITE];
-        assert_eq!(
-            compose_over(spec.modules, &NO_OVERRIDES).source,
-            spec.source()
-        );
-        let text = "fn a() {}\nfn b() {}\n".to_string();
-        let o = ModuleOverrides::from([("composite.wgsl".to_string(), text.clone())]);
-        let c = compose_over(spec.modules, &o);
-        assert!(c.source.ends_with(&text));
-        assert!(!c.source.contains(COMPOSITE_WGSL));
-        let line = c.source.lines().count();
-        assert_eq!(c.locate(line), Some(("composite.wgsl", 2)));
-        assert_eq!(c.locate(1), None, "the prelude");
-        let m = locate_message(&c, "composite", "error\n   ┌─ wgsl:7:3\n");
-        assert_eq!(
-            m, "composite: error\n\nerror\n   ┌─ wgsl:7:3",
-            "a span in the prelude"
-        );
-        let m = locate_message(&c, "composite", &format!("error\n   ┌─ wgsl:{line}:3\n"));
-        assert_eq!(
-            m,
-            "composite.wgsl:2: error\nin pass composite\n\nerror\n   ┌─ composite.wgsl:2:3"
-        );
-    }
-
-    /// [`Composed::locate`] maps lines of `walk.wgsl` past `WALK_ARMS` to their exact 1-based
-    /// line numbers with zero arm-offset drift (Plan 0152 Phase 4).
-    #[test]
-    fn walk_lines_past_arms_locate_without_drift() {
-        let spec = &PASSES[super::super::pass_specs::P_LIGHT];
-        let c = compose_over(spec.modules, &NO_OVERRIDES);
-        let needle = "march_end = o + d * t;";
-        let own = WALK_WGSL
-            .lines()
-            .position(|l| l.contains(needle))
-            .expect("needle in walk.wgsl")
-            + 1;
-        let composed_line = c
-            .source
-            .lines()
-            .position(|l| l.contains(needle))
-            .expect("needle in composed light source")
-            + 1;
-        assert_eq!(c.locate(composed_line), Some(("walk.wgsl", own)));
-        let last_own = WALK_WGSL.lines().count();
-        let walk_start = composed_line - (own - 1);
-        assert_eq!(
-            c.locate(walk_start + last_own - 1),
-            Some(("walk.wgsl", last_own))
-        );
-    }
-
-    #[test]
-    fn the_present_source_holds_no_walk() {
-        assert_eq!(
-            count(crate::present::PRESENT_WGSL, "fn descend("),
-            0,
-            "present holds the walk"
-        );
-    }
-
-    #[test]
-    fn the_emissive_estimator_is_defined_once() {
-        let files = shader_files();
-        for needle in ["fn draw_candidates(", "struct Reservoir {"] {
-            let homes: Vec<&String> = files
-                .iter()
-                .filter(|(_, t)| count(t, needle) > 0)
-                .map(|(p, _)| p)
-                .collect();
-            assert_eq!(
-                homes,
-                ["emissive.wgsl"],
-                "`{needle}` is defined only in emissive.wgsl"
-            );
-        }
-        let light = PASSES
-            .iter()
-            .find(|p| p.label == "light")
-            .expect("a light pass")
-            .source();
-        for (label, source) in [("light", light), ("bake", crate::bake::bake_source())] {
-            for needle in ["fn draw_candidates(", "struct Reservoir {"] {
-                assert_eq!(count(&source, needle), 1, "{label} holds `{needle}` once");
-            }
-        }
-    }
-
-    #[test]
-    fn no_wgsl_function_is_defined_in_two_shader_files() {
-        let mut homes: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (path, text) in shader_files() {
-            for name in helper_fns(&text) {
-                homes.entry(name).or_default().push(path.clone());
-            }
-        }
-        let twice: Vec<(String, Vec<String>)> =
-            homes.into_iter().filter(|(_, h)| h.len() > 1).collect();
-        let expected = vec![
-            (
-                "light_table_at".to_string(),
-                vec![
-                    "bake.wgsl".to_string(),
-                    "light_table_frame.wgsl".to_string(),
-                ],
-            ),
-            (
-                "lod_origin_chunk".to_string(),
-                vec![
-                    "bake.wgsl".to_string(),
-                    "lod_origin_camera.wgsl".to_string(),
-                ],
-            ),
-        ];
-        assert_eq!(
-            twice, expected,
-            "only the mutually-exclusive bake/frame adapter hooks may share a function name"
-        );
-    }
-
-    #[test]
-    fn no_constant_rust_defines_is_a_wgsl_literal() {
-        for (path, text) in shader_files() {
-            for (name, _) in PRELUDE {
-                let decl = format!("const {name}:");
-                assert!(
-                    !text.lines().any(|l| l.trim_start().starts_with(&decl)),
-                    "{path} writes {name} as a literal; the prelude defines it"
-                );
-            }
-        }
-        let names: std::collections::BTreeSet<_> = PRELUDE.iter().map(|(n, _)| n).collect();
-        assert_eq!(names.len(), PRELUDE.len(), "each prelude name once");
-    }
-
-    /// The walk's `floor_div` (`mirror.wgsl`) is an arithmetic shift by log2 of the divisor and
-    /// `exit_cell`'s cell corner (`walk.wgsl`) a mask; for `v` in -4096..=4096 at every cell
-    /// edge the walk uses (1 to 128) both equal `div_euclid` and the float floor division they
-    /// replace (`floor(f32(v) / f32(size))`, times `size` for the corner).
-    #[test]
-    fn the_shift_and_mask_forms_equal_the_floor_division() {
-        assert!(MIRROR_WGSL.contains("return a >> vec3<u32>(countTrailingZeros(u32(b)));"));
-        assert!(WALK_WGSL.contains("let cell_min = v & vec3<i32>(-size);"));
-        for size in [1i32, 2, 4, 8, 16, 32, 64, 128] {
-            for v in -4096i32..=4096 {
-                let shift = v >> size.trailing_zeros();
-                let mask = v & -size;
-                let float = (v as f32 / size as f32).floor() as i32;
-                assert_eq!(shift, v.div_euclid(size), "{v} / {size}");
-                assert_eq!(shift, float, "{v} / {size}");
-                assert_eq!(mask, float * size, "{v} at {size}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_prelude_holds_the_rust_values() {
-        let p = prelude();
-        assert!(p.contains("const FULL_BIT: u32 = 2147483648u;"));
-        assert!(p.contains("const HEADER_TRANSLUCENT_WORD: u32 = 8u;"));
-        assert!(p.contains("const MAX_EDITS: u32 = 64u;"));
-        assert!(p.contains("const PAYLOAD_WORD: u32 = 32u;"));
-        assert!(p.contains("const MATERIAL_TRANSLUCENT: u32 = 2u;"));
-    }
-
-    /// The light pass's default pipelines leave `WALK_ARMS` false (the absorbing step folds out at
-    /// pipeline creation, Plan 0152 Phase 4), while the arms variants and steps view override
-    /// `WALK_ARMS` to true; `walk.wgsl` carries no `arms:begin`/`arms:end` markers.
-    #[test]
-    fn the_default_light_pipelines_compile_no_arm() {
-        use super::super::pass_specs::{
-            P_LIGHT, P_LIGHT_ARMS, P_LIGHT_BARE, P_LIGHT_BARE_ARMS, P_LIGHT_STEPS,
-        };
-        assert!(WALK_WGSL.contains("override WALK_ARMS: bool = false;"));
-        assert!(!WALK_WGSL.contains("arms:begin") && !WALK_WGSL.contains("arms:end"));
-        let absorb = "absorb_tau += 0.001";
-        for p in [P_LIGHT, P_LIGHT_BARE] {
-            assert!(
-                !PASSES[p].constants.iter().any(|(k, _)| *k == "WALK_ARMS"),
-                "{} enables WALK_ARMS",
-                PASSES[p].label
-            );
-        }
-        for p in [P_LIGHT_ARMS, P_LIGHT_BARE_ARMS, P_LIGHT_STEPS] {
-            let src = PASSES[p].source();
-            assert!(src.contains(absorb), "{} lacks {absorb}", PASSES[p].label);
-            assert!(
-                PASSES[p].constants.contains(&("WALK_ARMS", 1.0)),
-                "{} lacks WALK_ARMS = 1.0",
-                PASSES[p].label
-            );
-        }
-        let bake = crate::bake::bake_source();
-        assert!(bake.contains(absorb), "the bake lacks the absorbing step");
-    }
-
-    /// The temporal passes link neither `walk.wgsl` (`var<private> walk: Walk`) nor `entity.wgsl`
-    /// (Plan 0143 Phase 3).
-    #[test]
-    fn temporal_links_neither_walk_nor_entity() {
-        use super::super::pass_specs::{P_TEMPORAL, P_TEMPORAL_COUNTING};
-        for p in [P_TEMPORAL, P_TEMPORAL_COUNTING] {
-            assert!(
-                !PASSES[p].modules.contains(&WALK_WGSL),
-                "{} links WALK_WGSL",
-                PASSES[p].label
-            );
-            assert!(
-                !PASSES[p].modules.contains(&ENTITY_WGSL),
-                "{} links ENTITY_WGSL",
-                PASSES[p].label
-            );
-            let src = PASSES[p].source();
-            assert!(
-                !src.contains("var<private> walk: Walk"),
-                "{} compiles private Walk state",
-                PASSES[p].label
-            );
-        }
-    }
-
-    /// Plan 0190 Phase 2: `composite`, `composite hdr`, and `far_sun` link no `WALK_WGSL`
-    /// (`var<private> walk: Walk`), and `fsr2 input` links no `ENTITY_WGSL` or `SKY*`.
-    #[test]
-    fn composite_far_sun_and_fsr2_input_drop_dead_modules() {
-        use super::super::far_sun::FAR_SUN_MODULES;
-        use super::super::pass_specs::P_COMPOSITE;
-        use super::super::upscale::COMPOSITE_HDR_MODULES;
-        assert!(!PASSES[P_COMPOSITE].modules.contains(&WALK_WGSL));
-        assert!(!COMPOSITE_HDR_MODULES.contains(&WALK_WGSL));
-        assert!(!FAR_SUN_MODULES.contains(&WALK_WGSL));
-        let fsr_in = &crate::fsr2::FSR2_PIPES[0];
-        assert_eq!(fsr_in.label, "fsr2 input");
-        assert!(!fsr_in.modules.contains(&ENTITY_WGSL));
-        assert!(!fsr_in.modules.contains(&SKY_ATMOSPHERE_WGSL));
-        assert!(!fsr_in.modules.contains(&SKY_WGSL));
-    }
+/// Every composed source the renderer compiles under `alias hf = f32;`.
+pub fn shader_sources() -> Vec<ShaderSource> {
+    shader_sources_for(false)
 }
+
+#[cfg(test)]
+#[path = "compose_tests.rs"]
+mod tests;

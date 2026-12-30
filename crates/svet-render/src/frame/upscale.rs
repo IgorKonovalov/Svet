@@ -43,9 +43,9 @@ pub(super) const COMPOSITE_HDR_MODULES: &[&str] = &[
 /// Pipeline-overridable constants for the composite's FSR 2 variant (`HDR_TARGET = true`).
 const COMPOSITE_HDR_CONSTANTS: &[(&str, f64)] = &[("HDR_TARGET", 1.0)];
 
-/// [`COMPOSITE_HDR_MODULES`] composed after the prelude.
-pub(crate) fn composite_hdr_compose() -> String {
-    compose(COMPOSITE_HDR_MODULES)
+/// [`COMPOSITE_HDR_MODULES`] composed after the precision prelude.
+pub(crate) fn composite_hdr_compose_for(shader_f16: bool) -> String {
+    compose_for(COMPOSITE_HDR_MODULES, shader_f16)
 }
 
 /// The composite's FSR 2 variant's own group layout (the composite's, the target
@@ -113,7 +113,7 @@ pub(super) fn try_composite_hdr(
     checked_pipeline(
         device,
         "composite hdr",
-        &compose_over(COMPOSITE_HDR_MODULES, overrides),
+        &compose_over_for(COMPOSITE_HDR_MODULES, overrides, device_has_f16(device)),
         &[Some(world_layout), Some(clouds_layout), Some(layout)],
         "composite",
         COMPOSITE_HDR_CONSTANTS,

@@ -114,6 +114,7 @@ pub mod internals {
     pub use crate::font8x8::{FONT, glyph};
     pub use crate::frame::{
         Bloom, ShaderSource, far_raster_pipeline, haze_walk, media_probe_source, shader_sources,
+        shader_sources_for,
     };
     pub use crate::fsr2::{FSR2_PASSES, Fsr2, jitter_phases};
     pub use crate::gpu_world::{
