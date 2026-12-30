@@ -5,6 +5,68 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [0.104.0] - 2026-12-30
+
+Everything merged since 0.103.0, one entry for the release: the near-camera `2.5 cm` (`4x`,
+`32^3`/brick) `32 m` toroidal GPU sub-voxel meadow grass and five-hue wildflower ring with
+ray-shear gust wind and entity push-bending (Plan 0127), `5 cm` Planck blackbody volumetric
+fire plumes, ceiling-deflected rising dark smoke, coupled `ThermalEmitter` lights and live
+`svet-editor` media placement (Plan 0181), Water 1.5 stateless coastal surf foam, storm
+whitecaps, gentle-slope beach swash, seabed caustics, submerged sun shafts, grazing Nyquist
+wave filtering and `cloud_bsm` water shadows (Plan 0207), the endless seven-hue Naica crystal
+cavern (`--source crystals`) and hue-keeping luminance-shoulder display tone map across all
+presentation passes (Plan 0167), the 5-mip `256 x 256` NASA LRO `MoonMap` with LOLA terminator
+crater relief and decoupled `Night::moon_disc` radiance (Plan 0209), device-scoped OS
+`ShaderCache` (`wgpu::PipelineCache`) persistence, non-blocking background `Frame::prepare_startup`
+warm-up, `L4..L5` coarse generation cutoffs and frustum-first clip streaming priority (Plan
+0212), the `https://svetengine.com` Astro 5 public website, `/create` and `/architecture`
+routes, `/llms.txt` and `/llms-full.txt` API digests (Plans 0208, 0210, 0211), lean worktree
+bootstrap, unpacked zlib split-DWARF Linux test binaries and `16 GiB` soft `target/` pruning
+(Plan 0213), and all 17 `docs/images/` gallery shots refreshed.
+
+- **Added (`svet-render`, ADR-0129, ADR-0146, ADR-0148, Plans 0127, 0167, 0207, 0209):**
+  cosmetic `2.5 cm` (`32^3`/brick, `<= 25.84 MiB` fixed reservation, `+0 B` in `cave`, `Off`
+  or `Portable`) `32 m` toroidal GPU sub-voxel meadow grass and five-hue wildflower ring
+  (`settings::{Grass, Wind}`, `RenderSettings::{grass, wind}`, `Frame::set_grass_materials`,
+  `debug::{set_grass_ring_radius_m, subvoxel_reserved_bytes, subvoxel_stats}`) marched inline
+  in `hit.wgsl` with directional gust shear, FSR 2 motion vectors and entity push-bending
+  trails; Water 1.5 (`RenderSettings::{water_foam, water_caustics}`, `0.0..=2.0`) with
+  `water_bathy`-driven sea-stack/reef wraparound surf foam, storm whitecaps, `< 25 deg`
+  wet-sand beach swash, analytic wave-Jacobian seabed caustics (`1`-layer `Floor`, `2`-layer
+  chromatic `Rich`), submerged `4`/`6`-tap wave-focused sun shafts, grazing-foreshortened
+  finite-crest ocean waves, `cloud_bsm` water shadows and Snell's-window virtual-depth motion
+  vectors (`+0 B` VRAM); 5-mip `256 x 256` orthographic lunar `(albedo_u8, height_u8)`
+  hemisphere packed into `night_data` (`MoonMap::{earth, generate, from_orthographic}`,
+  `MoonMapError`, `Frame::set_moon_map`, `Night::{moon_disc, moon_relief}`) with LOLA
+  terminator crater relief and `NightTint` disc masking; and the hue-keeping luminance-shoulder
+  display tone map (`tone_map.wgsl`) replacing per-channel ACES RGB clipping across
+  `composite`, `thermal_draw` and post-FSR 2 presentation, paired with `apps/flythrough`
+  `--source crystals` / `--path crystals`.
+- **Added (`svet-render`, `svet-runtime`, `apps/editor`, ADR-0133, Plan 0181):** Planck
+  blackbody (`1200–3500 K`) volumetric fire plumes (`MediaVolume::thermal_plume`,
+  `MediaVolume::THERMAL_BLACKBODY`), self-attenuating dark rising smoke with `solid_at`
+  ceiling deflection and rising ember sparks, deterministic coupled flickering light driver
+  `svet_runtime::media::ThermalEmitter`, castle courtyard/keep braziers, and live `--inspect`
+  `media` placement and Inspector editing in `svet-editor` (`+0` knobs).
+- **Added (`svet-render`, `svet-world`, ADR-0150, Plan 0212):** checksummed device-scoped OS
+  pipeline cache (`ShaderCache`, `CacheStatus`, `ColdReason`) cutting warm `Rich` pipeline
+  startup from `31.9 s` to `161 ms`, background `Frame::prepare_startup` (`FrameWarmup`,
+  `debug::{render_pipelines_created, pipelines_finished, startup_pipeline_count}`) warming all
+  active Frame-0 pipelines off the main thread (`0` Frame-0 lazy compiles),
+  `svet_world::decorate::Decoration::MAX_COARSE_LEVEL` and `L4..L5` scale cutoffs (`ruins`
+  `far ground` `39.1 s -> 0.40–1.43 s`), and frustum-first clip priority demoting out-of-frustum
+  turn-margin `L5` jobs behind visible foreground chunks.
+- **Added (`site/`, `scripts/`, `.cargo/`, ADR-0147, ADR-0149, Plans 0208, 0210, 0211, 0213):**
+  in-tree Astro 5 static flagship site (`https://svetengine.com`, `.do/app.yaml`,
+  `site/Dockerfile`, `0` client framework JS) with swappable `tokens.css` theme, Alpine X-Ray
+  Curtain, `8x8` `u64` carve sandbox, `/create` game-designer guide, `/architecture` multi-zoom
+  SVG tour, `scripts/sync-site.mjs` generating `/llms.txt` and `/llms-full.txt` across all 12
+  published crates, and `scripts/lane.sh new` sparse worktree bootstrap with Linux unpacked +
+  `zlib` split-DWARF test binaries (`-45.7..-65.6 %`) and `16 GiB` soft `target/` pruning.
+- **Breaking (`svet-render`, ADR-0129, ADR-0146, Plans 0127, 0207):** removed expired
+  `svet_render::settings::WaterReflection::Off` (leaving `Sky`, `CoarseTrace` and `FullTrace`),
+  and added `grass`, `wind`, `water_foam` and `water_caustics` fields to `RenderSettings`.
+
 ## [0.103.0] - 2026-12-28
 
 Everything merged since 0.102.0, one entry for the release: 12-crate `crates.io` and `docs.rs`

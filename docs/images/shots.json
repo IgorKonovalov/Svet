@@ -12,7 +12,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "Wide morning panorama over grown woods, conifer spires, valley mist and the 1 km far field (Hero banner)",
-      "note": "refreshed for v0.103.0 after Plans 0201 and 0205 (RTX 3080 Laptop, 2026-12-28); wide 2:1 vista over multi-habit woods, whorled conifer spires, 4-tier undergrowth, volumetric cumulus/cirrus, 3D froxel valley mist and 4.1 km far field (--settle-far + frame 1999); tolerance 0.05 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30); wide 2:1 vista over multi-habit woods, whorled conifer spires, 4-tier undergrowth, volumetric cumulus/cirrus, 3D froxel valley mist and 4.1 km far field (--settle-far + frame 1999); tolerance 0.05 cell share at C 8, L 4"
     },
     "dig": {
       "kind": "loop",
@@ -28,7 +28,7 @@
       "cap_bytes": 700000,
       "fallback": "gif",
       "shows": "Three successive spheres carved into a cave wall under the headlamp at fixed exposure, without white blowout (World and edits)",
-      "note": "refreshed for v0.103.0 (RTX 3080 Laptop, 2026-12-28): fixed --exposure 0.30, red carve ghost silhouette, three ragged digs (--dig-at 40,48,56) over 61 frames (36..96); tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): fixed --exposure 0.30, red carve ghost silhouette, three ragged digs (--dig-at 40,48,56) over 61 frames (36..96); tolerance 0.02 cell share at C 8, L 4"
     },
     "hall": {
       "kind": "still",
@@ -42,7 +42,7 @@
       "tolerance": 0.001,
       "cap_bytes": 300000,
       "shows": "The showcase hall with glowing amber ores on pillars and cyan, violet and emerald crystals beyond, headlamp off (Rendering)",
-      "note": "refreshed for v0.101.0 after Plans 0173 and 0180 (RTX 3080 Laptop, 2026-12-26): --shot hall with metallic/GGX crystal and ore glints; tolerance 0.001 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): --shot hall with metallic/GGX crystal and ore glints; tolerance 0.001 cell share at C 8, L 4"
     },
     "woods-dawn": {
       "kind": "still",
@@ -56,7 +56,7 @@
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "Grown woods and biomes in golden morning light with ground mist and the 1 km far field (Outdoors)",
-      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): --woods biomes --spawn grove at 07:00 with multi-habit woods, 4-tier undergrowth, volumetric dawn clouds and 3D froxel mist, --settle-far + frame 1999; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): --woods biomes --spawn grove at 07:00 with multi-habit woods, 4-tier undergrowth, volumetric dawn clouds and 3D froxel mist, --settle-far + frame 1999; tolerance 0.02 cell share at C 8, L 4"
     },
     "hills-sunset": {
       "kind": "still",
@@ -70,7 +70,7 @@
       "tolerance": 0.04,
       "cap_bytes": 300000,
       "shows": "Low-sun late-afternoon light across sculpted rolling hills, golden valley mist and the 1 km far-field forest horizon (Outdoors)",
-      "note": "refreshed for v0.103.0 after Plans 0201 and 0205 (RTX 3080 Laptop, 2026-12-28): low-sun far-field hills vista at 17:30 with volumetric sunset cumulus/cirrus, crepuscular shafts, 3D froxel valley mist and multi-habit woods, --settle-far + frame 1999; tolerance 0.04 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): low-sun far-field hills vista at 17:30 with volumetric sunset cumulus/cirrus, crepuscular shafts, 3D froxel valley mist and multi-habit woods, --settle-far + frame 1999; tolerance 0.04 cell share at C 8, L 4"
     },
     "spider-walk": {
       "kind": "loop",
@@ -86,7 +86,7 @@
       "cap_bytes": 700000,
       "fallback": "gif",
       "shows": "Voxel spider crawling smoothly in 3/4 side-front profile over sunlit grassy rolling hills with cast sun shadows and grown forest beyond (Entities)",
-      "note": "refreshed for v0.103.0 after Plans 0201 and 0205 (RTX 3080 Laptop, 2026-12-28): centered hero spider cresting sunlit wildflower-glade hillcrest (--eye -143.5,408.5,684,76.5,-17, --entities 1, --settle-far, 48 frames at 20 fps over 594..735/3, width 768 q=80); tolerance 0.08 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): centered hero spider cresting sunlit wildflower-glade hillcrest (--eye -143.5,408.5,684,76.5,-17, --entities 1, --settle-far, 48 frames at 20 fps over 594..735/3, width 768 q=80); tolerance 0.08 cell share at C 8, L 4"
     },
     "walker-walk": {
       "kind": "loop",
@@ -100,7 +100,7 @@
       "tolerance": 0.005,
       "cap_bytes": 700000,
       "fallback": "gif",
-      "note": "refreshed for v0.101.0 after Plan 0173 (RTX 3080 Laptop, 2026-12-26): sharp 800px high-contrast 3/4 front walk in showcase crystal cavern (--shot crystals --ahead 40 --orbit 20,6,35 --aim 8 --exposure 6); tolerance 0.005 cell share at C 8, L 4 over 25 frames"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): sharp 800px high-contrast 3/4 front walk in showcase crystal cavern (--shot crystals --ahead 40 --orbit 20,6,35 --aim 8 --exposure 6); tolerance 0.005 cell share at C 8, L 4 over 25 frames"
     },
     "castle": {
       "kind": "still",
@@ -114,7 +114,7 @@
       "tolerance": 0.04,
       "cap_bytes": 300000,
       "shows": "The crusader fortress's cypress way at noon, from the outer gate (Structures)",
-      "note": "refreshed for v0.102.0 after Plans 0187, 0194, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): still at frame 1999 past light queue empty with partly-cloudy noon sky and refreshed cypresses; tolerance 0.04 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): still at frame 1999 past light queue empty with partly-cloudy noon sky and refreshed cypresses; tolerance 0.04 cell share at C 8, L 4"
     },
     "castle-skyline": {
       "kind": "still",
@@ -128,7 +128,7 @@
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "The fortress and the church's spires over the hills at dusk (Structures)",
-      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): seed 1 at 18:30 with dusk clouds, twilight stars, rising moon, Purkinje dusk tint, 3D froxel mist and 1 km castle far-field hills; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): seed 1 at 18:30 with dusk clouds, twilight stars, rising moon, Purkinje dusk tint, 3D froxel mist and 1 km castle far-field hills; tolerance 0.02 cell share at C 8, L 4"
     },
     "castle-candles": {
       "kind": "still",
@@ -142,7 +142,7 @@
       "tolerance": 0.001,
       "cap_bytes": 300000,
       "shows": "The cave castle's crossing under the candle ring and the stained glass (Lighting)",
-      "note": "refreshed for v0.101.0 after Plans 0173 and 0180 (RTX 3080 Laptop, 2026-12-26): metallic/GGX candle chandelier, ironwork and gold mosaic sheen; tolerance 0.001 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): metallic/GGX candle chandelier, ironwork and gold mosaic sheen; tolerance 0.001 cell share at C 8, L 4"
     },
     "castle-apse": {
       "kind": "still",
@@ -156,7 +156,7 @@
       "tolerance": 0.005,
       "cap_bytes": 300000,
       "shows": "Cave castle nave looking east toward the candlelit apse chandelier and gold mosaic dome, headlamp off (Lighting)",
-      "note": "refreshed for v0.101.0 after Plans 0173 and 0180 (RTX 3080 Laptop, 2026-12-26): nave-to-apse chandelier pose with metallic/GGX gold mosaic dome and polished stone reflections; tolerance 0.005 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): nave-to-apse chandelier pose with metallic/GGX gold mosaic dome and polished stone reflections; tolerance 0.005 cell share at C 8, L 4"
     },
     "castle-portal": {
       "kind": "still",
@@ -170,7 +170,7 @@
       "tolerance": 0.01,
       "cap_bytes": 300000,
       "shows": "Outdoor castle church nave at sunset: golden volumetric sun shaft streaming through the west portal below the glowing stained-glass rose window (Lighting)",
-      "note": "refreshed for v0.103.0 after Plan 0201 (RTX 3080 Laptop, 2026-12-28): angled off-center nave framing (--eye 55,1004,555,191,15 at 17:56) with 3D temporal froxel stained-glass and west-portal shafts; tolerance 0.01 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): angled off-center nave framing (--eye 55,1004,555,191,15 at 17:56) with 3D temporal froxel stained-glass and west-portal shafts; tolerance 0.01 cell share at C 8, L 4"
     },
     "hud": {
       "kind": "still",
@@ -184,7 +184,7 @@
       "tolerance": 0.03,
       "cap_bytes": 300000,
       "shows": "The stats overlay's short rows over the hall: frame times, the five slowest GPU passes and the glance row (Tooling)",
-      "note": "refreshed for v0.101.0 after Plans 0173, 0180 and 0186 (RTX 3080 Laptop, 2026-12-26): --shot hall and --frames 480 (frame 479 ~3.8 s, deterministically past 3.0 s BANNER_MS start notice); tolerance 0.03 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): --shot hall and --frames 480 (frame 479 ~3.8 s, deterministically past 3.0 s BANNER_MS start notice); tolerance 0.03 cell share at C 8, L 4"
     },
     "ruins-lake": {
       "kind": "still",
@@ -198,7 +198,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "The ruins demo world's lake in its eroded basin (Outdoors)",
-      "note": "refreshed for v0.103.0 after Plans 0201 and 0205 (RTX 3080 Laptop, 2026-12-28): rippled/reflective turquoise-rim LIQUID lake reflecting volumetric cumulus/cirrus, gnarled canyon pinyons, shoreline boulders/driftwood and 3D froxel valley haze (--settle-far --frames 1200); tolerance 0.05 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): rippled/reflective turquoise-rim LIQUID lake reflecting volumetric cumulus/cirrus, gnarled canyon pinyons, shoreline boulders/driftwood and 3D froxel valley haze (--settle-far --frames 1200); tolerance 0.05 cell share at C 8, L 4"
     },
     "ruins-night": {
       "kind": "still",
@@ -212,7 +212,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "The ruins canyon lake at midnight under 9,096 BSC5 J2000 stars and the Great Rift Milky Way reflected across rippled water (Night Sky)",
-      "note": "refreshed for v0.103.0 after Plans 0201 and 0205 (RTX 3080 Laptop, 2026-12-28): midnight dark sky (--time 00:00 --moon-phase 180, --eye 1745,1330,-508,182,6) with 9,096 BSC5 J2000 stars and Great Rift Milky Way reflected across rippled LIQUID canyon lake; tolerance 0.05 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): midnight dark sky (--time 00:00 --moon-phase 180, --eye 1745,1330,-508,182,6) with 9,096 BSC5 J2000 stars and Great Rift Milky Way reflected across rippled LIQUID canyon lake; tolerance 0.05 cell share at C 8, L 4"
     },
     "mountains-lake": {
       "kind": "still",
@@ -226,7 +226,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "The 1.5 km alpine mountain range's U-shaped glacial valley, subalpine conifer timberline, couloir snow pockets and deep lake reflections (Outdoors)",
-      "note": "refreshed for v0.103.0 after Plans 0201 and 0205 (RTX 3080 Laptop, 2026-12-28): --source mountains --shot lake --time 09:30 with 1.5 km alpine granite relief, windswept subalpine conifer timberline, alpine cushions/scree, couloir snow pockets and deep LIQUID glacial lake cloud reflections; tolerance 0.05 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): --source mountains --shot lake --time 09:30 with 1.5 km alpine granite relief, windswept subalpine conifer timberline, alpine cushions/scree, couloir snow pockets and deep LIQUID glacial lake cloud reflections; tolerance 0.05 cell share at C 8, L 4"
     },
     "notre-dame": {
       "kind": "still",
@@ -240,7 +240,7 @@
       "tolerance": 0.04,
       "cap_bytes": 300000,
       "shows": "Notre-Dame de Paris at 5 cm voxel scale: 12.9 m stained-glass West Rose bar tracery, twin glazed lancets, Grande Galerie colonnade, Chimera Gallery and unequal 69 m West Towers (Cathedrals)",
-      "note": "reframed for v0.103.0 in Plan 0210 Phase 1 (RTX 3080 Laptop, 2026-12-29): zero graybox Parvis perimeter blocks; tight upward West Front framing (--eye -340,-20,360,3,38 at 16:45, frame 299); tolerance 0.04 cell share at C 8, L 4"
+      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): zero graybox Parvis perimeter blocks; tight upward West Front framing (--eye -340,-20,360,3,38 at 16:45, frame 299); tolerance 0.04 cell share at C 8, L 4"
     },
     "take-ruins-canyon": {
       "kind": "take",

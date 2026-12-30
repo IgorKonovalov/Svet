@@ -79,7 +79,7 @@ test("buildSiteData matches Cargo.toml version and extracts non-empty API for al
   try {
     const data = buildSiteData(tempRoot ?? REPO_ROOT);
     assert.equal(data.engineMeta.version, expectedVersion);
-  assert.equal(data.engineMeta.version, "0.103.0");
+    assert.match(data.engineMeta.version, /^\d+\.\d+\.\d+$/);
   assert.equal(data.engineMeta.crates.length, PUBLISHED_CRATES.length);
 
   const names = data.engineMeta.crates.map((c) => c.name).sort();
