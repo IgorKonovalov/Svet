@@ -677,15 +677,19 @@ impl Run {
         let t_encode = self.mark_prepare_end(t0);
         let far_waits = self.far_waits();
         let capturing = self.hud.profiler_capturing;
+        let timer_mode = self.timer_mode(flying, hud, capturing);
         let prof_frame_idx = crate::profiler::current_frame_index(self.frame);
         let Some(gfx) = self.gfx.as_mut() else {
             return Flow::Exit;
         };
         let params = gfx.frame.params(&gfx.mirror, &self.fly.camera, &self.light);
-        // The glance row's `gpu` reads the pass timer on every frame outside `--tester`.
-        let timer = gfx.timer.as_ref().filter(|_| {
-            !self.args.tester || self.samples.is_some() || flying || hud || self.recorder.is_some()
-        });
+        let timer = match (gfx.timer.as_ref(), timer_mode) {
+            (Some(t), Some(whole)) => {
+                t.set_whole_frame(whole);
+                Some(t)
+            }
+            _ => None,
+        };
         let hud_timer = gfx.hud_timer.as_ref().filter(|_| hud);
         gfx.frame.encode(&mut enc, &gfx.mirror, &params, timer);
         if let Some(t) = timer {
@@ -734,7 +738,7 @@ impl Run {
             tap.request_maps();
         }
         // Coalesce exposure, frame timer and HUD timer readbacks into one `device.poll`.
-        let (exposure, pass_ms, hud_ms) = scoped!(
+        let (exposure, pass_ms, was_whole, hud_ms) = scoped!(
             "frame readbacks",
             poll_frame_readbacks(
                 &gfx.frame,
@@ -759,7 +763,8 @@ impl Run {
             self.hud.exposure,
             ms_since(self.start),
         );
-        budget::passes(pass_ms.as_deref());
+        let per_pass_ms = pass_ms.as_deref().filter(|_| !was_whole);
+        budget::passes(per_pass_ms);
         let gpu_ms = pass_ms.as_ref().map(|p| p.iter().sum::<f64>());
         self.hud.run.push(cpu_ms, stream_ms, gpu_ms);
         self.queue.push_frame(self.frame, dt, cpu_ms);
@@ -778,7 +783,11 @@ impl Run {
             self.hud.pass_ms = None;
         } else if pass_ms.is_some() {
             self.hud.march_ms = gpu_ms.map(|v| v as f32);
-            self.hud.pass_ms.clone_from(&pass_ms);
+            if was_whole {
+                self.hud.pass_ms = None;
+            } else {
+                self.hud.pass_ms.clone_from(&pass_ms);
+            }
         }
         if hud_timer.is_none() {
             self.hud.hud_ms = None;
@@ -787,15 +796,15 @@ impl Run {
         }
         if flying && let (Some(p), Some(ms)) = (self.pilot.as_mut(), gpu_ms) {
             p.gpu_ms.push(ms);
-            if let Some(passes) = &pass_ms {
+            if let Some(passes) = per_pass_ms {
                 p.pass_ms.resize(passes.len(), Vec::new());
                 for (v, &ms) in p.pass_ms.iter_mut().zip(passes) {
                     v.push(ms);
                 }
             }
         }
-        self.record_profiler_clock_sample(prof_frame_idx, dt, t0, t_submit_end, pass_ms.as_deref());
-        self.push_samples(cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
+        self.record_profiler_clock_sample(prof_frame_idx, dt, t0, t_submit_end, per_pass_ms);
+        self.push_samples(cpu_ms, gpu_ms, per_pass_ms, hud_ms);
         self.frame += 1;
         #[cfg(feature = "flight-trace")]
         let flight_exit = self.flight_frame(dt) == Flow::Exit;
@@ -806,6 +815,32 @@ impl Run {
             return Flow::Exit;
         }
         Flow::Continue
+    }
+
+    /// Selects the frame pass-timer mode for [`Self::draw`] (`Plan 0218` Phase 3):
+    /// - `Some(false)`: full per-pass timestamp breakdown (`F2`/`F3` stats HUD open, active
+    ///   `samples` window, `--autopilot` flight leg, active profiler capture or `--profiler-dump`,
+    ///   or `svet-editor` requesting pass timings).
+    /// - `Some(true)`: 2-timestamp whole-frame bracket around coalesced `record_passes_untimed`
+    ///   (default standalone windowed `flythrough` glance banner and `--path` runs without HUD).
+    /// - `None`: untimed coalesced `record_passes_untimed` (idle `svet-editor` with Timing HUD and
+    ///   `Profiler` capture closed, `--tester`, and untimed `--headless` frames).
+    pub(crate) fn timer_mode(&self, flying: bool, hud: bool, capturing: bool) -> Option<bool> {
+        let need_per_pass = self.samples.is_some()
+            || flying
+            || hud
+            || capturing
+            || self.args.profiler_dump().is_some()
+            || (self.embedded && self.hud.want_pass_timings);
+        if need_per_pass {
+            Some(false)
+        } else if self.recorder.is_some()
+            || (!self.embedded && !self.args.headless && !self.args.tester)
+        {
+            Some(true)
+        } else {
+            None
+        }
     }
 
     /// Seeds `AutoExposure` before frame 0 on settled headless starts (`--settled-start` and

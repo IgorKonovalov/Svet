@@ -1230,9 +1230,38 @@ fn bare_frame_defaults_off_and_local_carve_preserves_froxel_history() {
         &queue,
         svet_render::debug::froxel_scatter_hist(&frame).unwrap(),
     );
+    assert_resting_froxels_frozen(&cam, &before, &rest_check);
+
+    // Carve an `r = 1 m` (`10`-voxel radius at `0.10 m/vox`) hole through the stone wall,
+    // measured against `rest_check` (immediately preceding frame `N - 1`).
+    let (mut writer, _) = world.into_writer();
+    let center = Fixed3([88 * FIXED_ONE, 96 * FIXED_ONE, 22 * FIXED_ONE]);
+    let edit = writer
+        .apply(&EditOp::sphere(center, 10 * FIXED_ONE, Mode::Carve))
+        .expect("carve r=1m sphere");
+    let (min_v, max_v) = edit.aabb.expect("carve touched wall bricks");
+    sync_now(&mut gpu, writer.world()).expect("sync carved wall");
+    frame.invalidate(min_v.0, max_v.0);
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+
+    let after = svet_render::debug::read_rgba16u(
+        &device,
+        &queue,
+        svet_render::debug::froxel_scatter_hist(&frame).unwrap(),
+    );
+    assert_local_carve_preserves_outside_cone(
+        &cam,
+        sun_dir,
+        [min_v.0, max_v.0],
+        &rest_check,
+        &after,
+    );
+}
+
+fn assert_resting_froxels_frozen(cam: &Camera, before: &[[u16; 4]], rest_check: &[[u16; 4]]) {
     let rest_unchanged = before
         .iter()
-        .zip(&rest_check)
+        .zip(rest_check)
         .filter(|(a, b)| a == b)
         .count();
     let rest_share = rest_unchanged as f64 / before.len() as f64;
@@ -1288,36 +1317,23 @@ fn bare_frame_defaults_off_and_local_carve_preserves_froxel_history() {
         outdoor_total > 450_000 && outdoor_unchanged == outdoor_total,
         "resting outdoor froxels past still > 7.5 must hold 100.0% bit-identical scatter_hist, got {outdoor_unchanged}/{outdoor_total}"
     );
+}
 
-    // Carve an `r = 1 m` (`10`-voxel radius at `0.10 m/vox`) hole through the stone wall,
-    // measured against `rest_check` (immediately preceding frame `N - 1`).
-    let before = rest_check;
-    let (mut writer, _) = world.into_writer();
-    let center = Fixed3([88 * FIXED_ONE, 96 * FIXED_ONE, 22 * FIXED_ONE]);
-    let edit = writer
-        .apply(&EditOp::sphere(center, 10 * FIXED_ONE, Mode::Carve))
-        .expect("carve r=1m sphere");
-    let (min_v, max_v) = edit.aabb.expect("carve touched wall bricks");
-    sync_now(&mut gpu, writer.world()).expect("sync carved wall");
-    frame.invalidate(min_v.0, max_v.0);
-    frame.render_once(&gpu, &cam, &LightSettings::default());
-
-    let after = svet_render::debug::read_rgba16u(
-        &device,
-        &queue,
-        svet_render::debug::froxel_scatter_hist(&frame).unwrap(),
-    );
-
-    let cone_min = [
-        min_v.0[0] as f32 - 8.0,
-        min_v.0[1] as f32 - 8.0,
-        min_v.0[2] as f32 - 8.0,
-    ];
-    let cone_max = [
-        (max_v.0[0] + 1) as f32 + 8.0,
-        (max_v.0[1] + 1) as f32 + 8.0,
-        (max_v.0[2] + 1) as f32 + 8.0,
-    ];
+fn assert_local_carve_preserves_outside_cone(
+    cam: &Camera,
+    sun_dir: [f32; 3],
+    [min_v, max_v]: [[i32; 3]; 2],
+    before: &[[u16; 4]],
+    after: &[[u16; 4]],
+) {
+    let [gw, gh, gd] = [128usize, 72usize, 64usize];
+    let (fwd, right, up) = cam.basis();
+    let tan_v = (0.5 * cam.vfov).tan();
+    let aspect = W as f32 / H as f32;
+    let log_r = (96.0_f32 / 0.5_f32).ln();
+    let z_at = |s: f32| 0.5_f32 * ((s / gd as f32) * log_r).exp();
+    let cone_min = min_v.map(|c| c as f32 - 8.0);
+    let cone_max = max_v.map(|c| (c + 1) as f32 + 8.0);
 
     let mut dirs = Vec::with_capacity(gw * gh);
     for gy in 0..gh {
@@ -1348,7 +1364,6 @@ fn bare_frame_defaults_off_and_local_carve_preserves_froxel_history() {
                 let (dir, in_view_cone) = dirs[gy * gw + gx];
                 let wc = cam.position + dir * tc_vox;
                 let idx = (gz * gh + gy) * gw + gx;
-
                 if (84.0..92.0).contains(&wc.x)
                     && (91.0..101.0).contains(&wc.y)
                     && (17.0..27.0).contains(&wc.z)
@@ -1358,7 +1373,6 @@ fn bare_frame_defaults_off_and_local_carve_preserves_froxel_history() {
                         carved_core_updated += 1;
                     }
                 }
-
                 if !in_view_cone
                     && !ray_hits_aabb(wc.to_array(), sun_dir, cone_min, cone_max, 0.0, 960.0)
                 {

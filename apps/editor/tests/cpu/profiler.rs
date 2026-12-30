@@ -1023,3 +1023,166 @@ fn profiler_record_accumulates_over_240_frames_and_navigates_back_to_record_star
     assert!(capped.frames[0].scopes.is_empty() && !capped.frames[0].gpu_passes.is_empty());
     assert!(!capped.frames.last().unwrap().scopes.is_empty());
 }
+
+struct PassTimingGateApp {
+    want_pass_timings: bool,
+    history: Vec<bool>,
+    frozen: bool,
+    armed: Option<f32>,
+}
+
+impl PassTimingGateApp {
+    fn new() -> Self {
+        Self {
+            want_pass_timings: true,
+            history: Vec::new(),
+            frozen: false,
+            armed: None,
+        }
+    }
+}
+
+impl svet_app::App for PassTimingGateApp {
+    fn init(&mut self, _: &svet_app::Gpu) {}
+    fn frame(
+        &mut self,
+        _: &svet_app::Gpu,
+        _: &svet_app::Input,
+        _: f32,
+        _: &svet_render::wgpu::TextureView,
+    ) -> svet_app::Flow {
+        svet_app::Flow::Continue
+    }
+}
+
+impl InspectApp for PassTimingGateApp {
+    fn inspect_line(
+        &mut self,
+        _: &mut svet_runtime::inspect::Session,
+        _: &str,
+        _: &mut Vec<String>,
+    ) {
+    }
+    fn glance(&self, _: f32) -> Option<svet_runtime::inspect::Glance> {
+        Some(svet_runtime::inspect::Glance {
+            frame_ms: 16.6,
+            main_ms: 2.1,
+            bake_ms: None,
+            gpu_ms: self.want_pass_timings.then_some(4.5),
+        })
+    }
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((true, 0))
+    }
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+    fn set_want_pass_timings(&mut self, want: bool) {
+        self.want_pass_timings = want;
+        self.history.push(want);
+    }
+    fn profiler_control(&mut self, cmd: ProfilerControl) -> Result<Option<PathBuf>, String> {
+        match cmd {
+            ProfilerControl::Freeze => {
+                self.frozen = true;
+                self.armed = None;
+            }
+            ProfilerControl::ArmOverMs(ms) => {
+                self.frozen = false;
+                self.armed = Some(ms);
+            }
+            ProfilerControl::Disarm => self.armed = None,
+            ProfilerControl::Resume | ProfilerControl::Clear => {
+                self.frozen = false;
+                self.armed = None;
+            }
+            ProfilerControl::ExportDump => return Ok(Some(PathBuf::from("trace.json"))),
+        }
+        Ok(None)
+    }
+}
+
+/// Plan 0218 Phase 3: `svet-editor` keeps `want_pass_timings == false` (untimed coalesced
+/// `ComputePass`es) while Timing HUD and `Profiler` capture are closed (including when the
+/// `Profiler` dock tab is open and idle), and switches to per-pass timings on the very first
+/// frame Timing HUD or `Profiler` capture (`Record` / `Arm`) opens.
+#[test]
+fn idle_editor_disables_pass_timings_and_enables_on_first_timing_hud_or_profiler_frame() {
+    use svet_editor::app::Layout;
+
+    let surface = [1280, 800];
+    let layout = Layout {
+        dock: 360.0,
+        ..Layout::default()
+    };
+    let mut editor = Editor::with_layout(PassTimingGateApp::new(), layout);
+    editor.init_layout_for(surface);
+    assert!(!editor.wants_pass_timings());
+    assert!(!editor.app().want_pass_timings);
+
+    let mut t = 0.0;
+    step_n(&mut editor, surface, &mut t, 3);
+    assert!(!editor.wants_pass_timings());
+    assert!(!editor.app().want_pass_timings);
+
+    // Opening the Profiler tab idle (not recording, not armed) keeps pass timings disabled.
+    editor.set_profiler_active(true);
+    step_n(&mut editor, surface, &mut t, 2);
+    assert!(!editor.wants_pass_timings());
+    assert!(!editor.app().want_pass_timings);
+
+    // Clicking the Timing HUD viewport chip enables pass timings on that very first UI pass
+    // (before `InspectApp::frame` runs in `Editor::frame`).
+    let hud_pill = editor.timing_hud_pill_rect().expect("Timing HUD pill");
+    click_at(&mut editor, surface, &mut t, hud_pill.center());
+    assert!(editor.timing_hud_visible());
+    assert!(
+        editor.wants_pass_timings() && editor.app().want_pass_timings,
+        "Timing HUD open must enable per-pass timings on frame 1"
+    );
+
+    // Closing Timing HUD immediately returns to untimed coalesced passes.
+    let hud_pill = editor.timing_hud_pill_rect().expect("Timing HUD pill");
+    click_at(&mut editor, surface, &mut t, hud_pill.center());
+    assert!(!editor.timing_hud_visible());
+    assert!(!editor.wants_pass_timings() && !editor.app().want_pass_timings);
+
+    // Clicking Record in the Profiler tab enables per-pass timings on frame 1; Stop disables it.
+    let rec_rect = editor
+        .model()
+        .profiler
+        .last_record_button_rect
+        .expect("Record btn");
+    click_at(&mut editor, surface, &mut t, rec_rect.center());
+    assert!(editor.model().profiler.recording);
+    assert!(
+        editor.wants_pass_timings() && editor.app().want_pass_timings,
+        "Profiler Record must enable per-pass timings on frame 1"
+    );
+
+    let stop_rect = editor
+        .model()
+        .profiler
+        .last_record_button_rect
+        .expect("Stop btn");
+    click_at(&mut editor, surface, &mut t, stop_rect.center());
+    assert!(!editor.wants_pass_timings() && !editor.app().want_pass_timings);
+
+    // Arming auto-freeze keeps per-pass timings active even if the Profiler tab is closed, until
+    // disarmed.
+    assert_eq!(
+        editor.send_profiler_control(ProfilerControl::ArmOverMs(16.7)),
+        Ok(None)
+    );
+    editor.set_profiler_active(false);
+    step_n(&mut editor, surface, &mut t, 1);
+    assert!(editor.wants_pass_timings() && editor.app().want_pass_timings);
+    assert_eq!(
+        editor.send_profiler_control(ProfilerControl::Disarm),
+        Ok(None)
+    );
+    assert!(!editor.wants_pass_timings() && !editor.app().want_pass_timings);
+}

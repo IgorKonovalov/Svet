@@ -477,7 +477,13 @@ impl FarField {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: timer.map(|(t, i)| t.render_writes_at(i)),
+            timestamp_writes: timer.map(|(t, i)| {
+                if t.whole_frame() {
+                    t.begin_whole_frame_render()
+                } else {
+                    t.render_writes_at(i)
+                }
+            }),
             occlusion_query_set: None,
             multiview_mask: None,
         });

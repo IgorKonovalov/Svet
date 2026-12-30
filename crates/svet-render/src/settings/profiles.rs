@@ -336,6 +336,10 @@ impl RenderSettings {
             "Weather's own method: seeks integer simulation tick for deterministic StormFront replay",
         ),
         (
+            "set_whole_frame",
+            "PassTimer's own method: toggles 2-timestamp whole-frame timing vs per-pass breakdown (Plan 0218 Phase 3)",
+        ),
+        (
             "set_clouds_every_pixel",
             "a test hook (svet_render::debug): forces 1x1 primary cloud marching",
         ),

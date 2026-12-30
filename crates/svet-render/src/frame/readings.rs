@@ -328,7 +328,8 @@ pub fn atrous_dispatches(frame: &Frame) -> u32 {
 }
 
 /// The `ComputePass` scopes opened by `Frame::encode`'s pass recorder (including exposure) on the
-/// last encode (Plan 0151 Phase 5).
+/// last encode; coalesced across both untimed (`None`) and whole-frame 2-timestamp
+/// [`PassTimer::whole_frame`] modes (Plan 0151 Phase 5, Plan 0218 Phase 3).
 pub fn compute_passes(frame: &Frame) -> u32 {
     frame
         .state

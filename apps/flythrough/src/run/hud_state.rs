@@ -236,6 +236,8 @@ pub(crate) struct Hud {
     /// Whether `Profiler` capture (`Record` or `Arm`) is actively recording thumbnails and poses
     /// (`false` while idle or frozen so idle frames run `0` thumbnail blits, Plan 0193 Phase 2).
     pub(crate) profiler_capturing: bool,
+    /// Whether an embedding editor currently requests per-pass GPU timings (Plan 0218 Phase 3).
+    pub(crate) want_pass_timings: bool,
     /// Lazy `3,600`-frame `FramePose` ring populated strictly while capturing (Plan 0193 Phase 2).
     pub(crate) pose_ring: svet_runtime::profiler::FramePoseRing,
     /// Lazy `480`-frame `320x180` RGBA8 thumbnail ring populated strictly while capturing
@@ -342,6 +344,7 @@ impl Hud {
             profiler_arm_warmup: 0,
             profiler_ring: crate::profiler::ClockRing::new(),
             profiler_capturing: false,
+            want_pass_timings: false,
             pose_ring: svet_runtime::profiler::FramePoseRing::new(),
             thumb_ring: svet_runtime::profiler::ThumbnailRing::new(),
             profiles_root: None,
@@ -350,6 +353,11 @@ impl Hud {
             meter: Default::default(),
             window: Default::default(),
         }
+    }
+
+    pub(crate) fn with_want_pass_timings(mut self, want: bool) -> Self {
+        self.want_pass_timings = want;
+        self
     }
 
     /// Formats the page `window.page` of `stats` into the reused row and colour buffers,

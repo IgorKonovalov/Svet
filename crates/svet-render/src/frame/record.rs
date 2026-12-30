@@ -92,12 +92,12 @@ impl Frame {
 
     /// Records each pass of `passes` in [`FRAME_PASSES`] order, the composite's capture after
     /// the composite, post-FSR 2 render passes (`"rubble draw"`, `"lightning"`, `"precip"`), and
-    /// the exposure pass last. Untimed encodes coalesce consecutive compute dispatches (including
-    /// exposure when `"rubble draw"` and `"lightning"` are absent) into one `ComputePass`,
-    /// splitting around encoder-level texture copies and before `"rubble draw"`/`"lightning"` so
-    /// both read this frame's exposure state before `"exposure"` updates it; timed encodes skip
-    /// 0-dispatch passes so `PassTimer::resolve` resolves only written timestamp pairs (Plan 0151
-    /// Phase 5).
+    /// the exposure pass last. Untimed and [`PassTimer::whole_frame`] encodes coalesce consecutive
+    /// compute dispatches (including exposure when `"rubble draw"` and `"lightning"` are absent)
+    /// into one `ComputePass`, splitting around encoder-level texture copies and before
+    /// `"rubble draw"`/`"lightning"` so both read this frame's exposure state before `"exposure"`
+    /// updates it; per-pass timed encodes skip 0-dispatch passes so `PassTimer::resolve` resolves
+    /// only written timestamp pairs (Plan 0151 Phase 5, Plan 0218 Phase 3).
     pub(super) fn record_passes<'a>(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -106,10 +106,11 @@ impl Frame {
         binds: &Binds<'_>,
         timer: Option<&PassTimer>,
     ) {
-        let pass_count = if let Some(timer) = timer {
-            self.record_passes_timed(encoder, passes, p, binds, timer)
-        } else {
-            self.record_passes_untimed(encoder, passes, p, binds)
+        let pass_count = match timer {
+            Some(timer) if !timer.whole_frame() => {
+                self.record_passes_timed(encoder, passes, p, binds, timer)
+            }
+            whole => self.record_passes_untimed(encoder, passes, p, binds, whole),
         };
         self.state
             .compute_passes
@@ -214,6 +215,7 @@ impl Frame {
         passes: impl Iterator<Item = Dispatches<'a>>,
         p: &Params,
         binds: &Binds<'_>,
+        whole: Option<&PassTimer>,
     ) -> u32 {
         let device = &self.device;
         let queue = &self.queue;
@@ -228,6 +230,7 @@ impl Frame {
         let want_tone_copy = self.up.tone_input.is_some() && self.up.fsr.is_some();
         let want_capture = self.up.fsr.is_none() && self.composite_capture.is_some();
         let mut tone_copied = false;
+        let mut captured = false;
         let defer_exposure = binds.rubble_draw.is_some()
             || binds.thermal_draw.is_some()
             || binds.lightning.is_some();
@@ -236,11 +239,13 @@ impl Frame {
             let mut do_tone_copy = false;
             let mut do_capture = false;
             let mut done = false;
+            let will_split = (want_tone_copy && !tone_copied) || (want_capture && !captured);
+            let is_final_pass = !will_split && !defer_exposure && binds.precip.is_none();
             {
                 pass_count += 1;
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("frame compute"),
-                    timestamp_writes: None,
+                    timestamp_writes: whole.and_then(|w| w.compute_whole_frame(is_final_pass)),
                 });
                 loop {
                     let Some(&(i, _)) = iter.peek() else {
@@ -264,8 +269,9 @@ impl Frame {
                     for d in dispatches.iter() {
                         d.record(&mut pass);
                     }
-                    if want_capture && FRAME_PASSES[i] == "composite" {
+                    if want_capture && !captured && FRAME_PASSES[i] == "composite" {
                         do_capture = true;
+                        captured = true;
                         break;
                     }
                 }
@@ -302,7 +308,7 @@ impl Frame {
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("exposure"),
-                    timestamp_writes: None,
+                    timestamp_writes: whole.and_then(|w| w.compute_whole_frame(true)),
                 });
                 self.exposure.dispatch(&mut pass, &exp_bind);
             }
@@ -310,7 +316,11 @@ impl Frame {
         } else {
             self.exposure.finish(encoder);
             if let Some(plan) = binds.precip.as_ref() {
-                self.encode_precip(encoder, plan, None);
+                self.encode_precip(
+                    encoder,
+                    plan,
+                    whole.and_then(PassTimer::end_whole_frame_render),
+                );
             }
         }
         pass_count

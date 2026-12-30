@@ -31,6 +31,15 @@ pub struct PassTimer {
     /// [`PassTimer::resolve`] copies only contiguous written runs so unwritten queries are never
     /// passed to `resolve_query_set` (`VUID-vkCmdCopyQueryPoolResults-None-08752`, Plan 0151 Phase 5).
     pub(super) written: std::sync::atomic::AtomicU64,
+    /// When `true`, [`Frame::encode`] runs coalesced `record_passes_untimed` and stamps only query
+    /// `0` at the first recorded pass start and query `1` at the final recorded pass end
+    /// (`Plan 0218` Phase 3).
+    pub(super) whole_frame: std::sync::atomic::AtomicBool,
+    /// Tracks whether query `0` has been stamped during the current whole-frame encode.
+    pub(super) whole_frame_open: std::sync::atomic::AtomicBool,
+    /// Bit `(copy_idx & 63)` records whether resolved copy `copy_idx` ran in `whole_frame` mode so
+    /// in-flight `ReadbackRing` sets stay tagged across `F2`/`F3` mode toggles.
+    pub(super) whole_history: std::sync::atomic::AtomicU64,
     /// Reads that waited on the GPU so far ([`PassTimer::read_all_ms`]).
     pub(super) blocking_reads: std::sync::atomic::AtomicU64,
 }
@@ -76,7 +85,91 @@ impl PassTimer {
             period_ns: queue.get_timestamp_period(),
             passes,
             written: std::sync::atomic::AtomicU64::new(0),
+            whole_frame: std::sync::atomic::AtomicBool::new(false),
+            whole_frame_open: std::sync::atomic::AtomicBool::new(false),
+            whole_history: std::sync::atomic::AtomicU64::new(0),
             blocking_reads: std::sync::atomic::AtomicU64::new(0),
+        })
+    }
+
+    /// Toggles whole-frame 2-timestamp mode (query 0 at first pass start, query 1 at final pass
+    /// end around coalesced `record_passes_untimed`) vs per-pass timestamp pairs.
+    pub fn set_whole_frame(&self, whole_frame: bool) {
+        self.whole_frame
+            .store(whole_frame, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether this timer records a 2-timestamp whole-frame bracket in slot `0`.
+    pub fn whole_frame(&self) -> bool {
+        self.whole_frame.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether the resolved set `age` copies behind the newest recorded copy ran in
+    /// [`Self::whole_frame`] mode.
+    pub fn copy_was_whole_frame(&self, age: u64) -> bool {
+        let copies = self.ring.lock().copies;
+        if copies <= age {
+            return false;
+        }
+        let at = copies - 1 - age;
+        (self
+            .whole_history
+            .load(std::sync::atomic::Ordering::Relaxed)
+            >> (at & 63))
+            & 1
+            != 0
+    }
+
+    pub(super) fn begin_whole_frame_render(&self) -> wgpu::RenderPassTimestampWrites<'_> {
+        assert!(self.passes > 0, "whole-frame timer needs at least 1 pass");
+        self.whole_frame_open
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        wgpu::RenderPassTimestampWrites {
+            query_set: &self.queries,
+            beginning_of_pass_write_index: Some(0),
+            end_of_pass_write_index: None,
+        }
+    }
+
+    pub(super) fn compute_whole_frame(
+        &self,
+        is_last: bool,
+    ) -> Option<wgpu::ComputePassTimestampWrites<'_>> {
+        assert!(self.passes > 0, "whole-frame timer needs at least 1 pass");
+        let is_first = !self
+            .whole_frame_open
+            .swap(true, std::sync::atomic::Ordering::Relaxed);
+        if !is_first && !is_last {
+            return None;
+        }
+        if is_last
+            && self
+                .whole_frame_open
+                .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            self.written
+                .fetch_or(1u64 << 0, std::sync::atomic::Ordering::Relaxed);
+        }
+        Some(wgpu::ComputePassTimestampWrites {
+            query_set: &self.queries,
+            beginning_of_pass_write_index: is_first.then_some(0),
+            end_of_pass_write_index: is_last.then_some(1),
+        })
+    }
+
+    pub(super) fn end_whole_frame_render(&self) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        if !self
+            .whole_frame_open
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            return None;
+        }
+        self.written
+            .fetch_or(1u64 << 0, std::sync::atomic::Ordering::Relaxed);
+        Some(wgpu::RenderPassTimestampWrites {
+            query_set: &self.queries,
+            beginning_of_pass_write_index: None,
+            end_of_pass_write_index: Some(1),
         })
     }
 
@@ -130,6 +223,9 @@ impl PassTimer {
     /// slots read back as `0.0 ms` without resolving unwritten queries. Call after the timed
     /// passes, in the same or a later encoder, and submit it before the next read.
     pub fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
+        self.whole_frame_open
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        let was_whole = self.whole_frame();
         let mask = self.written.swap(0, std::sync::atomic::Ordering::Relaxed);
         let mut runs = [(0u32, 0u32); 64];
         let mut n_runs = 0usize;
@@ -153,7 +249,7 @@ impl PassTimer {
         } else {
             (1u64 << self.passes) - 1
         };
-        self.ring.copy_with(encoder, |enc, dst_buf| {
+        if let Some(at) = self.ring.copy_with(encoder, |enc, dst_buf| {
             if mask != all_mask {
                 enc.clear_buffer(dst_buf, 0, None);
             }
@@ -163,7 +259,16 @@ impl PassTimer {
                 let len = u64::from(2 * (end - start)) * QUERY_BYTES;
                 enc.copy_buffer_to_buffer(&self.resolve, src_off, dst_buf, dst_off, len);
             }
-        });
+        }) {
+            let bit = 1u64 << (at & 63);
+            if was_whole {
+                self.whole_history
+                    .fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                self.whole_history
+                    .fetch_and(!bit, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
     }
 
     fn collect_all_ms_aged(&self) -> Option<(Vec<f64>, u64)> {

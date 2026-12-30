@@ -630,4 +630,41 @@ mod tests {
             "jump_viewport_to_pose must switch --path tour to Drive::Free"
         );
     }
+
+    #[test]
+    fn timer_mode_coalesces_idle_editor_and_windowed_glance_and_splits_active_hud_or_profiler() {
+        use crate::run::hud_state::Samples;
+
+        let mut run = bare_run(carved_rock());
+
+        // Standalone windowed default (`!embedded && !headless && !tester`, HUD closed):
+        // 2-timestamp whole-frame mode (`Some(true)`).
+        run.embedded = false;
+        run.args.headless = false;
+        run.args.tester = false;
+        assert_eq!(run.timer_mode(false, false, false), Some(true));
+        // Opening stats HUD (`hud == true`), capturing profiler, or `Enter` samples switches to
+        // per-pass breakdown (`Some(false)`).
+        assert_eq!(run.timer_mode(false, true, false), Some(false));
+        assert_eq!(run.timer_mode(false, false, true), Some(false));
+        run.samples = Some(Samples::default());
+        assert_eq!(run.timer_mode(false, false, false), Some(false));
+        run.samples = None;
+
+        // Untimed `--headless` and `--tester` runs default to `None` (0 timestamps).
+        run.args.headless = true;
+        assert_eq!(run.timer_mode(false, false, false), None);
+        run.args.headless = false;
+        run.args.tester = true;
+        assert_eq!(run.timer_mode(false, false, false), None);
+        run.args.tester = false;
+
+        // Embedded `svet-editor` runs untimed (`None`) while Timing HUD and Profiler capture are
+        // closed, and switches to per-pass (`Some(false)`) on the first frame either opens.
+        run.embedded = true;
+        run.hud.want_pass_timings = false;
+        assert_eq!(run.timer_mode(false, false, false), None);
+        run.hud.want_pass_timings = true;
+        assert_eq!(run.timer_mode(false, false, false), Some(false));
+    }
 }
