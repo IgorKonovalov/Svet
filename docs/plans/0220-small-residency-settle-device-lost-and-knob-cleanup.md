@@ -1,6 +1,6 @@
 # 0220: Small-residency settle, device-lost and knob cleanup
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M4 / M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0055, ADR-0059, ADR-0080, ADR-0109, ADR-0143

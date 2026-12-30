@@ -1,6 +1,6 @@
 # 0219: Zero-alloc physics narrowphase and indexed wake
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0127, ADR-0135, ADR-0137, ADR-0139, ADR-0144

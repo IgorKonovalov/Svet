@@ -1,6 +1,6 @@
 # 0221: Lavapipe gate consolidation and post-v0.104 NFR sweep
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M4 / M7 / M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0055, ADR-0136, ADR-0142, ADR-0150

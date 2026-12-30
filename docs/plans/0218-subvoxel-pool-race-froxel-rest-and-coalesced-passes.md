@@ -1,6 +1,6 @@
 # 0218: Subvoxel pool race, froxel rest and coalesced passes
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M4 / M7 / M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0013, ADR-0029, ADR-0055, ADR-0076, ADR-0126, ADR-0129, ADR-0133, ADR-0136, ADR-0142
