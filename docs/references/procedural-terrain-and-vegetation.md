@@ -67,6 +67,31 @@ that rule out much of it, so every entry below is judged against them:
   gives vegetation its inputs (humidity, temperature, erosion) for free. Its noise and
   cheese/spaghetti/noodle caves are the same idea underground, which suits the first
   consumer. Sources are community and decompiled-data pages, not official docs.
+- **Minecraft Beta 1.7.3 (2011) vs. 1.18+ (2021) — macro postcards for engine showcases vs.
+  human-scale 3D affordances for games** (`~/Work/svet-live-archive/owner-stills/references/ref-minecraft-2011-vs-2021-affordances-2026-12-30.jpg`,
+  captured 2026-12-30). Pre-Beta-1.8 terrain let raw 3D Perlin density fold unconstrained by
+  biome height presets at a `15–50 m` wavelength, producing sheer cliffs facing cliffs,
+  cantilevered overhangs, hollow balconies and flat shore pockets inside one camera frame—shapes
+  players read immediately as spatial verbs (a bridge, a perch, a sheltered alcove). 1.18's
+  spline overhaul pushed wavelength up `10x` (`200–600+ m`) for geologically realistic mountain
+  postcards: impressive from `300 m` up, but monotonous `30–45°` slopes when walking at `1.7 m`.
+  **Keep the two goals distinct:**
+  - **Engine showcases (`apps/`):** *do* optimize for macro postcard vistas (`nepal`, `mountains`,
+    `atoll` overlooks)—they sell far-clipmap scale, atmosphere, water and lighting at a glance,
+    layering local 3D features (`karst` arches, `ruins` terraces) only where ground cameras walk.
+  - **Playable games on the engine (first-person consumers at `1.7 m` eye height):** cannot live
+    on macro postcards alone and should apply four rules:
+    1. **Judge at `1.7 m` eye height:** every walking view wants `3–4` spatial zones (walkable
+       flat, vertical occluder, 3D overhang/alcove, sightline gap) within a `3–15 m` wavelength.
+    2. **Generate spatial prompts (tactical & carving affordances), not finished cathedrals:**
+       leave unfinished sentences—thin `0.4–2 m` carvable septa between chambers, `1.5–2.5 m`
+       pinch throats, elevated peek ledges and undercut roofs—rather than empty tubes or slopes.
+    3. **Use multi-valued Z (3D folding):** overhangs, arches, split-level floors and thin
+       partitions exercise `bake::Store` GI pockets, `svet-audio` HRTF occlusion/reflections and
+       `svet-physics` structural undercutting together.
+    4. **Bimodal slopes over uniform `30–45°` roughness:** pairing clean walkable flats abruptly
+       against sheer risers and 3D overhangs gives sharper silhouettes and smoother `svet-sim`
+       cylinder sweeps than continuous mid-frequency hillside noise.
 - **Hytale's world generator (Hypixel, "A closer look at landscape generation in Hytale",
   2020; the V2 "Orbis" generator's node editor and zone, biome and prefab layers, 2025-26).**
   Zones hold biomes; biomes hold props, prefabs and points of interest; designers author it
