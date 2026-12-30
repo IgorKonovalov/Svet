@@ -111,7 +111,7 @@ cargo run --release -p flythrough -- --help                   # every flag
 [`docs/flythrough.md`](flythrough.md) has the keys, the gamepad, the flags and what the exit
 lines (`frames:` and the rest) mean; `flythrough --keys` prints the menu's whole tree. Walking
 (`G`), `BodyWorld` rigid-body physics, `Server::coarse` and structural collapse run on all
-bounded and streamed worlds; only the local `Run::coarse` HUD readout is bounded-only
+bounded and streamed worlds; only the local `Run::coarse` HUD/report readout is bounded-only
 (`--level`, `--source showcase`, `--room`).
 
 The tester build's launcher, `cargo run --release -p svet-tester`, opens a menu that runs the

@@ -1127,6 +1127,7 @@ Measured across all 13 RTX 3080 Laptop 1080p ABBA + control cells (`b8095820f`, 
 - **Live slot occupancy (`R = 32.0 m`, shared-memory empty-brick skip, `overflow = 0`):**
   - `outdoor --spawn meadow` (`Floor` & `Rich`): **`5,199 / 5,630` slots (`92.3%`, `21.82 MiB` live)**, `overflow = 0`.
   - `ruins` (`Floor` & `Rich`): **`1,942 / 5,630` slots (`34.5%`, `8.15 MiB` live)**, `overflow = 0`.
+  - With `Vines` / `RichVines` hanging vines & willow tendrils ([Plan 0174](../plans/done/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md), `53ddb56a8`): **`+0 B`** additional VRAM (`25.84 MiB <= 26 MiB` shared pool), **`5,246 / 5,630` slots (`22.01 MiB` live)** in `outdoor --trees forest` (`grove` & `forest`) and **`1,369 / 5,630`** in `ruins facade`, **`overflow = 0`**.
 - **Zero-cost inactive scenes (`cave`, `Grass::Off`, `Profile::Portable`):** **`+0 B` exact**
   (`551,931,892 B` `cave` `frame targets`, pool unallocated; `+0 B` `svet-world` RAM/VRAM).
 

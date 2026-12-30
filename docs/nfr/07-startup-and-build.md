@@ -581,6 +581,7 @@ The whole log is `~/Work/svet-soak-logs/<date>.log`; the ranking is `<date>-time
 | 2026-12-13 | 2a9c6c4c | 185, 167, 18 | 7394 s | 8.01, 1.99 |
 | 2026-12-16 | 9bf69819 | 163, 150, 13 (3 timed out) | 7105 s | — |
 | 2026-12-20 | 02ce173b | 174, 171, 3 | 6196 s | — |
+| 2026-12-30 | 68fa7acf6 | 177, 168, 9 | 4713 s | — |
 
 Failed on 2026-12-06: `gpu_outdoor`'s `a_source_switch_leaves_nothing_behind`,
 `a_source_switch_leaves_nothing_behind_in_60_frames`,
@@ -610,6 +611,14 @@ vs `1.15 %` on `A dig 1`, `402.82 s`), and
 PASS** (`castle_sun_nave_golden` **`14.928 s`**, `flicker::a_fresh_hole_holds_its_value_until_its_light_lands`
 **`452.940 s`**, `gpu_wobble::the_defaults_hold_still_at_rest_and_the_far_holds` **`590.706 s`**,
 `0` failures remaining).
+
+Failed on 2026-12-30 (`68fa7acf6` / `v0.104.0`, `168/177` passed in `4,712.9 s`): `flythrough::cpu`
+`replay::a_stamp_and_a_collapse_replay_from_the_save`, `gpu_far_field` `far_field_default_golden` &
+`the_hills_far_field_hits_every_level`, `gpu_outdoor` `a_still_camera_keeps_its_history`,
+`flicker::a_fresh_hole_holds_its_value_until_its_light_lands` & `the_far_return_prints`, `gpu_path`
+`the_ruins_path_run_writes_its_report`, `gpu_still` `settled_start_waits_for_full_residency_and_an_idle_queue`,
+and `gpu_wobble` `the_defaults_hold_still_at_rest_and_the_far_holds` (full root-cause triage in
+[`docs/reviews/2026-12-30-v0104-deep-audit.md`](../reviews/2026-12-30-v0104-deep-audit.md) §3.1).
 
 ## The grown items' build at load (Plan 0122)
 
@@ -920,6 +929,8 @@ Vulkan NVIDIA `615.78.08`, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 
     term` drain; Phase 2's `1,754`-frame run measured `p50 26.7 ms, p95 27.4 ms <= 40 ms`).
 - **Steady-state VRAM (`+0 B` met):** `frame targets` **`636,628,188 B`** (`636.6 MB`, matching
   pre-Plan-0212 Rich `ruins`), `mirror` **`3,489,449,536 B`** allocated.
+- **Post-Plan-0110 `P_LIGHT_RICH*`, probe & `P_TEMPORAL_FADING` pre-warm ([Plan 0110](../plans/done/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md), `53de14cc7`, 2026-12-30):**
+  scoping `enable f16;` strictly to `bloom.wgsl` ([ADR-0088](../adrs/0088-half-precision-shader-math-from-one-source-built-per-adapter.md)) and adding `P_LIGHT_RICH*`, probe passes and `P_TEMPORAL_FADING` (`9` passes on `cave`, `32` on `ruins`) to worker `Frame::prepare_startup` holds warm `ShaderCache` `building the pipelines` at **`105.9 ms`** (`cave` Floor), **`100.4 ms`** (`cave` Rich) and **`192.9 ms`** (`ruins` Floor, vs `29.2–42.0 s` empty-cache cold, `0.0046x <= 0.10x`), with `0` lazy compiles on live `Floor -> High -> Rich` profile switches.
 
 ## Unpacked split DWARF, zlib skeleton sections & soft `target/` budget ([Plan 0213](../plans/done/0213-lean-lane-bootstrap-target-budget-and-sparse-docs.md), over `0f2d0be35`, 2026-12-30)
 

@@ -97,6 +97,7 @@ flowchart TB
         NEPAL --> TERRAIN
         NEPAL --> FLORA
         NEPAL --> ASSETS
+        ND --> WORLD
         ND --> FLORA
         ND --> ASSETS
         CASTLE --> WORLD
@@ -266,7 +267,7 @@ flowchart TB
     subgraph S1["1. Sky, Cloud Shadow & World Prepasses (passes 1..10 + far_sun)"]
         SKYLUT["Sky & Cloud LUTs (1..6)\nsky transmittance · sky multiscatter\nsky view · cloud sky · sky irradiance · cloud bsm"]
         FARPRE["Far Clipmap Prepass (7 + far_sun)\nfar_sun dirty tiles (L1..L5 normals)\nfar raster (5-level MeshPool quads)"]
-        SIMPRE["Local Sim Prepasses (8..10, lazy)\nfall map · subvoxel fill (2.5 cm)\nwater wave (512^2 shallow PDE)"]
+        SIMPRE["Local Sim Prepasses (8..10, lazy)\nfall map · subvoxel fill (2.5 cm grass/vines)\nwater wave (512^2 shallow PDE)"]
     end
 
     subgraph S2["2. Visibility, Skirt, Froxels & Clouds (passes 11..18)"]
@@ -312,7 +313,7 @@ flowchart TB
 
 - **Unified 3D direct sun across near and 5-level far:** `light` (`shade.wgsl`) walks the resident 3D brick and clip-level hierarchy (`L0` near bricks → `L1..L5` clip chunks to `4.096 km` at `10 cm`, modulated by `cloud bsm`) with translucent glass absorption (`STYLE_ABSORB`) and GGX metallic specular, paired with sun-invariant prefiltered far normals from `far_sun` and the `4–20 km` `far skirt` ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md), [ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md), [ADR-0128](adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), [ADR-0142](adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)).
 - **Zero-cost lazy environmental passes & pass coalescing:** Inactive features (`fall map`, `subvoxel fill`, `water wave`, `far skirt`, `froxel *`, `cloud *`, `liquid`, `rubble *`, `thermal draw`, `lightning`, `precip`) allocate `+0 B` of targets and skip dispatches cleanly ([ADR-0029](adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md), [ADR-0030](adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), [ADR-0031](adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), [ADR-0129](adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md), [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), [ADR-0138](adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md)). Untimed frames coalesce consecutive compute dispatches into one `wgpu::ComputePass`, splitting only for texture copies or post-FSR 2 raster overlays (`crates/svet-render/src/frame/encode.rs`).
-- **One upscaler, named profiles:** Lighting runs at internal render resolution, FSR 2 is the sole upscaler with dual-filter bloom between accumulate and RCAS/tone, and all quality knobs live in one `RenderSettings` struct with named profiles (`Floor`, `Portable`, `Performance`, `High`, `Rich`) ([ADR-0055](adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md), [ADR-0086](adrs/0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md), [ADR-0096](adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md), [ADR-0113](adrs/0113-lighting-runs-at-the-render-resolution-fsr-2-is-the-one-upscaler-and-prefiltered-light-passes-around-the-spatial-filter.md)).
+- **One upscaler, named profiles:** Lighting runs at internal render resolution, FSR 2 is the sole upscaler with dual-filter bloom (`SHADER_F16` when supported, [ADR-0088](adrs/0088-half-precision-shader-math-from-one-source-built-per-adapter.md)) between accumulate and RCAS/tone, and all quality knobs live in one `RenderSettings` struct with named profiles (`Floor`, `Portable`, `Performance`, `High`, `Rich`) ([ADR-0055](adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md), [ADR-0086](adrs/0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md), [ADR-0096](adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md), [ADR-0113](adrs/0113-lighting-runs-at-the-render-resolution-fsr-2-is-the-one-upscaler-and-prefiltered-light-passes-around-the-spatial-filter.md)).
 
 ---
 
