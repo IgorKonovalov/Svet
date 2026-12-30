@@ -7,11 +7,6 @@ CI, cross-platform debugging, fuzzing, profiler and debug-view entries from [`..
 `.github/actions/lavapipe` builds Mesa `26.2.6` by `sha256` to avoid Ubuntu runner Mesa `26.0.x` SIGSEGVs without unpinnable PPAs.
 **Pick up:** remove the tarball build once GitHub's pinned runner image ships Mesa `>= 26.2.6` natively.
 
-## Windows draws 2–3x darker than Linux on the laptop display (2026-11-15)
-
-`chore-surface-format` verified `Bgra8Unorm` and exact sRGB encode on both OSes, pointing at Windows HDR-on-SDR display brightness or AMD Vari-Bright on the iGPU panel.
-**Pick up:** compare raw PNG pixel bytes from identical poses on Windows and Linux at the owner's next Windows boot.
-
 ## The menu with a gamepad, in a window (2026-11-16)
 
 Headless unit tests cover `gilrs` pad routing (`Plan 0080`, `ADR-0019`); one live Linux window sanity check with a physical controller (`Start`, `South`, D-pad repeat, `East`, `Select`) remains unrun.

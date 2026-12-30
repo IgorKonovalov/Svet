@@ -83,7 +83,7 @@ Seed entries for Phase 2 (`BUG-0001..0018`):
 | phase | owner | state |
 |---|---|---|
 | 1: `docs/bugs.md`, `scripts/bugs.mjs` CLI/gate and silent `close-plan.mjs` cleanup | dev | done |
-| 2: Seed `BUG-0001..0018` in `docs/bugs.md` and prune 7 defects from `docs/backlog/` | dev | not started |
+| 2: Seed `BUG-0001..0018` in `docs/bugs.md` and prune 7 defects from `docs/backlog/` | dev | done |
 | 3: Wire minimal on-demand `LLM_Skills` pointers (`+0` cap raises, `0` startup reads) | dev | not started |
 
 ### Notes
