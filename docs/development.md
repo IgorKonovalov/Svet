@@ -18,15 +18,18 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`crates/svet-audio`](../crates/svet-audio) | `cpal` output, the HRTF mixer on the device callback, occlusion and early reflections through the material table; the HRIR pack under `assets/`. Depends on `svet-world` only. |
 | [`crates/svet-entity`](../crates/svet-entity) | Voxel-model entities: rigid parts as prefabs, fixed-point poses, clips sampled by tick, entity sockets, the entity ray query. Headless and deterministic; depends on `svet-world` only. |
 | [`crates/svet-physics`](../crates/svet-physics) | Fixed-point rigid-body solver (ADR-0127): greedy brick-box compound shapes, SAT manifolds, sequential impulses, island sleep, `Prop`/`Debris` lifecycles and proxy occupancy. Headless and deterministic; depends on `svet-world`, `svet-entity` and `svet-sim`. |
-| [`crates/svet-runtime`](../crates/svet-runtime) | The frame's engine glue as parts a game calls from its own loop: the streaming radius, the light queue's step and drain, start-up stages, the entity pool's recovery, a fixed-step tick. Not deterministic: it reads the GPU mirror. |
+| [`crates/svet-runtime`](../crates/svet-runtime) | The frame's engine glue as 11 modules a game calls from its own loop (ADR-0107): `edit`, `entity_pool`, `far`, `inspect`, `light`, `media`, `profiler`, `startup`, `streaming`, `tester` and `tick`. Not deterministic: it reads the GPU mirror. |
 | [`crates/svet-dst`](../crates/svet-dst) | Deterministic simulation testing: seeded scenarios with invariants after every step and a shrinker to a `.dst` file. Dev-only, a default member. |
 | [`apps/flythrough`](../apps/flythrough) | The engine's own testbed binary; `logic/` is its dig logic, built natively or as a component; `assets/entities/` is the entities library. |
 | [`apps/editor`](../apps/editor) | `svet-editor`: one window of egui panels around the fly-through's run, and the line protocol an agent drives the same run through ([Editor](#editor)). |
 | [`apps/atoll`](../apps/atoll) | The tropical atoll, coral lagoon and open-ocean demo world (`Plan 0183`): pull-evaluated integer bathymetry, 3D karst sea-stacks and submerged coral arches, leaning coconut palms and corals, its material file, named shots (`shore`, `lagoon`, `reef`, `overlook`) and CPU preview PNGs. The fly-through opens it as `--source beach`. |
 | [`apps/castle`](../apps/castle) | The generated castle: its parts as boxes and integer rules, each on a stage, written as a `.vox` scene of one model per tile and stage on the stage's layer; its material file, sites and named shots. The fly-through stamps it under `--castle`, in the cave's hall or on the outdoor hills. |
+| [`apps/flora`](../apps/flora) | Deterministic integer flora and geology recipes (`Plans 0199–0200`, ADR-0141): 7 ecological tree `Habit`s, multi-leader broadleaf scaffolds, whorled conifers, analytical far palms, reef corals, 4-tier undergrowth, boulders, giant Vvardenfell fungi and `--source specimens` plinth-studio presets. |
+| [`apps/nepal`](../apps/nepal) | 1:1 public-domain NASADEM Upper Khumbu Himalayas world (`Plan 0203`): `3,575..8,779 m` ASL across `5.2 km` vertical relief + `20 km` toroidal far skirt, moraine boulders, krummholz junipers, tarns (`Imja Tsho`, `Dingboche`) and named shots (`tarn`, `amadablam`, `glacier`, `summit`). Opened as `--source nepal`. |
+| [`apps/notre-dame`](../apps/notre-dame) | Pull-evaluated `5 cm` Notre-Dame de Paris and Île de la Cité world (`Plans 0177–0179`, ADR-0132): Gothic limestone shell, walkable *"La Forêt"* oak roof trusses, `metallic` lead roof, `96 m` 1859 *flèche*, stained-glass maps and shared `.vox` sculptures. Opened as `--source notre-dame`. |
 | [`apps/ruins`](../apps/ruins) | The ruins demo world: a seeded canyon carved by erosion, with lakes, as a `WorldSource`, its material file, named shots, and the preview example (height, slope and a material slice as PNGs, no GPU). The fly-through opens it as `--source ruins`. |
-| [`apps/terrain`](../apps/terrain) | Terrain recipes on the engine's noise (ADR-0102): fBm sums with their gradients, warp, an erosion filter, the basin the ruins canyon samples (ADR-0110), and the relief example (a hillshade PNG, no GPU). |
-| [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene and packs a report. |
+| [`apps/terrain`](../apps/terrain) | Terrain recipes on the engine's noise (ADR-0102): fBm sums with their gradients, warp, an erosion filter, the basin the ruins canyon samples (ADR-0110), `1.5 km` alpine `MountainSource` (`--source mountains`, Plan 0166), and the relief example (a hillshade PNG, no GPU). |
+| [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene as a child process via `svet-runtime::tester` and packs a report. |
 | [`dist/`](../dist) | What the tester archives ship beside the binaries, plus [`ITCH-PAGE.md`](../dist/ITCH-PAGE.md) showcase copy. |
 | [`site/`](../site) | Static Astro 5 website (`https://svetengine.com`, ADR-0147) and DigitalOcean App Platform spec in [`.do/app.yaml`](../.do/app.yaml). |
 | [`scripts/`](../scripts) | The repository gates (`check-*.mjs`), `sync-site.mjs`, the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
@@ -91,11 +94,14 @@ With no flags it streams an unbounded seeded cave around the camera. Digs, fills
 go through an in-process server, so every edit you see came back as a client event.
 
 ```sh
-cargo run --release -p flythrough -- --level                  # the bounded level: walk, collapse, coarse grid
+cargo run --release -p flythrough -- --level                  # the bounded level
 cargo run --release -p flythrough -- --source showcase        # a 72 m hall lit by four ores
 cargo run --release -p flythrough -- --source outdoor         # hills and a cave mouth under a sky
 cargo run --release -p flythrough -- --source ruins --shot lake  # the ruins demo's canyon and a lake
-cargo run --release -p flythrough -- --source beach --shot shore # the tropical atoll, lagoon and open ocean
+cargo run --release -p flythrough -- --source beach --shot shore # the tropical atoll, lagoon and 20 km ocean
+cargo run --release -p flythrough -- --source nepal --shot tarn  # 1:1 Khumbu Himalayas & glacial tarn
+cargo run --release -p flythrough -- --source notre-dame --shot parvis # 5 cm Notre-Dame de Paris
+cargo run --release -p flythrough -- --source specimens       # isolated flora & geology plinth studio
 cargo run -p atoll --example preview -- --seed 1 --out live/atoll # its bathymetry, water-tint and slice PNGs
 cargo run -p ruins --example preview -- --seed 1 --out live/preview  # its height, slope and slice PNGs
 cargo run --release -p terrain --example relief -- --out live/relief  # the hills' hillshade
@@ -103,8 +109,10 @@ cargo run --release -p flythrough -- --help                   # every flag
 ```
 
 [`docs/flythrough.md`](flythrough.md) has the keys, the gamepad, the flags and what the exit
-lines (`frames:` and the rest) mean; `flythrough --keys` prints the menu's whole tree. Walking,
-the coarse grid and collapse run on the bounded worlds (`--level`, `--source showcase`) only.
+lines (`frames:` and the rest) mean; `flythrough --keys` prints the menu's whole tree. Walking
+(`G`), `BodyWorld` rigid-body physics, `Server::coarse` and structural collapse run on all
+bounded and streamed worlds; only the local `Run::coarse` HUD readout is bounded-only
+(`--level`, `--source showcase`, `--room`).
 
 The tester build's launcher, `cargo run --release -p svet-tester`, opens a menu that runs the
 fly-through once per scene and packs the reports into a zip
@@ -164,6 +172,11 @@ reply's first field is its verb, and an error names the 1-based field it is at
 | `watch\tglance` / `unwatch\tglance` | `ok\twatch\tglance`, then each frame `glance\tFRAME\tMAIN\tBAKE\tGPU\tFPS` in ms (`-` for a figure the frame did not have) |
 | `watch\tnotices` / `unwatch\tnotices` | `ok\twatch\tnotices`, then `notice\tTEXT` each time the window's notice row changes |
 | `rows\tPAGE` | the page's rows as the window draws them, `row\tPAGE\tN\tCOLOUR\tTEXT` from `N` 1 (`white`, `yellow`, `red`, `gray`), then `end`: `place`, `perf`, `light` and `memory` (the stats rows split, bytes in MB; `perf` is the profiler's two rows while its page shows), and `notice` (the notice row) |
+| `contour[\tSIZE[\tSTEP]]` | top-down elevation grid (`SIZE x SIZE`, default `48`, spaced by `STEP` voxels, default `8`) around the camera: `contour\tSIZE\tSTEP\tX0\tY0\tZMIN\tZMAX`, `contour\trow\tY\tZ,..` (`-` for empty columns), then `end` |
+| `dump-profile[\tROOT]` | atomically write the latest profiler spike bundle (`trace.json`, `tree.txt`, `frame.png`, `pose.json`) under `live/profiles/latest/` (or `ROOT/latest/`): `ok\tdump-profile\tDIR` |
+| `belt` / `belt\tassign\|select\|pick` | `belt` lists `slot\t1..9\tITEM\|none\tLABEL\tKIND\tTILE\|none\tarmed\|holstered` rows + `end`; `belt\tassign\t1..9\tITEM\|none` sets a slot, `belt\tselect\t1..9\|off` arms or holsters, `belt\tpick` eyedropper-picks at the crosshair |
+| `specimen\tlist\|load\|set\|reset\|layout` | drive `--source specimens` / `Tab::Specimens` (ADR-0141): `list` emits `specimen\tID\tCAT\tLABEL` + `end`; `load\tID`, `set\tKEY\tVAL` and `reset` restamp the plinth and emit `ok\tspecimen\t...`, `knob` and `stat` rows; `layout\tsingle\|lifecycle\|gallery` switches studio layout |
+| `media\tlist\|add\|move\|set\|remove` | inspect or mutate live `MediaVolume` / `ThermalEmitter` instances (`fog`, `smoke`, `fire`, up to `MAX_MEDIA_VOLUMES = 32`, ADR-0133): `list` emits `media\tID\tKIND\t...` + `end`; `add`, `move`, `set` and `remove` update the live volume list without reloading the world |
 
 An agent drives the same port with `nc`:
 

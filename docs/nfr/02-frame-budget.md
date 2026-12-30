@@ -2875,7 +2875,7 @@ on `mountains`/`ruins`/`outdoor` and PassTimer + `FarStats` on `notre-dame` to s
 ## Toroidal heightfield far skirt to 20 km ([Plan 0202](../plans/done/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
 
 2-pair interleaved ABBA (`A = base b6e97c2f2` Plan 0201 5-level clipmap without Tier 2 skirt;
-`B = plan-0202` tip with 4-ring `320^2` toroidal heightfield skirt + cloud depth clipping) on ROG
+`B = 1b27df8c9` Plan 0202 tip with 4-ring `320^2` toroidal heightfield skirt + cloud depth clipping) on ROG
 Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB at
 `1740 MHz` P0, Vulkan driver `615.78.08`, `1920x1080` output from `960x540` internal FSR 2 scale 2,
 `--settle-far --frames 120 --profiler-dump` via `batch-lib.sh`, unbroken `exclusive` perf lock,
@@ -3076,3 +3076,21 @@ P0`, `1920x1080` output from `960x540` internal FSR 2 scale 2, `batch-lib.sh` un
 |---|---|---:|---:|---:|---:|---:|---:|
 | `rtx-ruins-1730-floor-1` / `2` | Floor | 0.282 / 0.282 | 0.093 / 0.092 | 0.992 / 0.989 | 0.434 / 0.431 | **1.727 / 1.721** (met) | **11.069 / 11.033** (met) |
 | `rtx-ruins-1730-rich-1` / `2` | Rich | 0.284 / 0.285 | 0.093 / 0.093 | 0.994 / 0.995 | 0.448 / 0.443 | **1.745 / 1.742** (met) | **12.764 / 12.824** (met) |
+
+## Consolidated post-`v0.100.0` headroom, editor and CPU micro-deltas (`v0.104.0`)
+
+Moved here from `../nfr.md` §2 on 2026-12-30 so `nfr.md` holds current `v0.104.0` standings while retaining every per-plan delta and commit on the RTX 3080 Laptop + Ryzen 9 5900HS dev reference:
+
+- **Headroom subsystem breakdown (`2.6 ms` line, `1920x1080` FSR 2 `scale = 2`):**
+  - `EntityMirror` (`92e8aff0` / `3b7505b9`, cave Floor): `0` entities `hit` `0.521 ms`, `36` spiders (`505/2048` parts) `hit` **`3.169 ms`** (`march GPU` **`5.572 ms`**, met), `256` spiders `15.939 ms`; `64` slimes (`hall`, `ef90746a`) **`3.406 ms`** Floor / **`3.725 ms`** Rich (met); `64` spiders `damaged` vs `base` (`ec88822b`) **`4.254 vs 4.303 ms`** (met); 64-spider locomotion CPU `tick` **`0.873 ms <= 1.5 ms`** (`13f92267`, met, `3.73x` faster vs `3.254 ms` at `fdafa4f8`).
+  - Shallow-water PDE (`water wave`): **`0.033–0.039 ms`** p50 across `ruins` and `nepal` (`<= 0.15 ms` met; `0.000 ms` on dry scenes).
+  - Pre-5-level (`3-level` clipmap) settled reference totals (`Floor` / `Rich`): castle `nave` **`7.25 / 8.07 ms`**, `outdoor --woods biomes` **`12.07 / 13.72 ms`**, `FungalGrove` **`10.20 / 11.68 ms`**, `beach shore` **`12.76 / 14.98 ms`** (`14.62–14.97 ms` Floor with Water 1.5 `05148cffb`), `beach overlook` **`13.28 / 15.86 ms`**, `cave` **`2.67 ms`** Floor.
+- **Streaming, `alloc`, profiler and `BakeQueue` CPU micro-deltas:**
+  - `PoolAlloc` `u64` bitsets (`51d7f471a`, Plan 0204) cut isolated `alloc` p50 `0.520x` (`485 vs 933 µs`), 32-shard `ImagePool` cut `notre-dame` `alloc` p50 `2.49–2.92 -> 0.02 ms` (`take image` `6.60 -> 0.000 ms`), and multi-chunk incremental steps cut `request chunks` p50 `35.25 -> 3.04 ms`.
+  - `BatchPool` (`31146136`) + `O(1)` `Shadow` ready sets (`a50497fc`) cut `BakeQueue` step p50 `-18.9%` (`3.54 -> 2.87 ms` on `ruins` flight) while `a50497fc` cut flight `far_us` p99 `-38.1%`, `far scroll` `-68.6..-77.4%`, and `copy_us` p50 `16 -> 4 µs`.
+  - `ScopeInterner` `Arc<str>` (`4098b3d5`, Plan 0189) eliminated per-frame profiler string cloning alongside `ea5b2fb8` (`+0.09 ms` at 227 scopes on `level`, `+0.52 ms` inside spread at 4,522 scopes on `cave`).
+- **`svet-editor` per-feature overhead breakdown (`ruins` Floor 1080p, ADR-0115):**
+  - Base `egui` (`e3f559e1` & `74595597`): CPU **`+0.50 ms`**, `egui` GPU **`0.042 ms`** p50 (p99 `0.052–0.242 ms`, total `-0.05 ms`).
+  - `Profiler` tab (`74595597`) & replay tap (`9aa3b4e7` / `c2e4c7ea`, Plan 0193): closed **`+0.0 ms`** / `+0 allocs`, open **`+0.291 ms`** CPU p50 (`< +0.3 ms`); `gpu:thumb` **`0.004–0.006 ms`** (`< 0.06 ms`), `encode+drain` **`0.031–0.034 ms`** (`< 0.10 ms`).
+  - Floating Timing HUD (`220b082e`, Plan 0186): hidden **`+0.0 ms`** / `0` polls, expanded **`+0.136 ms`** UI (`gpu:egui` **`+0.006 ms`** `< +0.10 ms`).
+  - Creative belt (`0c6a9385`, Plan 0198) & `Tab::Specimens` (`bc7c5a8d3`, Plan 0199): `flythrough` `gpu:hud` **`0.0512 ms`** (`< 0.10 ms`, `0` allocs); `svet-editor` `egui` GPU **`0.040–0.042 ms`** p50 (`frame CPU` `+0.061..+0.239 ms`, `+0.000 ms` `Tab::Specimens` open delta).

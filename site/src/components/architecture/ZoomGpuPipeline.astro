@@ -13,7 +13,7 @@ const focusBtns = [
   {
     key: "light",
     label: "Lighting & Denoise",
-    note: "shade.wgsl walks 3D direct sun through L0..L3 bricks with Beer-Lambert stained-glass tinting, reads baked GI from LightStore, then runs temporal reprojection + a-trous spatial denoise.",
+    note: "shade.wgsl walks 3D direct sun through L0..L5 bricks and clip levels (4.1 km) with Beer-Lambert stained-glass tinting, reads baked GI from LightStore, then runs temporal reprojection + a-trous spatial denoise.",
   },
   {
     key: "bake",
@@ -111,7 +111,7 @@ const focusBtns = [
             light (shade.wgsl)
           </text>
           <text class="z-sub" x="284" y="84">
-            3D sun L0..L3 · Beer-Lambert glass
+            3D sun L0..L5 · Beer-Lambert glass
           </text>
 
           <rect class="z-node z-node-wo" x="274" y="108" width="240" height="44" rx="8" />
