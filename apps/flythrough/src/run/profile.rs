@@ -60,6 +60,7 @@ impl Run {
         s.clouds = m.clouds;
         s.weather = m.weather;
         s.grass = m.grass;
+        s.foliage_detail = m.foliage_detail;
         s.wind = m.wind;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
@@ -272,6 +273,8 @@ impl Run {
         (self.args.look.clouds, self.modes.clouds) = (target.clouds, target.clouds);
         (self.args.look.weather, self.modes.weather) = (target.weather, target.weather);
         (self.args.look.grass, self.modes.grass) = (target.grass, target.grass);
+        (self.args.look.foliage_detail, self.modes.foliage_detail) =
+            (target.foliage_detail, target.foliage_detail);
         (self.args.look.wind, self.modes.wind) = (target.wind, target.wind);
         self.args.extra.lod_r_full =
             (target.lod.r_full != self.args.residency.r_full).then_some(target.lod.r_full);
@@ -348,6 +351,7 @@ impl Run {
                 clouds,
                 weather,
                 grass,
+                foliage_detail,
                 wind,
             ) = (
                 self.modes.bloom,
@@ -358,6 +362,7 @@ impl Run {
                 self.modes.clouds,
                 self.modes.weather,
                 self.modes.grass,
+                self.modes.foliage_detail,
                 self.modes.wind,
             );
             let (bake, bake_thread) = (target.bake, target.bake_thread);
@@ -379,6 +384,7 @@ impl Run {
                     s.clouds,
                     s.weather,
                     s.grass,
+                    s.foliage_detail,
                     s.wind,
                 ) = (
                     aerial,
@@ -388,6 +394,7 @@ impl Run {
                     clouds,
                     weather,
                     grass,
+                    foliage_detail,
                     wind,
                 );
             });

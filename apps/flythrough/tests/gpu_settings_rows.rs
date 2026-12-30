@@ -158,6 +158,10 @@ const INERT: &[(&str, Why)] = &[
         Why::Absent("grass host materials (Frame::set_grass_materials)"),
     ),
     (
+        "foliage_detail",
+        Why::Absent("foliage host materials (Frame::set_foliage_materials)"),
+    ),
+    (
         "wind.direction_deg",
         Why::Absent("grass host materials (Frame::set_grass_materials)"),
     ),

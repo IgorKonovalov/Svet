@@ -29,7 +29,9 @@ const HIT_LEVEL_SHIFT: u32 = 7u;
 const HIT_REFRACTED: u32 = 1024u;
 const HIT_UNDER_LIQUID: u32 = 2048u;
 // Cosmetic sub-voxel vegetation variant in bits 12..15 on world hits (`0` = none, `1..=5` =
-// meadow grass root/mid/tip/tones, `6` = wildflower stalk, `7..=11` = 5-hue blossoms, `ADR-0129`).
+// meadow grass root/mid/tip/tones, `6` = wildflower stalk, `7..=11` = 5-hue blossoms,
+// `12..=13` = canopy leaf fringe inner/outer & mid-range crown sway, `14..=15` = hanging vine
+// stem/tip, `ADR-0129`, `Plan 0174`).
 const HIT_SUBVOXEL_SHIFT: u32 = 12u;
 const HIT_SUBVOXEL_MASK: u32 = 15u;
 
@@ -274,7 +276,7 @@ fn shadow_normal_of(rec: HitRecord, d: vec3<f32>) -> vec3<f32> {
     if (rec.entity) {
         return rec.n;
     }
-    if (rec.subvoxel != 0u) {
+    if (rec.subvoxel != 0u && rec.subvoxel < 12u) {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
     if (rec.axis < 0) {
@@ -376,7 +378,7 @@ fn filter_normal(rec: HitRecord, origin: vec3<f32>) -> vec3<f32> {
     if (rec.axis < 0) {
         return rec.n;
     }
-    if (rec.subvoxel != 0u) {
+    if (rec.subvoxel != 0u && rec.subvoxel < 12u) {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
     let s = select(1.0, -1.0, rec.p[rec.axis] > origin[rec.axis]);

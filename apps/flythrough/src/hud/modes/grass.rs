@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use svet_render::settings::{Grass, Wind};
+use svet_render::settings::{FoliageDetail, Grass, Wind};
 
 use crate::hud::HudRow;
 use crate::hud::menu::Group;
@@ -19,6 +19,22 @@ pub const GRASS: Toggle = Toggle {
     get: |m| format!("grass {}", m.grass.name()),
     flip: |m, now| {
         m.grass = m.grass.next();
+        m.banner_at = now;
+    },
+};
+
+/// Cycles near-camera `2.5 cm` canopy leaf fringes, hanging vines and `Rich` shadow dapple
+/// (`off -> fringes -> rich-dapple -> off`, `ADR-0129`, `Plan 0174`).
+pub const FOLIAGE_DETAIL: Toggle = Toggle {
+    press: Press::Menu,
+    name: "foliage detail",
+    group: Group::Look,
+    needs: None,
+    number: None,
+    row: HudRow::Look,
+    get: |m| format!("foliage detail {}", m.foliage_detail.name()),
+    flip: |m, now| {
+        m.foliage_detail = m.foliage_detail.next();
         m.banner_at = now;
     },
 };
@@ -59,10 +75,13 @@ pub fn format_wind_label(wind: Wind) -> String {
     }
 }
 
-/// Appends non-default grass and wind status words onto `HudRow::Look`.
-pub fn write_look_words(out: &mut String, grass: Grass, wind: Wind) {
+/// Appends non-default grass, foliage detail and wind status words onto `HudRow::Look`.
+pub fn write_look_words(out: &mut String, grass: Grass, foliage: FoliageDetail, wind: Wind) {
     if grass != Grass::default() {
         let _ = write!(out, ", grass {}", grass.name());
+    }
+    if foliage != FoliageDetail::default() {
+        let _ = write!(out, ", foliage detail {}", foliage.name());
     }
     if wind != Wind::default() {
         let _ = write!(out, ", {}", format_wind_label(wind));

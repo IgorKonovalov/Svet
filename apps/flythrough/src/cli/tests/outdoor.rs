@@ -830,6 +830,77 @@ fn grass_flag_spawn_meadow_banner_and_settings_round_trip() {
 }
 
 #[test]
+fn foliage_detail_flag_toggle_banner_and_settings_round_trip() {
+    use crate::hud::HudRow;
+    use crate::settings_file::{field, format_settings_toml, load_str};
+    use svet_render::{Profile, RenderSettings, settings::FoliageDetail};
+
+    let def = parse_args_from(argv(&["--source", "outdoor", "--trees", "forest"])).unwrap();
+    assert_eq!(def.render_settings().foliage_detail, FoliageDetail::Fringes);
+
+    let portable = parse_args_from(argv(&["--profile", "portable"])).unwrap();
+    assert_eq!(
+        portable.render_settings().foliage_detail,
+        FoliageDetail::Off
+    );
+
+    for (arg, want) in [
+        ("off", FoliageDetail::Off),
+        ("on", FoliageDetail::Fringes),
+        ("fringes", FoliageDetail::Fringes),
+        ("rich-dapple", FoliageDetail::RichDapple),
+    ] {
+        let a = parse_args_from(argv(&["--source", "outdoor", "--foliage-detail", arg])).unwrap();
+        assert_eq!(a.render_settings().foliage_detail, want);
+        let m = a.start_modes(0.0);
+        if want != FoliageDetail::default() {
+            let banner = m
+                .banner(0.0)
+                .expect("banner shows non-default foliage detail");
+            assert!(
+                banner.contains(&format!("foliage detail {}", want.name())),
+                "banner `{banner}` missing `foliage detail {}`",
+                want.name()
+            );
+            assert!(
+                m.row(HudRow::Look)
+                    .contains(&format!("foliage detail {}", want.name())),
+                "look row missing `foliage detail {}`",
+                want.name()
+            );
+        }
+    }
+    assert!(parse_args_from(argv(&["--foliage-detail", "bogus"])).is_err());
+
+    let toggle = crate::toggles::TOGGLES
+        .iter()
+        .find(|t| t.name == "foliage detail")
+        .expect("foliage detail menu toggle");
+    let mut m = def.start_modes(0.0);
+    assert_eq!(m.foliage_detail, FoliageDetail::Fringes);
+    (toggle.flip)(&mut m, 100.0);
+    assert_eq!(m.foliage_detail, FoliageDetail::RichDapple);
+    (toggle.flip)(&mut m, 200.0);
+    assert_eq!(m.foliage_detail, FoliageDetail::Off);
+    (toggle.flip)(&mut m, 300.0);
+    assert_eq!(m.foliage_detail, FoliageDetail::Fringes);
+
+    let row = field("foliage_detail").expect("foliage_detail settings_file row");
+    let mut rt = RenderSettings::default();
+    (row.set)(&mut rt, "off").expect("accepts off");
+    assert_eq!(rt.foliage_detail, FoliageDetail::Off);
+    let toml_text = format_settings_toml(Profile::Floor, &rt, false).expect("formats toml");
+    let loaded = load_str(&toml_text);
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    let mut parsed = RenderSettings::default();
+    for (name, val) in &loaded.edits {
+        let r = field(name).expect("known field");
+        (r.set)(&mut parsed, val).expect("valid toml value");
+    }
+    assert_eq!(parsed.foliage_detail, FoliageDetail::Off);
+}
+
+#[test]
 fn wind_flag_menu_toggle_hud_and_settings_round_trip() {
     use crate::hud::HudRow;
     use crate::settings_file::{field, format_settings_toml, load_str};

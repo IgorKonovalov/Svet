@@ -126,6 +126,24 @@ pub const ALL_LEAF_ROWS: [MaterialId; 39] = [
     38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
 ];
 
+/// Broadleaf rows that sprout `2.5 cm` 6-face cluster fringes (`ADR-0129`, `Plan 0174`).
+pub const BROAD_LEAF_ROWS: [MaterialId; 18] = [
+    LEAF, LEAF_2, LEAF_3, 11, 12, 13, 17, 18, 19, 20, 21, 22, 44, 45, 46, 50, 51, 52,
+];
+
+/// Conifer rows that sprout `2.5 cm` spiky needle fringes (`ADR-0129`, `Plan 0174`).
+pub const NEEDLE_LEAF_ROWS: [MaterialId; 18] = [
+    14, 15, 16, 23, 24, 25, 35, 36, 37, 38, 39, 40, 41, 42, 43, 53, 54, 55,
+];
+
+/// Willow rows that sprout drooping side tufts and weeping hanging tendrils (`Plan 0174`).
+pub const WILLOW_LEAF_ROWS: [MaterialId; 3] = WILLOW_LEAVES;
+
+/// Outdoor overhang lip materials that hang downward `2.5 cm` moss/vine strands (`Plan 0174`).
+/// Excludes deep `ROCK`/`SOIL` so invisible underground cavern roofs do not burn pool slots;
+/// weeping willows hang tendrils via [`WILLOW_LEAF_ROWS`].
+pub const VINE_HOST_ROWS: [MaterialId; 1] = [MOSS];
+
 /// Whether `m` is one of [`ALL_LEAF_ROWS`].
 pub fn is_leaf(m: MaterialId) -> bool {
     ALL_LEAF_ROWS.contains(&m)

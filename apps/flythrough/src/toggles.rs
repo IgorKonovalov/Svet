@@ -236,6 +236,7 @@ pub static TOGGLES: &[Toggle] = &[
     hud::weather::WEATHER_LIGHTNING,
     hud::weather::WEATHER_MOISTURE,
     hud::grass::GRASS,
+    hud::grass::FOLIAGE_DETAIL,
     hud::grass::GRASS_WIND,
     Toggle {
         press: Press::Key(KeyCode::KeyU, None),

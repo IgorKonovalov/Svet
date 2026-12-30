@@ -1,13 +1,14 @@
 // Inline hierarchical bitmask DDA for the cosmetic near-camera `2.5 cm` (`4x`) sub-voxel
-// vegetation ring with ray-shear directional gust wind and entity push-bending (`ADR-0129`,
-// `Plan 0127`). Compiled into `HIT_MODULES` right before `hit.wgsl`.
+// vegetation ring: meadow grass & wildflowers (`Plan 0127`), 6-face canopy leaf fringes and
+// hanging vine/moss strands (`Plan 0174`), with ray-shear directional gust wind and entity
+// push-bending (`ADR-0129`). Compiled into `HIT_MODULES` right before `hit.wgsl`.
 //
 // Bindings, group 1 (appended to `Marcher::layout`):
-//  12  uniform        subvoxel       `SvWalkUniform`: directory origin, active mode, camera eye +
-//                                    radius R, taper constants, slot stride, wind & push origin
+//  12  uniform        subvoxel       `SvWalkUniform`: directory origin, active mode bitmask,
+//                                    camera eye + radii, taper constants, slot stride, wind & push
 //  13  storage, read  subvoxel_data  unified fixed-reservation sub-voxel buffer (`SUBVOXEL_DIR_BASE`
 //                                    128x128x32 toroidal directory + `SUBVOXEL_POOL_BASE` pool, or
-//                                    16-byte zero sentinel while `grass == Off`)
+//                                    16-byte zero sentinel while inactive)
 //  14  texture_2d     subvoxel_push  camera-centered `128 x 128` `Rg16Float` decaying entity push
 //                                    vectors `(px, py)` in world voxels (`64 KiB`, or `1x1` zero)
 
@@ -27,6 +28,11 @@ struct SvWalkUniform {
 @group(1) @binding(13) var<storage, read> subvoxel_data: array<u32>;
 @group(1) @binding(14) var subvoxel_push: texture_2d<f32>;
 
+const SVW_DIR_CROWN_MID: u32 = 0xFFFFFFFEu;
+const SVW_MAT_MASK_BASE: u32 = 16u;
+const SVW_FOLIAGE_TAPER_M: f32 = 4.0;
+const SVW_VINE_TAPER_M: f32 = 4.0;
+
 struct SvHit {
     found: bool,
     t: f32,
@@ -35,7 +41,82 @@ struct SvHit {
     host_mat: u32,
     variant: u32,
     host_vox: vec3<i32>,
+    axis: i32,
 };
+
+fn svw_is_slot(entry: u32) -> bool {
+    return entry != 0u && entry < SVW_DIR_CROWN_MID;
+}
+
+fn svw_mat_roles(m: u32) -> u32 {
+    if (m == 0u || m >= 16384u) {
+        return 0u;
+    }
+    return (subvoxel_data[SVW_MAT_MASK_BASE + (m >> 3u)] >> ((m & 7u) * 4u)) & 15u;
+}
+
+// Level-0 opaque material id at world voxel `v` (`0u` for air, absent, LOD or translucent).
+fn svw_voxel_mat(v: vec3<i32>) -> u32 {
+    let chunk = vec3<i32>(v.x >> 6u, v.y >> 6u, v.z >> 6u);
+    let t = chunk_table_at(chunk);
+    if (t == ABSENT || (t & (EMPTY_BIT | LOD_BIT)) != 0u) {
+        return 0u;
+    }
+    let lc = vec3<u32>(v - chunk * 64);
+    let b = lc >> vec3<u32>(3u);
+    let entry = chunk_records[(t & RECORD_MASK) * RECORD_WORDS + ENTRY_WORD + b.x + 8u * (b.y + 8u * b.z)];
+    if (entry == 0u) {
+        return 0u;
+    }
+    if ((entry & FULL_BIT) == 0u) {
+        if ((entry & TRANSLUCENT_BIT) != 0u) {
+            return 0u;
+        }
+        return entry & MATERIAL_MASK;
+    }
+    let l = lc & vec3<u32>(7u);
+    let idx = l.x + 8u * (l.y + 8u * l.z);
+    let slot = shard_index(entry & UNIT_MASK, 0u, params.units_per_shard);
+    let mask = shard_word(slot.x, slot.y + idx / 32u);
+    if ((mask & (1u << (idx % 32u))) == 0u) {
+        return 0u;
+    }
+    let cls = (entry >> CLASS_SHIFT) & 7u;
+    if (cls == CLASS_WIDE) {
+        let w = shard_word(slot.x, slot.y + PAYLOAD_WORD + idx / 2u);
+        return (w >> ((idx & 1u) * 16u)) & 0xFFFFu;
+    }
+    let planes = class_planes(cls);
+    var p_idx = 0u;
+    for (var bit = 0u; bit < planes; bit++) {
+        let pw = shard_word(slot.x, slot.y + PAYLOAD_WORD + UNIT_WORDS * bit + idx / 32u);
+        p_idx |= ((pw >> (idx % 32u)) & 1u) << bit;
+    }
+    let hw = shard_word(slot.x, slot.y + HEADER_WORD + p_idx / 2u);
+    return (hw >> ((p_idx & 1u) * 16u)) & 0xFFFFu;
+}
+
+// Finds the exact adjacent host leaf material around `v` prioritized by sub-voxel offset `sub`,
+// evaluated once on hit (never per DDA step) so multi-species canopies and low bushes match each
+// host voxel's palette row. Uses explicit `if` guards (never `select` over storage reads).
+fn svw_host_leaf_mat(v: vec3<i32>, sub: vec3<i32>) -> u32 {
+    let sx = select(1, -1, sub.x <= 1);
+    let sy = select(1, -1, sub.y <= 1);
+    let sz = select(1, -1, sub.z <= 1);
+    let mx = svw_voxel_mat(v + vec3<i32>(sx, 0, 0));
+    if ((svw_mat_roles(mx) & 6u) != 0u) { return mx; }
+    let my = svw_voxel_mat(v + vec3<i32>(0, sy, 0));
+    if ((svw_mat_roles(my) & 6u) != 0u) { return my; }
+    let mz = svw_voxel_mat(v + vec3<i32>(0, 0, sz));
+    if ((svw_mat_roles(mz) & 6u) != 0u) { return mz; }
+    let ox = svw_voxel_mat(v - vec3<i32>(sx, 0, 0));
+    if ((svw_mat_roles(ox) & 6u) != 0u) { return ox; }
+    let oy = svw_voxel_mat(v - vec3<i32>(0, sy, 0));
+    if ((svw_mat_roles(oy) & 6u) != 0u) { return oy; }
+    let oz = svw_voxel_mat(v - vec3<i32>(0, 0, sz));
+    if ((svw_mat_roles(oz) & 6u) != 0u) { return oz; }
+    return 0u;
+}
 
 fn svw_dir_idx(b: vec3<i32>) -> u32 {
     let x = u32(b.x & 127);
@@ -44,10 +125,14 @@ fn svw_dir_idx(b: vec3<i32>) -> u32 {
     return x + 128u * (y + 128u * z);
 }
 
-fn svw_z_base_local(slot_base: u32, lx: u32, ly: u32) -> i32 {
+fn svw_col_nibble(slot_base: u32, lx: u32, ly: u32) -> u32 {
     let col = lx + 8u * ly;
     let w = subvoxel_data[slot_base + 4u + (col >> 3u)];
-    return i32((w >> ((col & 7u) * 4u)) & 15u) - 7;
+    return (w >> ((col & 7u) * 4u)) & 15u;
+}
+
+fn svw_z_base_local(slot_base: u32, lx: u32, ly: u32) -> i32 {
+    return i32(svw_col_nibble(slot_base, lx, ly)) - 7;
 }
 
 fn svw_read_cell(payload_base: u32, c: vec3<u32>) -> u32 {
@@ -123,8 +208,8 @@ fn svw_flower_species(sx: i32, sy: i32) -> u32 {
     return (drift_h >> 8u) % 5u;
 }
 
-// Resolves `rec.subvoxel` variant (`1u..=11u`) from column tag, cell height and neighbors.
-fn svw_variant(payload_base: u32, b: vec3<i32>, c: vec3<u32>, h_vox: f32) -> u32 {
+// Resolves meadow grass `rec.subvoxel` variant (`1u..=11u`) from column tag and cell height.
+fn svw_grass_variant(payload_base: u32, b: vec3<i32>, c: vec3<u32>, h_vox: f32) -> u32 {
     let tag = svw_read_col_tag(payload_base, c.x, c.y);
     if (tag == 3u) {
         let below_air = c.z > 0u && svw_read_cell(payload_base, vec3<u32>(c.x, c.y, c.z - 1u)) == 0u;
@@ -176,7 +261,7 @@ struct SvCellSample {
 };
 
 // Samples rest sub-voxel `rc` relative to brick `b`, seamlessly crossing into a neighbor brick
-// when wind or entity push bends a blade across a brick edge.
+// when wind or entity push bends vegetation across a brick edge.
 fn svw_sample_rest_cell(b: vec3<i32>, payload_base: u32, rc: vec3<i32>) -> SvCellSample {
     if (rc.z < 0 || rc.z >= 32) {
         return SvCellSample(0u, payload_base, b, vec3<u32>(0u));
@@ -193,7 +278,7 @@ fn svw_sample_rest_cell(b: vec3<i32>, payload_base: u32, rc: vec3<i32>) -> SvCel
         return SvCellSample(0u, payload_base, b, vec3<u32>(0u));
     }
     let entry = subvoxel_data[SUBVOXEL_DIR_BASE + svw_dir_idx(nb)];
-    if (entry == 0u || entry == SUBVOXEL_DIR_EMPTY) {
+    if (!svw_is_slot(entry)) {
         return SvCellSample(0u, payload_base, b, vec3<u32>(0u));
     }
     let n_payload = SUBVOXEL_POOL_BASE + (entry - 1u) * subvoxel.pool_info.x + SUBVOXEL_SLOT_HEADER_WORDS;
@@ -201,9 +286,38 @@ fn svw_sample_rest_cell(b: vec3<i32>, payload_base: u32, rc: vec3<i32>) -> SvCel
     return SvCellSample(svw_read_cell(n_payload, nc), n_payload, nb, nc);
 }
 
+// Classifies an occupied sub-voxel cell inside a brick: `0u` grass, `1u` canopy leaf fringe,
+// `2u` hanging vine/willow strand.
+fn svw_cell_kind(brick_meta: u32, nibble: u32, h_vox: f32, tag: u32) -> u32 {
+    let kinds = brick_meta & 7u;
+    if (kinds == 1u) {
+        return 0u;
+    }
+    if (kinds == 2u) {
+        return 1u;
+    }
+    if (kinds == 4u) {
+        return 2u;
+    }
+    if (kinds == 6u) {
+        return select(1u, 2u, tag >= 2u);
+    }
+    // Mixed with grass (`kinds == 3, 5, 7`).
+    if (nibble == 0u || nibble == 15u || h_vox < 0.0) {
+        if ((kinds & 4u) != 0u && ((kinds & 2u) == 0u || tag >= 2u || nibble == 15u || h_vox < 0.0)) {
+            return 2u;
+        }
+        return 1u;
+    }
+    if ((kinds & 2u) != 0u && h_vox >= 5.5) {
+        return 1u;
+    }
+    return 0u;
+}
+
 // Walks one occupied `2.5 cm` (`4x`) sub-brick slot along `o + d * t` for `t in [t_enter, t_exit]`:
-// middle `4^3` macro-occupancy DDA (`20 cm` cells) skips empty upper air, descending into
-// `8^3` fine 1-bit cells only for set macro bits (dilated by wind/push lean direction when active).
+// middle `4^3` macro-occupancy DDA (`20 cm` cells) skips empty air, descending into `8^3` fine
+// 1-bit cells only for set macro bits (dilated by wind/push lean when active).
 fn svw_march_brick(
     slot: u32,
     b: vec3<i32>,
@@ -214,7 +328,7 @@ fn svw_march_brick(
     t_exit: f32,
     enter_axis: i32,
 ) -> SvHit {
-    var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0));
+    var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0), -1);
     let slot_words = subvoxel.pool_info.x;
     let slot_base = SUBVOXEL_POOL_BASE + slot * slot_words;
     let macro_lo = subvoxel_data[slot_base + 0u];
@@ -222,18 +336,30 @@ fn svw_march_brick(
     if ((macro_lo | macro_hi) == 0u) {
         return miss;
     }
-    let host_mat = subvoxel_data[slot_base + 2u] & 0xFFFFu;
+    let mat_word = subvoxel_data[slot_base + 2u];
+    let grass_mat = mat_word & 0xFFFFu;
+    let leaf_mat = mat_word >> 16u;
+    let brick_meta = subvoxel_data[slot_base + 3u];
+    let vine_mat = brick_meta >> 16u;
+    let has_grass = (brick_meta & 1u) != 0u;
+    let vine_is_willow = (brick_meta & 8u) != 0u;
     let payload_base = slot_base + SUBVOXEL_SLOT_HEADER_WORDS;
     let b_org = vec3<f32>(b * 8);
     let up = d > vec3<f32>(0.0);
     let moving = d != vec3<f32>(0.0);
     let step_i = select(vec3<i32>(-1), vec3<i32>(1), up);
 
-    let has_wind = subvoxel.wind_params.z > 0.0;
-    let has_push = subvoxel.wind_time.w > 0.5;
+    let has_wind = subvoxel.wind_params.z > 0.0 && has_grass;
+    let has_push = subvoxel.wind_time.w > 0.5 && has_grass;
     let dynamic_bend = has_wind || has_push;
-    let w_base = select(vec2<f32>(0.0), svw_wind_base(b_org.xy + 4.0, subvoxel.wind_time.y), has_wind);
-    let p_brick = select(vec2<f32>(0.0), svw_sample_push(b_org.xy + 4.0), has_push);
+    var w_base = vec2<f32>(0.0);
+    if (has_wind) {
+        w_base = svw_wind_base(b_org.xy + 4.0, subvoxel.wind_time.y);
+    }
+    var p_brick = vec2<f32>(0.0);
+    if (has_push) {
+        p_brick = svw_sample_push(b_org.xy + 4.0);
+    }
     let lean_sum = w_base + p_brick;
     let mx_back = select(select(0, -1, lean_sum.x > 0.12), 1, lean_sum.x < -0.12);
     let my_back = select(select(0, -1, lean_sum.y > 0.12), 1, lean_sum.y < -0.12);
@@ -286,30 +412,24 @@ fn svw_march_brick(
                 }
                 let lx = u32(fc.x) >> 2u;
                 let ly = u32(fc.y) >> 2u;
+                let nibble = svw_col_nibble(slot_base, lx, ly);
+                let zb = i32(nibble) - 7;
                 var val = 0u;
                 var src_payload = payload_base;
                 var src_b = b;
                 var src_c = vec3<u32>(fc);
-                var zb = 0;
-                var h_vox = 0.0;
+                let h_vox = (f32(fc.z) + 0.5) * 0.25 - f32(zb);
                 if (!dynamic_bend) {
                     val = svw_read_cell(payload_base, src_c);
-                    if (val != 0u) {
-                        zb = svw_z_base_local(slot_base, lx, ly);
-                        h_vox = (f32(fc.z) + 0.5) * 0.25 - f32(zb);
-                    }
                 } else {
-                    zb = svw_z_base_local(slot_base, lx, ly);
-                    h_vox = (f32(fc.z) + 0.5) * 0.25 - f32(zb);
                     var rc = fc;
-                    if (h_vox > 0.0) {
+                    if (nibble != 0u && nibble != 15u && h_vox > 0.0) {
                         let h_norm = clamp(h_vox / 5.0, 0.0, 1.2);
                         let flex = h_norm * h_norm;
-                        let p_xy = select(
-                            vec2<f32>(0.0),
-                            svw_sample_push(b_org.xy + vec2<f32>(f32(fc.x), f32(fc.y)) * 0.25),
-                            has_push,
-                        );
+                        var p_xy = vec2<f32>(0.0);
+                        if (has_push) {
+                            p_xy = svw_sample_push(b_org.xy + vec2<f32>(f32(fc.x), f32(fc.y)) * 0.25);
+                        }
                         var disp = w_base * flex + p_xy * clamp(h_vox / 3.2, 0.0, 1.25);
                         let dlen = length(disp);
                         if (dlen > 1.85) {
@@ -334,26 +454,97 @@ fn svw_march_brick(
 
                 if (val != 0u) {
                     let dist_m = t_f * params.voxel_size;
-                    if (dist_m < subvoxel.cam_radius.w) {
-                        var keep = true;
-                        if (dist_m > subvoxel.taper.x) {
-                            let taper = clamp(
-                                (subvoxel.cam_radius.w - dist_m) * subvoxel.taper.y,
-                                0.0,
-                                1.0,
-                            );
-                            keep = h_vox <= subvoxel.taper.z * taper;
+                    let tag = svw_read_col_tag(src_payload, src_c.x, src_c.y);
+                    var kind = svw_cell_kind(brick_meta, nibble, h_vox, tag);
+                    let hit_vox = src_b * 8 + vec3<i32>(src_c >> vec3<u32>(2u));
+                    let hit_sub = vec3<i32>(src_c & vec3<u32>(3u));
+                    var exact_leaf_mat = 0u;
+                    if (kind == 0u && (brick_meta & 2u) != 0u && tag <= 1u) {
+                        exact_leaf_mat = svw_host_leaf_mat(hit_vox, hit_sub);
+                        if (exact_leaf_mat != 0u) {
+                            kind = 1u;
                         }
-                        if (keep) {
-                            let p_hit = o + d * t_f;
-                            let n_hit = svw_face_normal(d, f_axis);
-                            let out_var = svw_variant(src_payload, src_b, src_c, h_vox);
+                    }
+                    var keep = false;
+                    if (kind == 0u) {
+                        if (dist_m < subvoxel.cam_radius.w) {
+                            keep = true;
+                            if (dist_m > subvoxel.taper.x) {
+                                let taper = clamp(
+                                    (subvoxel.cam_radius.w - dist_m) * subvoxel.taper.y,
+                                    0.0,
+                                    1.0,
+                                );
+                                keep = h_vox <= subvoxel.taper.z * taper;
+                            }
+                        }
+                    } else if (kind == 1u) {
+                        let r_fol = subvoxel.taper.w;
+                        if (dist_m < r_fol) {
+                            keep = true;
+                            let t_start = max(r_fol - SVW_FOLIAGE_TAPER_M, 0.0);
+                            if (dist_m > t_start) {
+                                let taper = clamp((r_fol - dist_m) / SVW_FOLIAGE_TAPER_M, 0.0, 1.0);
+                                let sub_i = vec3<i32>(src_c & vec3<u32>(3u));
+                                let edge_d = min(
+                                    min(min(sub_i.x, 3 - sub_i.x), min(sub_i.y, 3 - sub_i.y)),
+                                    min(sub_i.z, 3 - sub_i.z),
+                                );
+                                keep = f32(edge_d) <= 1.5 * taper;
+                            }
+                        }
+                    } else {
+                        let r_vine = subvoxel.push_origin.w;
+                        if (dist_m < r_vine) {
+                            keep = true;
+                            let t_start = max(r_vine - SVW_VINE_TAPER_M, 0.0);
+                            if (dist_m > t_start) {
+                                let taper = clamp((r_vine - dist_m) / SVW_VINE_TAPER_M, 0.0, 1.0);
+                                let anchor_z = select(
+                                    b.z * 8 + i32(nibble),
+                                    b.z * 8 + 8,
+                                    has_grass || nibble == 0u,
+                                );
+                                let drop_vox = max(f32(anchor_z) - (f32(b.z * 8) + (f32(fc.z) + 0.5) * 0.25), 0.0);
+                                keep = drop_vox <= 10.0 * taper;
+                            }
+                        }
+                    }
+                    if (keep) {
+                        let p_hit = o + d * t_f;
+                        let n_hit = svw_face_normal(d, f_axis);
+                        if (kind == 0u) {
+                            let out_var = svw_grass_variant(src_payload, src_b, src_c, h_vox);
                             let host_vox = vec3<i32>(
                                 b.x * 8 + i32(lx),
                                 b.y * 8 + i32(ly),
                                 b.z * 8 + zb - 1,
                             );
-                            return SvHit(true, t_f, p_hit, n_hit, host_mat, out_var, host_vox);
+                            return SvHit(true, t_f, p_hit, n_hit, grass_mat, out_var, host_vox, 2);
+                        } else if (kind == 1u) {
+                            let is_tip = (tag & 1u) != 0u;
+                            let out_var = select(12u, 13u, is_tip);
+                            if (exact_leaf_mat == 0u) {
+                                exact_leaf_mat = svw_host_leaf_mat(hit_vox, hit_sub);
+                            }
+                            let fallback_mat = select(leaf_mat, grass_mat, leaf_mat == 0u || leaf_mat == 0xFFFFu);
+                            let out_mat = select(exact_leaf_mat, fallback_mat, exact_leaf_mat == 0u);
+                            let host_vox = subvoxel_host_voxel(p_hit);
+                            return SvHit(true, t_f, p_hit, n_hit, out_mat, out_var, host_vox, f_axis);
+                        } else {
+                            let is_tip = (tag & 1u) != 0u;
+                            let out_var = select(
+                                select(14u, 15u, is_tip),
+                                select(12u, 13u, is_tip),
+                                vine_is_willow,
+                            );
+                            let out_mat = select(
+                                select(vine_mat, leaf_mat, vine_mat == 0u),
+                                leaf_mat,
+                                vine_is_willow && leaf_mat != 0u && leaf_mat != 0xFFFFu,
+                            );
+                            let host_vox = subvoxel_host_voxel(p_hit);
+                            return SvHit(true, t_f, p_hit, n_hit, out_mat, out_var, host_vox, f_axis);
                         }
                     }
                 }
@@ -378,8 +569,8 @@ fn svw_march_brick(
 
 // Primary-ray outer brick DDA over the toroidal `128 x 128 x 32` directory within `[0, min(t_limit, R)]`.
 fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
-    var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0));
-    if (subvoxel.origin_mode.w == 0) {
+    var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0), -1);
+    if ((subvoxel.origin_mode.w & 3) == 0) {
         return miss;
     }
     let vox_m = max(params.voxel_size, 1e-4);
@@ -427,7 +618,7 @@ fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
         let t_next_b = select(select(t_max_b.z, t_max_b.y, by), t_max_b.x, bx);
 
         let entry = subvoxel_data[SUBVOXEL_DIR_BASE + svw_dir_idx(b)];
-        if (entry != 0u && entry != SUBVOXEL_DIR_EMPTY) {
+        if (svw_is_slot(entry)) {
             let h = svw_march_brick(entry - 1u, b, o, d, inv, t_b, min(t_next_b, t1), b_axis);
             if (h.found) {
                 return h;

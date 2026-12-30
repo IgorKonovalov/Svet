@@ -383,7 +383,8 @@ fn colored_albedo(
 }
 
 // Energy-neutral grass root/mid/tip/tone shading anchored to the host `GRASS` voxel's evaluated
-// albedo, plus 5 botanical wildflower blossom hues (`ADR-0129`, `Plan 0127`).
+// albedo, 5 botanical wildflower blossom hues (`Plan 0127`), canopy leaf fringe inner/outer
+// variation (`12..=13`) and hanging vine/moss stem/tip shading (`14..=15`, `Plan 0174`).
 fn subvoxel_shade_albedo(base: vec3<f32>, variant: u32) -> vec3<f32> {
     switch variant {
         case 1u: { return base * vec3<f32>(0.82, 0.84, 0.80); }
@@ -396,6 +397,10 @@ fn subvoxel_shade_albedo(base: vec3<f32>, variant: u32) -> vec3<f32> {
         case 8u: { return vec3<f32>(0.82, 0.64, 0.14); }  // golden buttercup / daisy center
         case 9u: { return vec3<f32>(0.30, 0.42, 0.78); }  // violet-blue cornflower
         case 10u: { return vec3<f32>(0.74, 0.20, 0.18); } // warm poppy / wild rose
-        default: { return vec3<f32>(0.74, 0.56, 0.68); }  // pale clover / lavender-pink
+        case 11u: { return vec3<f32>(0.74, 0.56, 0.68); } // pale clover / lavender-pink
+        case 12u: { return base; }                        // canopy leaf inner / 10 cm sway match
+        case 13u: { return base * vec3<f32>(1.06, 1.09, 0.93); } // sunlit canopy leaf fringe tip
+        case 14u: { return base * vec3<f32>(0.78, 0.85, 0.76); } // hanging vine / moss stem
+        default: { return base * vec3<f32>(1.04, 1.10, 0.88); }  // hanging vine / moss sunlit tip
     }
 }

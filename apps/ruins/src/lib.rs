@@ -39,6 +39,22 @@ use svet_world::{
     lod::ClipCoord, lod::ClipFill, lod::MipRule,
 };
 
+/// Material row names that sprout `2.5 cm` broadleaf canopy fringes (`ADR-0129`, `Plan 0174`).
+pub const FOLIAGE_BROAD_NAMES: [&str; 1] = ["foliage"];
+/// Material row names that sprout `2.5 cm` conifer needle fringes (`ADR-0129`, `Plan 0174`).
+pub const FOLIAGE_NEEDLE_NAMES: [&str; 1] = ["pine"];
+/// Material row names whose exposed overhang lips hang `2.5 cm` vine/moss strands (`Plan 0174`).
+pub const VINE_HOST_NAMES: [&str; 8] = [
+    "moss",
+    "stone",
+    "rock-red",
+    "rock-orange",
+    "rock-buff",
+    "rock-cream",
+    "rock-maroon",
+    "rock-tan",
+];
+
 /// The demo's material file, in the `.rig` line grammar.
 pub const MATERIALS: &str = include_str!("../assets/materials.txt");
 

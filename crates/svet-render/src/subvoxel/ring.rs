@@ -5,9 +5,10 @@ use std::collections::HashSet;
 
 use svet_world::ChunkCoord;
 
-use crate::settings::Grass;
-
-use super::{SUBVOXEL_DIR_XY, SUBVOXEL_DIR_Z, SUBVOXEL_WORK_CAP};
+use super::{
+    SUBVOXEL_DIR_XY, SUBVOXEL_DIR_Z, SUBVOXEL_FOLIAGE_RADIUS_M, SUBVOXEL_MAX_VINE_VOX,
+    SUBVOXEL_VINE_RADIUS_M, SUBVOXEL_WORK_CAP, SV_MODE_FOLIAGE,
+};
 
 /// Default outer ring radius `R` in metres (`32.0 m`, Phase 2 owner pick).
 pub(crate) const DEFAULT_RING_RADIUS_M: f32 = 32.0;
@@ -80,17 +81,36 @@ pub(crate) fn height_taper(dist_m: f32, radius_m: f32) -> f32 {
     ((radius_m - dist_m) / (radius_m - start)).clamp(0.0, 1.0)
 }
 
+/// Whether brick `b` lies within 3D spherical radius `r_bricks` around `cam_brick` (used for
+/// `2.5 cm` canopy leaf fringes and hanging vines so high overhead sky bricks stay unallocated).
+#[inline]
+pub(crate) const fn brick_in_sphere(b: [i32; 3], cam_brick: [i32; 3], r_bricks: i32) -> bool {
+    let dx = b[0] - cam_brick[0];
+    let dy = b[1] - cam_brick[1];
+    let dz = b[2] - cam_brick[2];
+    dz.abs() <= FULL_REBUILD_Z_HALF && dx * dx + dy * dy + dz * dz <= r_bricks * r_bricks
+}
+
 /// World bricks affected by voxel edit box `[min_vox, max_vox]` (inclusive voxel bounds,
-/// dilated `+1` brick upward in `+z` because carving a grass floor voxel at `z = 7` clears the
-/// blades growing in brick `bz + 1`), filtered to bricks inside the active ring.
+/// dilated `+-1` voxel in XY for 6-face leaf fringes across brick boundaries, `+8` voxels
+/// upward in `+z` for grass blades and `-SUBVOXEL_MAX_VINE_VOX` downward in `-z` for hanging
+/// vine/moss strands beneath carved overhangs), filtered to bricks inside the active ring.
 pub(crate) fn edit_box_bricks(
     min_vox: [i32; 3],
     max_vox: [i32; 3],
     cam_brick: [i32; 3],
     r_bricks: i32,
 ) -> Vec<[i32; 3]> {
-    let lo = [min_vox[0] >> 3, min_vox[1] >> 3, min_vox[2] >> 3];
-    let hi = [max_vox[0] >> 3, max_vox[1] >> 3, (max_vox[2] + 8) >> 3];
+    let lo = [
+        (min_vox[0] - 1) >> 3,
+        (min_vox[1] - 1) >> 3,
+        (min_vox[2] - SUBVOXEL_MAX_VINE_VOX as i32) >> 3,
+    ];
+    let hi = [
+        (max_vox[0] + 1) >> 3,
+        (max_vox[1] + 1) >> 3,
+        (max_vox[2] + 8) >> 3,
+    ];
     let mut out = Vec::new();
     for bz in lo[2]..=hi[2] {
         for by in lo[1]..=hi[1] {
@@ -127,7 +147,7 @@ pub(crate) enum RingWork {
 /// Stateful CPU tracker deciding minimal incremental vs full-rebuild sub-voxel updates.
 #[derive(Debug, Default)]
 pub(crate) struct RingTracker {
-    pub(crate) mode: Grass,
+    pub(crate) mode_mask: i32,
     pub(crate) world_id: Option<u64>,
     pub(crate) cam_brick: [i32; 3],
     pub(crate) origin: [i32; 3],
@@ -140,7 +160,7 @@ pub(crate) struct RingTracker {
 /// Per-frame inputs to [`RingTracker::step`].
 pub(crate) struct RingStep<'a> {
     pub(crate) eye_vox: [f32; 3],
-    pub(crate) mode: Grass,
+    pub(crate) mode_mask: i32,
     pub(crate) radius_m: f32,
     pub(crate) voxel_size: f32,
     pub(crate) world_id: u64,
@@ -163,15 +183,15 @@ impl RingTracker {
     ) -> RingWork {
         let RingStep {
             eye_vox,
-            mode,
+            mode_mask,
             radius_m,
             voxel_size,
             world_id,
             boxes,
             edit_overflow,
         } = step;
-        if mode == Grass::Off {
-            self.mode = Grass::Off;
+        if mode_mask == 0 {
+            self.mode_mask = 0;
             self.initialized = false;
             self.resident_chunks.clear();
             return RingWork::Idle;
@@ -188,7 +208,7 @@ impl RingTracker {
 
         let need_full = !self.initialized
             || self.dirty_all
-            || self.mode != mode
+            || self.mode_mask != mode_mask
             || self.world_id != Some(world_id)
             || self.r_bricks != r_bricks
             || edit_overflow
@@ -197,7 +217,7 @@ impl RingTracker {
             || (cam_brick[2] - self.cam_brick[2]).abs() >= FULL_REBUILD_Z_HALF;
 
         if need_full {
-            self.mode = mode;
+            self.mode_mask = mode_mask;
             self.world_id = Some(world_id);
             self.cam_brick = cam_brick;
             self.origin = origin;
@@ -220,29 +240,15 @@ impl RingTracker {
         let mut fill_set: HashSet<[i32; 3]> = HashSet::new();
 
         if moved {
-            for bz in (old_cam[2] - FULL_REBUILD_Z_HALF)..=(old_cam[2] + FULL_REBUILD_Z_HALF) {
-                for by in (old_cam[1] - r_bricks)..=(old_cam[1] + r_bricks) {
-                    for bx in (old_cam[0] - r_bricks)..=(old_cam[0] + r_bricks) {
-                        let b = [bx, by, bz];
-                        if brick_in_ring(b, old_cam, r_bricks)
-                            && !brick_in_ring(b, cam_brick, r_bricks)
-                        {
-                            clear_set.insert(b);
-                        }
-                    }
-                }
-            }
-            for bz in (cam_brick[2] - FULL_REBUILD_Z_HALF)..=(cam_brick[2] + FULL_REBUILD_Z_HALF) {
-                for by in (cam_brick[1] - r_bricks)..=(cam_brick[1] + r_bricks) {
-                    for bx in (cam_brick[0] - r_bricks)..=(cam_brick[0] + r_bricks) {
-                        let b = [bx, by, bz];
-                        if brick_in_ring(b, cam_brick, r_bricks)
-                            && !brick_in_ring(b, old_cam, r_bricks)
-                        {
-                            clear_set.insert(b);
-                            fill_set.insert(b);
-                        }
-                    }
+            collect_ring_delta(old_cam, cam_brick, r_bricks, &mut clear_set, &mut fill_set);
+            if (mode_mask & SV_MODE_FOLIAGE) != 0 {
+                let r_fol = ((SUBVOXEL_FOLIAGE_RADIUS_M.min(radius_m) / brick_m).ceil() as i32 + 1)
+                    .clamp(2, r_bricks);
+                let r_vine = ((SUBVOXEL_VINE_RADIUS_M.min(radius_m) / brick_m).ceil() as i32 + 1)
+                    .clamp(2, r_bricks);
+                collect_sphere_shell_delta(old_cam, cam_brick, r_fol, r_bricks, &mut fill_set);
+                if r_vine != r_fol {
+                    collect_sphere_shell_delta(old_cam, cam_brick, r_vine, r_bricks, &mut fill_set);
                 }
             }
         }
@@ -251,9 +257,9 @@ impl RingTracker {
         let now_chunks = collect_full_chunks(cam_brick, r_bricks, &mut is_full_chunk);
         for &c in &now_chunks {
             if !self.resident_chunks.contains(&c) {
-                for lz in 0..=8 {
-                    for ly in 0..8 {
-                        for lx in 0..8 {
+                for lz in -2..=8 {
+                    for ly in -1..=8 {
+                        for lx in -1..=8 {
                             let b = [c.0[0] * 8 + lx, c.0[1] * 8 + ly, c.0[2] * 8 + lz];
                             if brick_in_ring(b, cam_brick, r_bricks) {
                                 clear_set.insert(b);
@@ -266,7 +272,7 @@ impl RingTracker {
         }
         self.resident_chunks = now_chunks;
 
-        // Edit boxes invalidate every overlapping brick (and +1 brick upward in +z).
+        // Edit boxes invalidate every overlapping brick (plus 6-face and hanging-vine reach).
         for &[min_v, max_v] in boxes {
             for b in edit_box_bricks(min_v, max_v, cam_brick, r_bricks) {
                 clear_set.insert(b);
@@ -304,16 +310,87 @@ impl RingTracker {
         clear_bricks.sort_unstable();
         clear_bricks.dedup();
 
-        let mut fill_bricks: Vec<u32> = fill_set
+        // Distance-ordered fill list so near-camera bricks always allocate ahead of outer bricks.
+        let mut fill_ordered: Vec<(i32, u32)> = fill_set
             .into_iter()
-            .filter_map(|b| pack_rel_brick(b, origin))
+            .filter_map(|b| {
+                let packed = pack_rel_brick(b, origin)?;
+                let dx = b[0] - cam_brick[0];
+                let dy = b[1] - cam_brick[1];
+                let dz = b[2] - cam_brick[2];
+                Some((dx * dx + dy * dy + dz * dz, packed))
+            })
             .collect();
-        fill_bricks.sort_unstable();
+        fill_ordered.sort_unstable();
+        let fill_bricks: Vec<u32> = fill_ordered.into_iter().map(|(_, p)| p).collect();
 
         RingWork::Incremental {
             origin,
             clear_bricks,
             fill_bricks,
+        }
+    }
+}
+
+fn collect_ring_delta(
+    old_cam: [i32; 3],
+    cam_brick: [i32; 3],
+    r_bricks: i32,
+    clear_set: &mut HashSet<[i32; 3]>,
+    fill_set: &mut HashSet<[i32; 3]>,
+) {
+    for bz in (old_cam[2] - FULL_REBUILD_Z_HALF)..=(old_cam[2] + FULL_REBUILD_Z_HALF) {
+        for by in (old_cam[1] - r_bricks)..=(old_cam[1] + r_bricks) {
+            for bx in (old_cam[0] - r_bricks)..=(old_cam[0] + r_bricks) {
+                let b = [bx, by, bz];
+                if brick_in_ring(b, old_cam, r_bricks) && !brick_in_ring(b, cam_brick, r_bricks) {
+                    clear_set.insert(b);
+                }
+            }
+        }
+    }
+    for bz in (cam_brick[2] - FULL_REBUILD_Z_HALF)..=(cam_brick[2] + FULL_REBUILD_Z_HALF) {
+        for by in (cam_brick[1] - r_bricks)..=(cam_brick[1] + r_bricks) {
+            for bx in (cam_brick[0] - r_bricks)..=(cam_brick[0] + r_bricks) {
+                let b = [bx, by, bz];
+                if brick_in_ring(b, cam_brick, r_bricks) && !brick_in_ring(b, old_cam, r_bricks) {
+                    clear_set.insert(b);
+                    fill_set.insert(b);
+                }
+            }
+        }
+    }
+}
+
+fn collect_sphere_shell_delta(
+    old_cam: [i32; 3],
+    cam_brick: [i32; 3],
+    r_sub: i32,
+    r_outer: i32,
+    fill_set: &mut HashSet<[i32; 3]>,
+) {
+    let z_lim = r_sub.min(FULL_REBUILD_Z_HALF);
+    for bz in (old_cam[2] - z_lim)..=(old_cam[2] + z_lim) {
+        for by in (old_cam[1] - r_sub)..=(old_cam[1] + r_sub) {
+            for bx in (old_cam[0] - r_sub)..=(old_cam[0] + r_sub) {
+                let b = [bx, by, bz];
+                if brick_in_sphere(b, old_cam, r_sub)
+                    && !brick_in_sphere(b, cam_brick, r_sub)
+                    && brick_in_ring(b, cam_brick, r_outer)
+                {
+                    fill_set.insert(b);
+                }
+            }
+        }
+    }
+    for bz in (cam_brick[2] - z_lim)..=(cam_brick[2] + z_lim) {
+        for by in (cam_brick[1] - r_sub)..=(cam_brick[1] + r_sub) {
+            for bx in (cam_brick[0] - r_sub)..=(cam_brick[0] + r_sub) {
+                let b = [bx, by, bz];
+                if brick_in_sphere(b, cam_brick, r_sub) && !brick_in_sphere(b, old_cam, r_sub) {
+                    fill_set.insert(b);
+                }
+            }
         }
     }
 }
@@ -339,11 +416,11 @@ fn resident_rebuild_box(
     let mut lo = [i32::MAX; 3];
     let mut hi = [i32::MIN; 3];
     for c in resident_chunks {
-        lo[0] = lo[0].min(c.0[0] * 8);
-        lo[1] = lo[1].min(c.0[1] * 8);
-        lo[2] = lo[2].min(c.0[2] * 8);
-        hi[0] = hi[0].max(c.0[0] * 8 + 7);
-        hi[1] = hi[1].max(c.0[1] * 8 + 7);
+        lo[0] = lo[0].min(c.0[0] * 8 - 1);
+        lo[1] = lo[1].min(c.0[1] * 8 - 1);
+        lo[2] = lo[2].min(c.0[2] * 8 - 2);
+        hi[0] = hi[0].max(c.0[0] * 8 + 8);
+        hi[1] = hi[1].max(c.0[1] * 8 + 8);
         // Include +1 brick above each resident chunk's top layer (`z = 63`) so blades rooted
         // on the top face populate the air brick directly above it.
         hi[2] = hi[2].max(c.0[2] * 8 + 8);
@@ -517,7 +594,7 @@ mod tests {
     use super::*;
     use crate::subvoxel::{
         SUBVOXEL_DATA_BYTES, SUBVOXEL_DIR_LEN, SUBVOXEL_MAX_SLOTS, SUBVOXEL_PUSH_TEX_BYTES,
-        SUBVOXEL_WORK_BYTES,
+        SUBVOXEL_WORK_BYTES, SV_MODE_GRASS,
     };
 
     /// Brick-coordinate invariance across camera moves: moving the camera leaves every retained
@@ -531,7 +608,7 @@ mod tests {
         let w0 = tracker.step(
             RingStep {
                 eye_vox: [0.0, 0.0, 512.0],
-                mode: Grass::On,
+                mode_mask: SV_MODE_GRASS,
                 radius_m: DEFAULT_RING_RADIUS_M,
                 voxel_size: 0.1,
                 world_id: 1,
@@ -547,7 +624,7 @@ mod tests {
         let w_still = tracker.step(
             RingStep {
                 eye_vox: [0.5, 0.5, 512.0],
-                mode: Grass::On,
+                mode_mask: SV_MODE_GRASS,
                 radius_m: DEFAULT_RING_RADIUS_M,
                 voxel_size: 0.1,
                 world_id: 1,
@@ -562,7 +639,7 @@ mod tests {
         let w1 = tracker.step(
             RingStep {
                 eye_vox: [16.0, 0.0, 512.0],
-                mode: Grass::On,
+                mode_mask: SV_MODE_GRASS,
                 radius_m: DEFAULT_RING_RADIUS_M,
                 voxel_size: 0.1,
                 world_id: 1,
@@ -602,7 +679,7 @@ mod tests {
         let _ = tracker.step(
             RingStep {
                 eye_vox: [4.0, 4.0, 520.0],
-                mode: Grass::On,
+                mode_mask: SV_MODE_GRASS,
                 radius_m: DEFAULT_RING_RADIUS_M,
                 voxel_size: 0.1,
                 world_id: 1,
@@ -615,7 +692,7 @@ mod tests {
         let work = tracker.step(
             RingStep {
                 eye_vox: [4.0, 4.0, 520.0],
-                mode: Grass::On,
+                mode_mask: SV_MODE_GRASS,
                 radius_m: DEFAULT_RING_RADIUS_M,
                 voxel_size: 0.1,
                 world_id: 1,

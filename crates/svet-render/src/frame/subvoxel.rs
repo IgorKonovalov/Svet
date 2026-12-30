@@ -9,6 +9,12 @@ impl Frame {
         self.subvoxel.set_grass(grass);
     }
 
+    /// Sets the active cosmetic near-camera sub-voxel canopy foliage fringes, hanging vines and
+    /// `Rich` shadow dapple mode (`ADR-0129`, `Plan 0174`).
+    pub(crate) fn set_foliage_detail(&mut self, foliage: crate::settings::FoliageDetail) {
+        self.subvoxel.set_foliage_detail(foliage);
+    }
+
     /// Sets the stateless directional gust wind for cosmetic near-camera vegetation (`ADR-0129`).
     pub(crate) fn set_wind(&mut self, wind: crate::settings::Wind) {
         self.subvoxel.set_wind(wind);
@@ -18,6 +24,20 @@ impl Frame {
     /// (`ADR-0129`; empty slice disables sprouting on scenes without grass surfaces).
     pub fn set_grass_materials(&mut self, materials: &[svet_world::MaterialId]) {
         self.subvoxel.set_grass_materials(materials);
+    }
+
+    /// Registers host `MaterialId`s that sprout cosmetic near-camera sub-voxel canopy leaf fringes
+    /// (6-face `broad` clusters, `needle` conifer sprays, `willow` droops) and downward hanging
+    /// vine/moss strands beneath `vine_hosts` overhangs (`ADR-0129`, `Plan 0174`).
+    pub fn set_foliage_materials(
+        &mut self,
+        broad: &[svet_world::MaterialId],
+        needle: &[svet_world::MaterialId],
+        willow: &[svet_world::MaterialId],
+        vine_hosts: &[svet_world::MaterialId],
+    ) {
+        self.subvoxel
+            .set_foliage_materials(broad, needle, willow, vine_hosts);
     }
 
     /// Prepares the per-frame sub-voxel ring dispatch plan and entity push texture upload.
@@ -73,8 +93,30 @@ impl Frame {
                 [*wgs, 1],
             ));
         }
+        if let Some((near_bind, [nx, ny, nz])) = &plan.near_fill
+            && *nx > 0
+            && *ny > 0
+            && *nz > 0
+        {
+            out.push(frame_pass_3d(
+                world,
+                self.pipes.pipeline(device, P_SUBVOXEL_FILL),
+                near_bind,
+                2,
+                [*nx, *ny, *nz],
+            ));
+        }
         let [fx, fy, fz] = plan.fill_workgroups;
         if fx > 0 && fy > 0 && fz > 0 {
+            if !plan.need_clamp {
+                out.push(frame_pass(
+                    world,
+                    self.pipes.pipeline(device, P_SUBVOXEL_CLAMP),
+                    &plan.fill_bind,
+                    2,
+                    [1, 1],
+                ));
+            }
             out.push(frame_pass_3d(
                 world,
                 self.pipes.pipeline(device, P_SUBVOXEL_FILL),
