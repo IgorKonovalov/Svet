@@ -261,7 +261,7 @@ Every figure: [Plan 0135's readings log](../plans/done/logs/0135.md), Phases 2 t
 
 ## Canyon pinyon pines, junipers, reeds and scrub generation (Plan 0185)
 
-- **CPU generation & flora table build (2026-12-22, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS,
+- **CPU generation & flora table build (2026-12-22, `980dc187`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS,
   release, exclusive perf lock, load `2.38-2.88`, uncapped `2862-3848 MHz`: loaded, indicative):**
   - `decor_cost time --scene canyon` (64 chunks `[43,19,3]..[47,23,7]`, 1 thread): `plain` median
     **0.005 ms** (`mean 0.005 ms`), `halo` median **0.016 ms**, `whole` overgrown median
@@ -347,6 +347,10 @@ Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `--r
 - **Split 5-level clip ball (`r_clip = 17` on `L1..L4`, `r_clip = 22` on `L5`):** total settled
   clip-chunk residency is **`126,389`** (`4 * 20,479 + 44,473`, `-5.3%` below 3-level `133,419`)
   while extending the horizon `4x` to `40,960` voxels (`4.096 km` at `10 cm`, `2.048 km` at `5 cm`).
+  Earlier 3-level baseline (`e32d9012`, Plan 0033 / Plan 0139): clip generation throughput
+  **`6.68e7` cells/s/worker**, clip residency p95 within one level step (**`0.91 / 1.75 / 2.77 s`**),
+  and uniform clip chunks skipping meshing; `drape::Cut` + `lay_in` cut giant root-drape lay `43.0x`
+  (`21.0 ms`, `46073dc5`, Plan 0116).
 - **`PlantedSource::plants_near_level` & `retain_porous_crown` height guard (`svet-world`):**
   skipping scatter layers whose items write nothing at clip `level` (bit-identical via `Scatter::judge`'s
   lazy cross-layer memo) and gating `L4..L5` porous crown rescue to canopies spanning `>= 3` cells

@@ -20,7 +20,7 @@ Depend on the [`svet`](https://docs.rs/svet) umbrella facade (`cargo add svet`, 
 default features `world`, `sim`, `entity`, `physics`, `assets`, `audio`, `net`, `render`,
 `app`, `runtime` plus opt-in `script-wasm` and `profiler`), or add individual `svet-*` crates
 from `crates.io` as the [README](../README.md#use-it-as-a-library) shows. Headless games or
-servers can take `svet = { version = "0.102", default-features = false, features = ["world",
+servers can take `svet = { version = "0.104", default-features = false, features = ["world",
 "sim", "physics", "net"] }`. For a visual map of how the crates, threads, GPU passes and
 runtime flows fit together, see [the architecture guide](architecture.md). The API is 0.x: any
 minor may break it, and the [CHANGELOG](../CHANGELOG.md) lists every break with the call that
@@ -138,8 +138,10 @@ fn main() {
 
 What the game asks, in one line each:
 
-- **Hardness is the game's.** `Material::hardness` is stored and read by nothing in the engine:
-  dig time and which tool works are the game's rules over the row.
+- **Hardness drives contact physics, and the game reads it too.** `Material::hardness` (`u16`,
+  `LOG_FORMAT = 7`, default `200`) scales `svet-physics` contact restitution and impact crushing /
+  gouging alongside `compressive_strength` and `tensile_strength` (ADR-0144), while dig time and
+  which tool works stay the game's rules over the row.
 - **Indestructible is per material.** `MaterialFlags::INDESTRUCTIBLE` on a row makes a carve
   skip it; a vault's shell is its voxels of such a material. A prefab's write mask says only
   which voxels a stamp writes.
@@ -607,6 +609,17 @@ game with its own rule for one part keeps the others:
   pipelines' build on a worker.
 - **`entity_pool`:** `sync_models` uploads a game's voxel models through `ModelSet` and frees,
   retries and resets a full or fragmented pool.
+- **`far`:** `far_levels`, `clip_residency`, `switch_t`, `stream_view` / `swept_view`,
+  `far_mirror_config` and `FarStep` size and step the 5-level `4.1 km` far-field clipmap across
+  render profiles.
+- **`media`:** `ThermalEmitter` maps seeded volumetric fog, smoke and thermal fire plumes into
+  distance-prioritized `svet_render::MediaVolume` and synchronized flickering `Light` slices.
+- **`inspect`:** game-agnostic tab-separated `svet-inspect` line protocol (`Session` for
+  in-process editors, loopback TCP `Server` for agents) over any `Host` and `Roles`.
+- **`profiler`:** frame timing snapshots, GPU pass samples, allocation counters (`Allocs`),
+  2-tier replay thumbnail rings and spike-bundle retention helpers.
+- **`tester`:** shared `Scene` / path descriptors and minimal `std`-only JSON helpers shared by
+  `svet-tester` and `flythrough` without coupling the launcher to the testbed binary.
 - **`tick`:** `FixedStep` turns frame time into whole ticks at a set rate, capped a frame, so
   the game's simulation keeps its rate whatever the frame rate.
 
@@ -652,12 +665,12 @@ mapped", maps to these items:
 | Prefabs stamped with rotation | `Prefab`, `Rot`, `WorldWriter::stamp`, `StampedSource` |
 | Additive edits | `Mode::Fill` |
 | Region change notifications, walkable space | `CellChange`, `WalkableMap` |
-| Collapse | `find_unsupported`, `Op::Drop`, `Op::Remove`, `Op::Pile`, `Op::Detach` |
-| Rigid-body physics | `svet-physics`: `BodyWorld`, `RigidBody`, `BodyKind::{Prop, Debris}`, `Op::{SpawnBody, Detach, BodyStep, Settle}`, `Dynamics`, `svet_sim::Occupancy` |
+| Collapse | `find_unsupported`, `find_overstressed`, `Op::Drop`, `Op::Remove`, `Op::Pile`, `Op::Detach` |
+| Rigid-body physics & debris | `svet-physics`: `BodyWorld`, `RigidBody`, `BodyKind::{Prop, Debris}`, `Op::{SpawnBody, Detach, BodyStep, Settle, CarveBody}`, `Dynamics`, `svet_sim::Occupancy`; `svet-render`: `64K`-slot GPU micro-rubble (`Frame::push_rubble`, `GpuRubbleSpawn`, ADR-0138) |
+| Dust, fog, fire & smoke volumetrics | `svet-render`: 3D temporal froxels (`Frame::set_media`, `MediaVolume`, `VolumetricQuality`, ADR-0133), `Sky::{haze, mist}`; `svet_runtime::media::ThermalEmitter` |
 | Background generation of the next level | `Streamer` |
 | Dynamic entities lit with the world | `svet-entity` (up to `MAX_PARTS` = 32 parts, per-part AABB culling, `Socket` / `EntitySet::set_socket` attachments up to depth 4), `svet-render`'s sparse `4^3`-block `EntityMirror` (`512` bodies / `2048` parts, `32 MiB` pool, [entities](entities.md)); no compiled example renders an entity yet, so `docs/entities.md` is the walk-through |
 | `.vox` import | `svet-assets`: `VoxScene`, `VoxMap`, `MaterialFile` |
 
-Not in the engine yet: dust, smoke and debris (M8; the sky's haze and ground mist are in, as
-`Sky`'s media), and the listen server, prediction, replication, late join and positional voice
-(M9), as `docs/roadmap.md` schedules them.
+Not in the engine yet: the QUIC listen server, prediction, replication, late join and positional
+voice (M9), as `docs/roadmap.md` schedules them.

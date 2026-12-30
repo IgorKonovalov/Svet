@@ -11,7 +11,7 @@ This page is the living visual reference for the engine, organized from high-lev
 | [Zoom 0 — Workspace & Crate Dependency Graph](#zoom-0--workspace--crate-dependency-graph) | `flowchart` | Crate DAG, determinism boundary, apps and world generators |
 | [Zoom 1 — Runtime Threads, Processes & Deployment](#zoom-1--runtime-threads-processes--deployment) | `flowchart` | OS threads, lock boundaries, IPC, sandboxed Wasm, tester launcher |
 | [Zoom 2 — Voxel Storage, Streaming & GPU Mirror](#zoom-2--voxel-storage-streaming--gpu-mirror) | `flowchart` + `stateDiagram-v2` | Brick map, `ChangeCursor` feed, VRAM mirror pools, chunk residency and edit overlay |
-| [Zoom 3 — GPU Frame Pipeline](#zoom-3--gpu-frame-pipeline) | `flowchart` | Complete `svet-render` pass graph from sky LUTs and far raster through 3D sun, liquids, FSR 2 and present |
+| [Zoom 3 — GPU Frame Pipeline](#zoom-3--gpu-frame-pipeline) | `flowchart` | All `42` `FRAME_PASSES` (`encode.rs`) from sky/cloud LUTs and 5-level far raster through `L0..L5` 3D sun, froxels, liquids, FSR 2, post-upscale VFX and exposure |
 | [Flow A — Deterministic Edit & Replication Lifecycle](#flow-a--deterministic-edit--replication-lifecycle) | `sequenceDiagram` | One dig/edit from client input through server, logic, `WorldWriter`, `OpLog` and reader fan-out |
 | [Flow B — Live Background GI Bake Loop](#flow-b--live-background-gi-bake-loop) | `sequenceDiagram` | Non-blocking `BakeThread`, GPU `bake.wgsl` submits, `LightStore` writes and landing fades |
 | [Flow C — Entities, Simulation, Assets, Audio & DST](#flow-c--entities-simulation-assets-audio--dst) | `flowchart` | Satellite subsystems hanging off the shared world and the deterministic simulation harness |
@@ -25,11 +25,11 @@ This page is the living visual reference for the engine, organized from high-lev
 flowchart TB
     subgraph CORE["Deterministic Core — no GPU, no wall clock, no unseeded RNG"]
         direction TB
-        WORLD["svet-world\nBrick map · integer edits · streaming\nfar clipmap · prefabs · op log"]
+        WORLD["svet-world\nBrick map · integer edits · streaming\n5-level clipmap · prefabs · op log"]
         SIM["svet-sim\nCylinder sweep · character\ncontroller · surface crawler"]
-        ENTITY["svet-entity\nRigid voxel parts · fixed-point\nposes · clips · sockets"]
+        ENTITY["svet-entity\nRigid voxel parts · fixed-point\nposes · clips · sockets · bake_pose"]
         PHYSICS["svet-physics\nFixed-point rigid bodies · SAT\nProp/Debris · proxy occupancy"]
-        ASSETS["svet-assets\n.vox · .rig · .voxtext\nmaterial tables"]
+        ASSETS["svet-assets\n.vox · .rig · .voxtext\nmaterial tables · PaletteRows"]
         NET["svet-net\nServer tick · OpLog · InputLog\nChannel · shared/owned clients"]
         WASM["svet-script-wasm\nwasmtime host · WASI clocks\nfuel & memory caps"]
         DST["svet-dst (dev)\nSeeded fault scenarios\ninvariants · ddmin shrinker"]
@@ -50,12 +50,13 @@ flowchart TB
         DST --> PHYSICS
     end
 
-    subgraph PERCEPTUAL["GPU, Audio, Runtime & Shell — perceptual / hardware-facing"]
+    subgraph PERCEPTUAL["GPU, Audio, Runtime, Shell & Umbrella — hardware-facing / facade"]
         direction TB
-        RENDER["svet-render (wgpu + WGSL)\nGPU mirror · compute march · far raster\n3D sun · baked GI · liquids · FSR 2"]
-        RUNTIME["svet-runtime\nStreaming radius · light queue step\nstartup stages · inspect server · tick"]
-        AUDIO["svet-audio (cpal)\nHRTF mixer · occlusion probes\nearly reflections · FDN reverb"]
+        RENDER["svet-render (wgpu + WGSL)\nGPU mirror · compute march · far raster\n20 km skirt · 3D sun · GI · froxels · FSR 2"]
+        RUNTIME["svet-runtime (11 modules)\nStreaming & far policy · light queue\ninspect · media · profiler · tester · tick"]
+        AUDIO["svet-audio (cpal)\nHRTF mixer · occlusion probes\nearly reflections · FDN · WeatherSynth"]
         APP["svet-app (optional)\nwinit window · input · surface"]
+        SVET["svet (crates.io facade)\nFeature-gated umbrella over\n10 default + 2 opt-in crates"]
 
         RENDER --> WORLD
         RENDER --> ENTITY
@@ -65,38 +66,66 @@ flowchart TB
         APP --> RENDER
         APP --> WORLD
         AUDIO --> WORLD
+        SVET --> WORLD
+        SVET --> PHYSICS
+        SVET --> RENDER
+        SVET --> RUNTIME
+        SVET -.->|"feature: script-wasm"| WASM
     end
 
     subgraph APPS["Apps & Scene Generators"]
         direction TB
-        TERRAIN["apps/terrain\nfBm · warp · basin erosion"]
-        RUINS["apps/ruins\nEroded canyon & lake source"]
+        TERRAIN["apps/terrain\nfBm · warp · basin · mountains"]
+        FLORA["apps/flora\nTrees · 7 habits · palms · corals\nundergrowth · fungi · specimens"]
+        RUINS["apps/ruins\nEroded canyon & lake"]
+        ATOLL["apps/atoll (--source beach)\nCoral lagoon · karst · 20 km ocean"]
+        NEPAL["apps/nepal (--source nepal)\n1:1 NASADEM Khumbu Himalayas"]
+        ND["apps/notre-dame\n5 cm Notre-Dame & Ile de la Cite"]
         CASTLE["apps/castle\nInteger Gothic fortress"]
         FLY["apps/flythrough\nEngine testbed & logic"]
         EDITOR["apps/editor (svet-editor)\negui panels around live view"]
         TESTER["apps/tester (svet-tester)\nMulti-scene bench launcher"]
 
         TERRAIN --> WORLD
+        FLORA --> WORLD
         RUINS --> TERRAIN
+        RUINS --> FLORA
         RUINS --> ASSETS
+        ATOLL --> TERRAIN
+        ATOLL --> FLORA
+        ATOLL --> ASSETS
+        NEPAL --> TERRAIN
+        NEPAL --> FLORA
+        NEPAL --> ASSETS
+        ND --> FLORA
+        ND --> ASSETS
+        CASTLE --> WORLD
         CASTLE --> ASSETS
-        CASTLE --> SIM
         FLY --> RUNTIME
         FLY --> APP
         FLY --> AUDIO
         FLY --> NET
+        FLY --> PHYSICS
+        FLY --> TERRAIN
+        FLY --> FLORA
         FLY --> RUINS
+        FLY --> ATOLL
+        FLY --> NEPAL
+        FLY --> ND
         FLY --> CASTLE
         FLY -.->|"feature: wasm"| WASM
-        EDITOR --> FLY
         EDITOR --> RUNTIME
-        TESTER --> FLY
+        EDITOR --> APP
+        EDITOR -.->|"default feature"| FLY
+        TESTER --> RUNTIME
+        TESTER --> RENDER
+        TESTER --> APP
     end
 ```
 
 - **Strict determinism boundary:** Everything inside the deterministic core links no graphics API, reads no wall clock, uses integer or fixed-point (`1/256` voxel) coordinates, and rejects `HashMap`/`HashSet` iteration order in results (`#![deny(clippy::iter_over_hash_type)]`). The same edit sequence yields bit-identical voxels and `EditResult`s across Linux, Windows and macOS ([ADR-0001](adrs/0001-rust-library-workspace-wgpu-compute-ray-marching.md), [ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)).
-- **No gameplay concepts in `crates/`:** Materials carry opaque consumer-defined `payload` and `hardness` fields; world rules and scene generators live in `apps/` or the consumer's repository ([docs/consumer-guide.md](consumer-guide.md)).
-- **Composable runtime glue:** `svet-runtime` packages the per-frame policies (`RadiusRule`, light queue step, startup stages, entity pool recovery, inspect server) as callable parts rather than an owned game loop ([ADR-0107](adrs/0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md)).
+- **No gameplay concepts in `crates/`:** Materials carry an opaque consumer-defined `payload: u64` alongside physical constitutive properties (`hardness: u16`, `compressive_strength: u16`, `tensile_strength: u16`, `density: u16`, `LOG_FORMAT = 7`, [ADR-0144](adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md)) that drive `svet-physics` contact restitution, tributary load-path crushing and impact fracture without naming tools, items or loot; world rules and scene generators live in `apps/` or the consumer's repository ([docs/consumer-guide.md](consumer-guide.md)).
+- **Umbrella facade & decoupled apps:** `crates/svet` re-exports the published engine crates behind opt-out Cargo features (`default-features = false` yields a pure headless core, [ADR-0145](adrs/0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md)); `svet-runtime` packages 11 composable policy modules (`edit`, `entity_pool`, `far`, `inspect`, `light`, `media`, `profiler`, `startup`, `streaming`, `tester`, `tick`, [ADR-0107](adrs/0107-the-engines-run-time-policy-lives-in-a-svet-runtime-crate-of-parts-the-game-calls-from-its-own-loop.md)), and `svet-tester` links `svet-runtime::tester` without compiling `flythrough`.
 
 ---
 
@@ -165,7 +194,7 @@ flowchart TB
         WWR["WorldWriter & Residency\nExclusive mutators"]
         STORE["ChunkStore\n64^3 Chunks (per-chunk RwLock)\n8^3 Bricks: Uniform or packed Full"]
         DERIVED["Derived CPU Views\nCoarseGrid (8^3 cells) · WalkableMap\nChunkMips (3 LOD levels)"]
-        CLIPS["Far-Field ClipChunks\n3 clip levels out to 1 km\npatched by Edit Overlay"]
+        CLIPS["Far-Field ClipChunks\n5 clip levels L1..L5 to 4.1 km\n(2.05 km @ 5 cm) + Edit Overlay"]
         FEED["ChangeIndex + Edit Brick Ring\nMonotonic generation per chunk"]
 
         WWR --> STORE
@@ -175,13 +204,13 @@ flowchart TB
     end
 
     subgraph GPUWORLD["GPU Mirror (svet-render::GpuWorld) — VRAM reserved once at creation"]
-        CURSOR["ChangeCursor + Pending Queue\nOrdered by d^2 · 6 ms sync budget"]
+        CURSOR["ChangeCursor + O(1) Ring Select\n32-shard 64 MiB ImagePool · 6 ms sync"]
         BELT["Staging Belt\nAsync copy commands"]
-        TABLE["ChunkTable (Toroidal)\nNear window + 3 Clip windows\nEMPTY · LOD · CLIP_UNIFORM bits"]
-        POOL["Sharded Brick Pool (MAX_SHARDS)\n4096-unit pages · size-classed bins\npacked mask + palette + bit planes"]
+        TABLE["ChunkTable (Toroidal)\nNear window + 5 Clip windows\nEMPTY · LOD · CLIP_UNIFORM bits"]
+        POOL["Sharded Brick Pool (MAX_SHARDS)\n4096-unit pages · u64 bitset bins\npacked mask + palette + bit planes"]
         EMIT["LightSample Buffer\nExposed emissive voxel faces"]
-        MESH["Far MeshPool + Index Buffer\nBest-fit quad bins (6 facing runs)"]
-        COLS["ColumnMap + LevelColumns\nSky horizon & aerial open-weight"]
+        MESH["Far MeshPool (60M Quads)\nBest-fit bins · covered/limit eviction"]
+        COLS["ColumnMap + LevelColumns + FarSkirt\n5-level mips + 4x320^2 20 km rings"]
 
         CURSOR --> BELT
         BELT --> TABLE
@@ -199,7 +228,7 @@ flowchart TB
 
 - **Brick representation:** Each `8^3` brick is either `Uniform` (one `u16` material ID) or packed `Full` (64-byte opaque bitmask, up to 16-entry palette, 0/1/2/4 bit planes or `Wide` `u16` class, plus an optional translucent mask). The GPU pool stores the exact same packed layout without widening ([ADR-0002](adrs/0002-brick-map-layout-and-per-chunk-locked-access.md), [ADR-0012](adrs/0012-mask-first-brick-with-per-brick-palette-planes.md)).
 - **Single-writer, multi-cursor sync:** `World::into_writer` hands out one `WorldWriter` (voxels) and one `Residency` (chunk presence). Every reader (primary `GpuWorld`, secondary view, tests) tracks its own `ChangeCursor` over the bounded change index and edit brick-mask ring ([ADR-0106](adrs/0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md)).
-- **Fixed VRAM ceiling:** `GpuWorld` allocates its sharded brick pool, chunk records, light-sample table and far quad pool once at startup under `GpuWorldConfig::budget_bytes`; no pool buffer ever reallocates mid-flight ([ADR-0004](adrs/0004-palette-narrowed-sharded-brick-pool.md), [ADR-0013](adrs/0013-mirror-reserves-its-vram-budget-up-front.md), [ADR-0022](adrs/0022-mirror-uploads-through-a-staging-belt-and-copy-commands.md), [docs/nfr.md](nfr.md)).
+- **Fixed VRAM ceiling & two-tier `20 km` horizon:** `GpuWorld` allocates its sharded brick pool, chunk records, light-sample table, 5-level `4.096 km` clipmap (`2.048 km` at `5 cm`, `r_clip = 17` on `L1..L4`, `22` on `L5`, `60.0 M` quads in `647.2 MB <= 0.72 GB`) and `4–20 km` `4x320^2` toroidal `FarSkirt` (`3.125 MiB`) once at startup under `GpuWorldConfig::budget_bytes`; no pool buffer ever reallocates mid-flight ([ADR-0004](adrs/0004-palette-narrowed-sharded-brick-pool.md), [ADR-0013](adrs/0013-mirror-reserves-its-vram-budget-up-front.md), [ADR-0022](adrs/0022-mirror-uploads-through-a-staging-belt-and-copy-commands.md), [ADR-0142](adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), [ADR-0143](adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), [docs/nfr.md](nfr.md)).
 
 ### 2b. Chunk Residency & Edit Overlay Lifecycle
 
@@ -230,62 +259,59 @@ stateDiagram-v2
 
 ## Zoom 3 — GPU Frame Pipeline
 
+All `42` timed frame passes (`FRAME_PASSES` in `crates/svet-render/src/frame/encode.rs`, plus dirty-tile `far_sun` before encode and swapchain `present + HUD / egui` after):
+
 ```mermaid
 flowchart TB
-    subgraph S1["1. Sky LUTs & Far Prepass"]
-        SKYLUT["Sky LUTs\ntransmittance · multiscatter\nview · irradiance"]
-        FARSUN["far_sun (dirty tiles)\nSun-invariant prefiltered\nfar normals + L3 mips"]
-        FARRAST["far raster\nClip-level MeshPool quads\ndepth · plane · record"]
+    subgraph S1["1. Sky, Cloud Shadow & World Prepasses (passes 1..10 + far_sun)"]
+        SKYLUT["Sky & Cloud LUTs (1..6)\nsky transmittance · sky multiscatter\nsky view · cloud sky · sky irradiance · cloud bsm"]
+        FARPRE["Far Clipmap Prepass (7 + far_sun)\nfar_sun dirty tiles (L1..L5 normals)\nfar raster (5-level MeshPool quads)"]
+        SIMPRE["Local Sim Prepasses (8..10, lazy)\nfall map · subvoxel fill (2.5 cm)\nwater wave (512^2 shallow PDE)"]
     end
 
-    subgraph S2["2. Visibility & Aerial"]
-        HIT["hit (compute)\nNear brick march + entities\nadopt far raster · liquid_rec"]
-        AERIAL["sky aerial\nAerial perspective LUT"]
-        HIT --> AERIAL
+    subgraph S2["2. Visibility, Skirt, Froxels & Clouds (passes 11..18)"]
+        HIT["hit (11) · sky aerial (12) · far skirt (13)\nNear 8^3 + sub-voxel DDA + entities\n0..32 km aerial LUT · 4–20 km skirt"]
+        FROX["3D Temporal Froxels (14..16, lazy)\nfroxel depth · froxel scatter\nfroxel integrate (0.5..96 m media)"]
+        CLOUDS["Volumetric Clouds (17..18, lazy)\ncloud march (quarter-res 3D shell)\ncloud reconstruct + upper cirrus"]
     end
 
-    subgraph S3["3. Direct, Baked & Indirect Light"]
-        LIGHT["light (shade.wgsl)\nUnified 3D sun walk L0..L3\nglass Beer-Lambert · direct\nLightStore baked GI read"]
-        TEMP["temporal + atrous\nHistory · sky rays · fades\noptional variance & spatial filter"]
-        PROBES["probes & gather\nScrolling irradiance volume\nfor dynamic lamp bounce"]
-
-        LIGHT --> TEMP
-        TEMP --> PROBES
+    subgraph S3["3. Direct, Baked & Indirect Light (passes 19..23)"]
+        LIGHT["light (19, shade.wgsl)\nUnified 3D sun walk L0..L5\nglass Beer-Lambert · GGX · LightStore GI"]
+        DENOISE["Denoise & Bounce (20..23)\ntemporal · atrous\nprobes · gather"]
+        LIGHT --> DENOISE
     end
 
-    subgraph S4["4. Liquids & Composite"]
-        LIQUID["liquid (lazy)\nGerstner waves · reflections\nrefractions · underwater optics"]
-        COMP["composite\nCombine direct, indirect, sky\naerial haze, glass, liquids & marks"]
-        LIQUID --> COMP
+    subgraph S4["4. Liquids, Rubble Sim & Composite (passes 24..26)"]
+        LIQRUB["liquid (24) · rubble step (25, lazy)\nGerstner waves · foam · caustics · shafts\n64K sleeping/active rubble physics"]
+        COMP["composite (26)\nDirect + GI + GGX + sky/skirt + clouds\nfroxels + glass + liquids + storm/puddles"]
+        LIQRUB --> COMP
     end
 
-    subgraph S5["5. Upscale, Post & Present"]
-        FSR["FSR 2 (compute)\ninput · SPD · reconstruct\ndepth clip · lock · accumulate"]
-        BLOOM["bloom (dual-filter)\nthreshold · down · up"]
-        TONE["fsr2 rcas · fsr2 tone\nSharpen & tone map"]
-        EXP["exposure\nAuto-exposure state"]
-        OUT["present + HUD / egui\nSwapchain or headless PNG"]
-
-        FSR --> BLOOM
-        BLOOM --> TONE
-        TONE --> EXP
-        EXP --> OUT
+    subgraph S5["5. FSR 2, Bloom, Post-Upscale VFX & Exposure (passes 27..42 + present)"]
+        FSR["FSR 2 & Dual-Filter Bloom (27..37)\nfsr2 input · spd · reconstruct · depth clip · lock\nfsr2 accumulate -> bloom threshold/down/up -> fsr2 rcas · fsr2 tone"]
+        POST["Post-Upscale VFX, Exposure & Present (38..42)\nrubble draw · thermal draw · lightning · precip\nexposure -> present + HUD / egui"]
+        FSR --> POST
     end
 
-    SKYLUT --> AERIAL
+    SKYLUT --> HIT
+    SKYLUT --> FROX
+    SKYLUT --> CLOUDS
     SKYLUT --> LIGHT
-    FARSUN --> LIGHT
-    FARRAST --> HIT
+    FARPRE --> HIT
+    FARPRE --> LIGHT
+    SIMPRE --> HIT
+    HIT --> FROX
+    HIT --> CLOUDS
     HIT --> LIGHT
-    HIT --> LIQUID
-    HIT --> TEMP
-    AERIAL --> COMP
-    PROBES --> COMP
+    HIT --> LIQRUB
+    FROX --> COMP
+    CLOUDS --> COMP
+    DENOISE --> COMP
     COMP --> FSR
 ```
 
-- **Unified 3D direct sun across near and far:** `light` (`shade.wgsl`) walks the already-resident 3D brick and clip-level hierarchy (`L0` near bricks → `L1..L3` clip chunks) with translucent glass absorption (`STYLE_ABSORB`), paired with sun-invariant prefiltered far normals from `far_sun` across all profiles ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md), [ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md), [ADR-0136](adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)).
-- **Zero-cost lazy liquids & pass coalescing:** Dry worlds allocate zero full-resolution liquid buffers (`liquid` is skipped); wet worlds activate `liquid_rec` + Gerstner wave reflection/refraction/underwater shading ([ADR-0029](adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)). Untimed frames coalesce consecutive compute dispatches into one `wgpu::ComputePass`, splitting only for texture copies (`crates/svet-render/src/frame/encode.rs`).
+- **Unified 3D direct sun across near and 5-level far:** `light` (`shade.wgsl`) walks the resident 3D brick and clip-level hierarchy (`L0` near bricks → `L1..L5` clip chunks to `4.096 km` at `10 cm`, modulated by `cloud bsm`) with translucent glass absorption (`STYLE_ABSORB`) and GGX metallic specular, paired with sun-invariant prefiltered far normals from `far_sun` and the `4–20 km` `far skirt` ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md), [ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md), [ADR-0128](adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), [ADR-0142](adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)).
+- **Zero-cost lazy environmental passes & pass coalescing:** Inactive features (`fall map`, `subvoxel fill`, `water wave`, `far skirt`, `froxel *`, `cloud *`, `liquid`, `rubble *`, `thermal draw`, `lightning`, `precip`) allocate `+0 B` of targets and skip dispatches cleanly ([ADR-0029](adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md), [ADR-0030](adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), [ADR-0031](adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), [ADR-0129](adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md), [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), [ADR-0138](adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md)). Untimed frames coalesce consecutive compute dispatches into one `wgpu::ComputePass`, splitting only for texture copies or post-FSR 2 raster overlays (`crates/svet-render/src/frame/encode.rs`).
 - **One upscaler, named profiles:** Lighting runs at internal render resolution, FSR 2 is the sole upscaler with dual-filter bloom between accumulate and RCAS/tone, and all quality knobs live in one `RenderSettings` struct with named profiles (`Floor`, `Portable`, `Performance`, `High`, `Rich`) ([ADR-0055](adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md), [ADR-0086](adrs/0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md), [ADR-0096](adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md), [ADR-0113](adrs/0113-lighting-runs-at-the-render-resolution-fsr-2-is-the-one-upscaler-and-prefiltered-light-passes-around-the-spatial-filter.md)).
 
 ---
@@ -303,11 +329,11 @@ sequenceDiagram
     C->>S: Opaque input bytes via Channel
     S->>S: Record in InputLog at tick N
     S->>L: Logic::tick(inputs, Host)
-    L->>W: Host::apply(Op: EditOp / Stamp / Collapse)
-    W->>W: Integer voxel edit in ascending chunk order
+    L->>W: Host::apply(Op — 10 variants, wire kinds 1..=13)
+    W->>W: Integer voxel / rigid-body step in deterministic order
     W->>W: Advance ChangeIndex + edit brick ring
-    W-->>L: EditResult (per-material counts + touched box)
-    S->>S: Append Op + result to OpLog
+    W-->>L: OpResult (EditResult counts + touched box / body IDs)
+    S->>S: Append Op + result to OpLog (LOG_FORMAT = 7)
     S-->>C: Broadcast Event::Applied(seq, Op, OpResult)
 
     Note over C: Owned client replays Op and asserts identical OpResult
@@ -323,7 +349,7 @@ sequenceDiagram
     end
 ```
 
-- **Operations, not diffs:** Every edit enters as a compact `Op` (`EditOp`, `Stamp`, `Drop`, `Remove`, `Pile`, or hydrostatic dig-flood) and returns a deterministic `EditResult` naming exact per-material voxel counts and the touched bounding box ([ADR-0007](adrs/0007-server-op-log-byte-channel-shared-and-owned-clients.md), [ADR-0008](adrs/0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md)).
+- **Operations, not diffs:** Every authoritative world or rigid-body mutation enters as one of 10 compact `Op` variants across wire kinds `1..=13` (`Edit` smooth/ragged kinds `1`/`12`, `Stamp` whole/policy-region kinds `2`/`11`, `Drop` kinds `3`/`5`, `Remove` kind `4`, `Pile` kind `6`, and `svet-physics` `SpawnBody` kind `7`, `Detach` kind `8`, `BodyStep` kind `9`, `Settle` kind `10`, `CarveBody` kind `13`, plus bounded hydrostatic dig-flooding inside `Edit`; `LOG_FORMAT = 7`) and returns a deterministic `OpResult` naming exact per-material voxel counts, touched boxes and body transitions ([ADR-0007](adrs/0007-server-op-log-byte-channel-shared-and-owned-clients.md), [ADR-0008](adrs/0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md), [ADR-0127](adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0137](adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md)).
 - **Native / Wasm parity:** A logic crate implements `svet_net::Logic` once and compiles either natively or as a `wasm32-wasip2` component (`svet-script-wasm`); compound ops cross the WIT boundary via `svet_world::wire` bytes under strict fuel and memory caps ([ADR-0010](adrs/0010-game-logic-as-a-component-behind-a-logic-trait.md)).
 
 ---
@@ -338,8 +364,8 @@ sequenceDiagram
     participant L as LightStore (GPU Pool)
 
     F->>B: Send view, chunk changes & completed readbacks (1-slot coalescing inbox)
-    B->>B: list_chunk_faces on read-only Arc world chunks
-    B->>B: Order jobs: digs first, then view-weighted priority
+    B->>B: list_chunk_faces inside active r_bake = 20 ring
+    B->>B: Order jobs: digs first, then view-weighted priority (64-slot JobLoop)
     B->>B: Pack sample rounds + per-job candidate light tables
     B-->>F: Hand batch requests & finished write lists into bounded outbox
     F->>F: Drain outbox up to per-frame apply cap (never blocks)
@@ -350,7 +376,7 @@ sequenceDiagram
 ```
 
 - **Deterministic face convergence:** Each surface brick stores per-direction emissive irradiance and 6-face chromatic sky visibility/tint. Sample sequences depend only on face key and sample index, so records are independent of batching or arrival order ([ADR-0046](adrs/0046-static-emissive-light-is-baked-per-chunk-when-a-chunk-loads-or-changes.md), [ADR-0070](adrs/0070-sky-light-is-baked-visibility-coloured-at-read-with-a-long-history-ray-where-stale.md), [ADR-0131](adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md)).
-- **Smooth arrival & dig transitions:** Unbaked faces fall back to chunk summaries, graded sky horizon, or short-history sky rays; once a baked block lands, `temporal.wgsl` fades it in cleanly without stalling the frame ([ADR-0083](adrs/0083-the-live-bake-queue-runs-on-a-bake-thread-the-render-thread-applies-its-write-lists-and-issues-its-submits.md)).
+- **Smooth arrival, bounded `r_bake = 20` ring & dig transitions:** `BakeQueue` restricts face listing and `LightStore` slots to an active `r_bake = 20`-chunk ring around the camera (`64`-slot preemptible `JobLoop`, keeping `r_full = 32` `5 cm` cathedral RSS bounded, [ADR-0143](adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md)). Unbaked faces fall back to chunk summaries, graded sky horizon, or short-history sky rays; once a baked block lands, `temporal.wgsl` fades it in cleanly without stalling the frame ([ADR-0083](adrs/0083-the-live-bake-queue-runs-on-a-bake-thread-the-render-thread-applies-its-write-lists-and-issues-its-submits.md)).
 
 ---
 

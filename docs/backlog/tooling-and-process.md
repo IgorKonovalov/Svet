@@ -1,11 +1,11 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0206`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, fuzzing, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans. Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and `svet-script-wasm` test-guest decoupling (2026-12-02, updated 2026-12-25)
 
-Plan 0152 decoupled `svet-editor` from `flythrough` and [Plan 0189](../plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) decouples `svet-tester` from `flythrough`. Left from `2026-12-02-codebase-health.md` §2: splitting `apps/flythrough/src/cli/{mod,flags}.rs` cleanly by topic below `900` lines and replacing `svet-script-wasm`'s dev-dependency on app crate `flythrough-logic` with a minimal standalone guest fixture under `crates/svet-script-wasm/guests/`.
-**Pick up:** after [Plan 0189](../plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) merges.
+Plan 0152 decoupled `svet-editor` from `flythrough` and [Plan 0189](../plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) decoupled `svet-tester` from `flythrough`. Left from `2026-12-02-codebase-health.md` §2: splitting `apps/flythrough/src/cli/{mod,flags}.rs` cleanly by topic below `900` lines and replacing `svet-script-wasm`'s dev-dependency on app crate `flythrough-logic` with a minimal standalone guest fixture under `crates/svet-script-wasm/guests/`.
+**Pick up:** next CLI / Wasm hygiene chore.
 
 ## `llvmpipe` on CI is built from the pinned Mesa 26.2.6 tarball (2026-11-08)
 
@@ -21,11 +21,6 @@ Plan 0152 decoupled `svet-editor` from `flythrough` and [Plan 0189](../plans/don
 
 Headless unit tests cover `gilrs` pad routing (`Plan 0080`, `ADR-0019`); one live Linux window sanity check with a physical controller (`Start`, `South`, D-pad repeat, `East`, `Select`) remains unrun.
 **Pick up:** next window session with a gamepad plugged in.
-
-## `svet-dst`'s storm shrink fails under heavy parallel load (Plan 0129 close, 2026-12-05)
-
-`storm::a_feed_that_skips_the_eviction_is_caught_and_shrunk_to_a_file` passed 3/3 standalone but failed 2/3 times under load 16–19 (`pull` vs `shadow` mismatch on shrunk replay), implying a thread-timing read inside the storm scenario's step driver.
-**Pick up:** before the next `svet-dst` or `svet-net` M9 plan.
 
 ## World-space debug lines, boxes and voxel highlights (2026-11-19)
 
