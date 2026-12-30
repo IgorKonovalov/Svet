@@ -29,7 +29,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Standing close-review lists
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `EntitySunShadow::Off` is permanent (`0` dated arms pending).
-- **Sunday soak baseline (`2026-12-27`, `e951b1c4`)** ([full entry](backlog/tooling-and-process.md#sunday-weekly-soak-baseline-failures-on-lavapipe-e951b1c4-2026-12-27)) — 7 of 169 open (2 `gpu_far_field` goldens, 3 `gpu_outdoor`, `gpu_still` `2,2` pre-roll cap, `gpu_wobble` rest/far); baseline exclusion list for Mode 4 area soaks.
+- **Overnight soak baseline (`2026-12-30`, `68fa7acf6` / `v0.104.0`)** ([full entry](backlog/tooling-and-process.md#overnight-soak-baseline-failures-on-lavapipe-68fa7acf6--v01040-2026-12-30)) — `9` of `177` open (`168/177` passed in `4,712.9 s`; `far_field_goldens` cleared since `12-27`; `2` `gpu_far_field`, `3` `gpu_outdoor`, `gpu_path` `ruins` `BakeQueue` active-ring pool assert, `gpu_still` `2,2` pre-roll cap, `gpu_wobble` rest/far, `cpu::replay` session trace); baseline exclusion list for Mode 4 area soaks.
 - **The README's images** — `0` stale shots (`2026-12-30` at `v0.104.0`: all `17` README shots refreshed under `tone_map_hue_keeping`, Water 1.5 surf foam/caustics/submerged shafts, `2.5 cm` toroidal meadow grass/wildflowers and `5 cm` Planck blackbody fire plumes; `notre-dame` interior stills (`nave`, `south-rose`, `choir 22:00`), `nepal` Khumbu vistas and `crystals` atrium remain ready candidates for the next `shots.json` gallery pass).
 
 ## Next up
@@ -107,10 +107,10 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [World-space debug lines and boxes](backlog/tooling-and-process.md#world-space-debug-lines-boxes-and-voxel-highlights-2026-11-19) (11-19) — M7 debug views
 - [Coverage-guided fuzzing (`cargo-fuzz`) on decoders and boundaries](backlog/tooling-and-process.md#coverage-guided-fuzzing-cargo-fuzz-on-decoders-and-boundaries-owner-2026-12-20) (12-20) — nocturnal fuzzing + pinned crash corpus in CI
 - [Miri and ThreadSanitizer checks on `unsafe` and concurrent paths](backlog/tooling-and-process.md#miri-and-threadsanitizer-checks-on-unsafe-and-concurrent-paths-owner-2026-12-20) (12-20) — Miri on production `unsafe` sites and weekly TSan in soak
-- [Verify first green macOS CI and release archive run on main](backlog/tooling-and-process.md#verify-first-green-macos-ci-and-release-archive-run-on-main-plan-0175-close-2026-12-21) (12-21) — pending live CI/release check & physical-Mac report zip
+- [Log physical-Mac `svet-tester` report zip (`ci.yml` & `release.yml` macOS verified green at `v0.104.0`)](backlog/tooling-and-process.md#verify-first-green-macos-ci-and-release-archive-run-on-main-plan-0175-close-2026-12-21) (12-21, verified 12-30) — `macos-latest` CI (`49m 56s`) & `macos-aarch64`/`macos-x86_64` release archives verified green on `v0.104.0`; physical-Mac report zip left
 - [Native OS file dialogs, Wayland clipboard paste and `.vox` drag-and-drop](backlog/tooling-and-process.md#native-os-file-dialogs-wayland-clipboard-paste-and-vox-drag-and-drop-in-svet-editor-owner-2026-12-21-updated-2026-12-22) (12-21, updated 12-22) — `egui-winit` Wayland `Ctrl+V` clipboard, `rfd` / portal pickers & Wayland `.vox` drops
 - [Headless asset, rig and op-log project doctor (`check` subcommand)](backlog/tooling-and-process.md#headless-asset-rig-and-op-log-project-doctor-check-subcommand-owner-2026-12-22) (12-22) — windowless `.vox`/`.rig`/material/log linter with JSON diagnostics
-- [Sunday weekly soak baseline failures on lavapipe (`2026-12-27`, `e951b1c4`)](backlog/tooling-and-process.md#sunday-weekly-soak-baseline-failures-on-lavapipe-e951b1c4-2026-12-27) (12-27) — 7 red soak tests (2 `gpu_far_field` goldens, 3 `gpu_outdoor`, `gpu_still` `2,2` pre-roll cap, `gpu_wobble` rest/far)
+- [Overnight soak baseline failures on lavapipe (`2026-12-30`, `68fa7acf6` / `v0.104.0`)](backlog/tooling-and-process.md#overnight-soak-baseline-failures-on-lavapipe-68fa7acf6--v01040-2026-12-30) (12-30) — 9 red soak tests of 177 (`168/177` passed in `4,712.9 s`; full root-cause triage in [`2026-12-30-v0104-deep-audit.md`](reviews/2026-12-30-v0104-deep-audit.md))
 
 ## Close-review leftovers, by plan
 
