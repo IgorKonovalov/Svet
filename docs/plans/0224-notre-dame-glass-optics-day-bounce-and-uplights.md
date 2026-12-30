@@ -1,6 +1,6 @@
 # 0224: Notre-Dame glass optics, day bounce and uplights
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0023, ADR-0046, ADR-0070, ADR-0121, ADR-0131, ADR-0132, ADR-0136

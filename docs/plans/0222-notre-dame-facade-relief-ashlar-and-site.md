@@ -1,6 +1,6 @@
 # 0222: Notre-Dame facade relief, ashlar and site
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0141
