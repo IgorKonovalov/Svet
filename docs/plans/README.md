@@ -24,7 +24,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0222](0222-notre-dame-facade-relief-ashlar-and-site.md) | Notre-Dame facade relief, ashlar and site | approved 12-30 | M10, ADR-0132. Coursed Lutetian ashlar, `9.6 m` West Rose, tower Grande Galerie arcades, 1850 Sacristy, Square Jean-XXIII & Haussmann facades. +0 knobs. |
 | [0223](0223-notre-dame-gothic-elevation-checkerboard-nave-and-sanctuary.md) | Notre-Dame Gothic elevation, checkerboard nave and sanctuary | approved 12-30 | M10, ADR-0132. After 0222: marble checkerboard nave (`0` chairs), 3-shaft colonnettes, tribune railings, organ tambour & side-arcade chandeliers. +0 knobs. |
 | [0224](0224-notre-dame-glass-optics-day-bounce-and-uplights.md) | Notre-Dame glass optics, day bounce and uplights | approved 12-30 | M10, ADR-0131/ADR-0132. After 0223 & 0220: dielectric exterior glass, de-banded blonde vault bounce, `2050 K` pier/tribune/facade uplights & stills. +0 knobs. |
-| [0225](0225-lean-bug-ledger-cli-and-seed-corpus.md) | Lean bug ledger, CLI and seed corpus | draft 12-30 | M7, ADR-0153 (proposed). Ephemeral single-file `docs/bugs.md` (deleted on fix), on-demand `scripts/bugs.mjs`, 18 seeded bugs & lean harness pointers. +0 knobs. |
+| [0225](0225-lean-bug-ledger-cli-and-seed-corpus.md) | Lean bug ledger, CLI and seed corpus | approved 12-30 | M7, ADR-0153 (proposed). Ephemeral single-file `docs/bugs.md` (deleted on fix), on-demand `scripts/bugs.mjs`, 18 seeded bugs & lean harness pointers. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence

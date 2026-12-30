@@ -1,6 +1,6 @@
 # 0225: Lean bug ledger, CLI and seed corpus
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0153
