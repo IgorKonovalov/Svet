@@ -799,7 +799,8 @@ impl Frame {
             &binds.clouds_bsm_bind,
             froxel_binds.as_ref(),
             &p,
-            !uni.boxes.is_empty(),
+            &uni.boxes,
+            uni.edit_overflow,
             keep,
         );
         queue.write_buffer(&self.state.params, 0, bytemuck::bytes_of(&p));

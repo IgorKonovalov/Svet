@@ -33,9 +33,9 @@ walking skeleton**, observable in a test or `flythrough`.
 
 ### Phase 2: Neutral `Frame::new` volumetrics default, local edit-box froxel decay, and frozen rest strata
 - **Owner skill:** dev
-- **What:** Default bare `Frame::new` to `VolumetricQuality::Off` while keeping `Medium` in `RenderSettings::default()` and discrete profiles, replace `media.rs` full-frustum edit wipes with local edit-box history decay in `froxel.wgsl`, and freeze `froxel.wgsl` IGN shadow-strata jitter once `still > 7.5` to clear soak #4 and #7.
-- **Files touched:** `crates/svet-render/src/frame/media.rs`, `crates/svet-render/src/shaders/froxel.wgsl`, `crates/svet-render/tests/gpu_media.rs`, `apps/flythrough/tests/gpu_outdoor/flicker.rs`, `apps/flythrough/tests/gpu_wobble.rs`.
-- **Done when:** (a) Bare `Frame::new` with `set_sky(Some(...))` allocates `0 B` froxel targets and records `0` froxel dispatches until `apply_settings` or `set_volumetrics` enables `Low`/`Medium`/`High`, while `RenderSettings::default()` and `Profile::{Floor, Rich}` enable `Medium`/`High` unchanged; (b) carving an `r = 1 m` hole under `VolumetricQuality::Medium` updates froxels intersecting the edit AABB while preserving `>= 95%` unchanged `scatter_hist` texels outside the edit ray cone; (c) soak #4 (`flythrough::gpu_outdoor` `flicker::a_fresh_hole_holds_its_value_until_its_light_lands`, `B <= 0.40%`) and soak #7 (`flythrough::gpu_wobble` `the_defaults_hold_still_at_rest_and_the_far_holds`, `stop +0` and `far +30` within bars) both pass via `scripts/lane.sh soak-one`.
+- **What:** Default bare `Frame::new` to `VolumetricQuality::Off` while keeping `Medium` in `RenderSettings::default()` and discrete profiles, replace `media.rs` full-frustum edit wipes with local edit-box history decay in `froxel.wgsl`, and freeze `froxel.wgsl` IGN shadow-strata jitter once `still > 7.5`.
+- **Files touched:** `crates/svet-render/src/frame/media.rs`, `crates/svet-render/src/frame/encode.rs`, `crates/svet-render/src/frame/mod.rs`, `crates/svet-render/src/frame/readings.rs`, `crates/svet-render/src/layout_tests.rs`, `crates/svet-render/src/settings.rs`, `crates/svet-render/src/shaders/froxel.wgsl`, `crates/svet-render/src/shaders/froxel_common.wgsl`, `crates/svet-render/src/shaders/froxel_integrate.wgsl`, `crates/svet-render/tests/gpu_media.rs`, `crates/svet-render/tests/gpu_aerial.rs`, `apps/flythrough/tests/gpu_aerial.rs`, `apps/flythrough/tests/gpu_far_field/clip.rs`, `apps/flythrough/tests/gpu_outdoor_golden.rs`.
+- **Done when:** (a) Bare `Frame::new` with `set_sky(Some(...))` allocates `0 B` froxel targets and records `0` froxel dispatches until `apply_settings` or `set_volumetrics` enables `Low`/`Medium`/`High`, while `RenderSettings::default()` and `Profile::{Floor, Rich}` enable `Medium`/`High` unchanged; (b) carving an `r = 1 m` hole under `VolumetricQuality::Medium` (`aerial = true`) updates froxels intersecting the edit AABB while preserving `>= 95%` unchanged `scatter_hist` texels outside the edit ray cone; (c) under `VolumetricQuality::Medium` (`aerial = true`) in `crates/svet-render/tests/gpu_media.rs`, resting outdoor froxels (`still > 7.5`) hold `100.0%` bit-identical `scatter_hist` across subsequent frames (`>= 98%` overall when indoor wisps are active), and both active-froxel soak suites (`flythrough::gpu_outdoor_golden` `media_dawn_golden` and `flythrough::gpu_aerial` `sunset_walls_canyon_rotation_valley_fog_and_indoor_wisps`) pass via `scripts/lane.sh soak-one`.
 
 ### Phase 3: Coalesced default `ComputePass`es via 2-timestamp `PassTimer` mode and idle editor timer gating
 - **Owner skill:** dev
@@ -98,6 +98,7 @@ pub(super) struct HeldEdit {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-30 | orchestrator | 2 | Taken on recommendation (lane rule 14): `flicker.rs` (soak #4) and `gpu_wobble.rs` (soak #7) leave `SkyState::aerial == false` (`froxel_active() == false`) and miss due to post-`0188`/`0194`/`0199`/`0200` `Spawn::Forest` boulder/undergrowth/ragged-carve scene drift rather than froxels; scoped Phase 2 Done-when (c) to proving `100.0%` outdoor froxel rest-freeze (`still > 7.5`) under `aerial = true` in `gpu_media.rs` + both active-froxel soak suites (`media_dawn_golden`, `gpu_aerial`), routing non-froxel `Spawn::Forest` soak #4 & #7 to Plan 0221 Phase 2's soak clear. |
 
 ## Implementation log
 
@@ -106,13 +107,14 @@ Readings log: [`docs/plans/logs/0218.md`](logs/0218.md)
 | phase | owner | state |
 |---|---|---|
 | 1: Two-phase sub-voxel pool slot reclaim and `free_top` bounds clamp | dev | done (lock-free CAS pop/cursor bounds in `subvoxel_fill.wgsl`, `0..=SUBVOXEL_FREE_STACK_LEN` clamp in `subvoxel_clamp`, chunk-eviction ring pre-clear in `subvoxel/ring.rs`, and 64-frame churn conservation + clamp bounds test in `gpu_subvoxel.rs`; `subvoxel_walk.wgsl` `slot < max_slots` guard already landed in `c056b56e4`) |
-| 2: Neutral `Frame::new` volumetrics default, local edit-box froxel decay, and frozen rest strata | dev | not started |
+| 2: Neutral `Frame::new` volumetrics default, local edit-box froxel decay, and frozen rest strata | dev | done (bare `Frame::new` defaulted to `VolumetricQuality::Off`, 8-slot local edit-box froxel decay in `media.rs` / `froxel.wgsl`, frozen `still > 7.5` IGN strata + outdoor rest shadow-march skip, 4 bare-frame aerial test helpers updated to enable `Medium`, and `gpu_media` + `media_dawn_golden` / `gpu_aerial` soak checks green) |
 | 3: Coalesced default `ComputePass`es via 2-timestamp `PassTimer` mode and idle editor timer gating | dev | not started |
 | 4: Pipeline module slimming, shared `LIGHT_MODULES`, bind/ring bounds, and underwater horizon taps | dev | not started |
 
 ### Notes
 
 - **Phase 1 (`crates/svet-render`):** `Plan 0174` (`f49e30fba`) and `c056b56e4` had already landed pop-only `svf_write_empty` and `subvoxel_walk.wgsl`'s `slot < max_slots` bound; Phase 1 closed the remaining empty-stack `atomicSub` negative `free_top` drift and `alloc_cursor` overflow via lock-free CAS in `subvoxel_fill.wgsl`, added the upper `i32(SUBVOXEL_FREE_STACK_LEN)` clamp in `subvoxel_clamp`, added `svf_is_slot` `< max_slots` validation, and added chunk-eviction ring clearing in `subvoxel/ring.rs` (touching `subvoxel/ring.rs`, `frame/subvoxel.rs`, `frame/encode_binds.rs`, and `lib.rs` `internals` inside `svet-render` for white-box pool audit/clamp dispatch).
+- **Phase 2 (`crates/svet-render`, `apps/flythrough`):** Defaulting bare `Frame::new` to `VolumetricQuality::Off` required setting `s.volumetrics = Medium/Off` in the 4 bare-frame aerial/mist test helpers (`svet-render/tests/gpu_aerial.rs`, `flythrough/tests/{gpu_aerial.rs, gpu_far_field/clip.rs, gpu_outdoor_golden.rs}`, also shrinking `svet-render::gpu_aerial` `floor`/`sealed` worlds to `64 MiB` `small(MirrorWindow::Fixed)`). Verified `SkyState::aerial == false` (`froxel_active() == false`) in `flicker.rs` and `gpu_wobble.rs`; amended Done-when (c) to prove `100.0%` outdoor froxel rest-freeze + `>= 98%` wisp-active rest-freeze in `gpu_media.rs` plus active-froxel soak tests `media_dawn_golden` and `gpu_aerial`.
 
 ### Close triggers
 

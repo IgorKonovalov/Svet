@@ -77,10 +77,10 @@ pub use self::liquid::{LiquidParams, Wave};
 #[cfg(test)]
 pub(crate) use self::liquid::{LiquidUniform, LiquidWaveGpu};
 pub(crate) use self::marcher::*;
-#[cfg(test)]
-pub(crate) use self::media::FroxelUniform;
 use self::media::MediaState;
 pub(crate) use self::media::{FROXEL_COMMON_WGSL, FROXEL_INTEGRATE_WGSL, FROXEL_WGSL};
+#[cfg(test)]
+pub(crate) use self::media::{FroxelEditBox, FroxelUniform};
 pub(crate) use self::night::NIGHT_WGSL;
 use self::night::NightState;
 pub(crate) use self::pass_specs::*;

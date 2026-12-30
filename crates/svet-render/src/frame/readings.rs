@@ -570,3 +570,27 @@ pub fn subvoxel_reserved_bytes(frame: &Frame) -> u64 {
 pub fn subvoxel_stats(frame: &Frame) -> crate::subvoxel::SubvoxelStats {
     frame.subvoxel.read_stats(&frame.device, &frame.queue)
 }
+
+/// Frame-side GPU bytes occupied by the lazy 3D froxel targets (`0` while
+/// [`crate::VolumetricQuality::Off`] or before participating media is active; ADR-0133).
+pub fn froxel_bytes(frame: &Frame) -> u64 {
+    frame.media.bytes()
+}
+
+/// Number of froxel compute dispatches (`0` or `3`) recorded on the last encode (ADR-0133).
+pub fn froxel_dispatches(frame: &Frame) -> u32 {
+    frame
+        .media
+        .last_dispatches
+        .load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The 3D `Rgba16Float` `scatter_hist` volume written on the last encode, or `None` before
+/// froxel targets are allocated (ADR-0133).
+pub fn froxel_scatter_hist(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame
+        .media
+        .targets
+        .get()
+        .map(|t| &t.scatter_hist[frame.cur])
+}
