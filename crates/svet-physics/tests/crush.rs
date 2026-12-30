@@ -918,3 +918,53 @@ fn undermined_spire_with_four_brick_tapered_finial_sweeps_to_zero_floating_voxel
         "0 floating finial voxels may remain in World after spire detach + multi-hop fringe sweep"
     );
 }
+
+/// Plan 0219 Phase 2: flat sorted `ConstitutiveScratch` buffers in `evaluate_world_crushes`
+/// produce bit-identical crush counts, touched chunks, AABBs, world voxel hashes and body state
+/// hashes against per-tick cold scratch across simultaneous multi-body roof impacts.
+#[test]
+fn multi_body_world_crush_reuses_constitutive_scratch_bit_identically() {
+    let mats = crush_materials();
+    let setup = || {
+        let mut writer = make_arena(&mats);
+        writer
+            .apply(&box_op(
+                [4, 4, 24],
+                [60, 60, 26],
+                Mode::Fill(mats.roof_wood),
+            ))
+            .unwrap();
+        let mut bw = BodyWorld::new(SolverSettings::default());
+        let block = Arc::new(Prefab::from_fn([12, 12, 12], |_| Some(mats.tower_stone)));
+        for (x, y, z) in [(20, 24, 118), (42, 38, 120), (32, 32, 10)] {
+            bw.spawn(
+                BodyKind::Debris,
+                Arc::clone(&block),
+                &mats.table,
+                Fixed3([x * FIXED_ONE, y * FIXED_ONE, z * FIXED_ONE]),
+                QUAT_Q30_IDENTITY,
+            )
+            .unwrap();
+        }
+        (writer, bw)
+    };
+
+    let (mut w_warm, mut bw_warm) = setup();
+    let (mut w_cold, mut bw_cold) = setup();
+    let mut total_crushed = 0u32;
+
+    for tick in 1..=95u32 {
+        bw_cold.reset_physics_scratch();
+        let r_warm = bw_warm.body_step(&mut w_warm, 1).unwrap();
+        let r_cold = bw_cold.body_step(&mut w_cold, 1).unwrap();
+        total_crushed += r_warm.crushed.iter().map(|&(_, n)| n).sum::<u32>();
+        assert_eq!(r_warm, r_cold, "BodyStepResult diverged at tick {tick}");
+        assert_eq!(
+            bw_warm.state_hash(),
+            bw_cold.state_hash(),
+            "state_hash diverged at tick {tick}"
+        );
+    }
+    assert!(total_crushed >= 128, "expected simultaneous roof crushes");
+    assert_eq!(w_warm.world().voxel_hash(), w_cold.world().voxel_hash());
+}

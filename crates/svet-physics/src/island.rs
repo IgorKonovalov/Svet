@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use crate::BodyId;
-use crate::broadphase::{BROADPHASE_MARGIN, aabb_overlaps};
+use crate::broadphase::{BROADPHASE_MARGIN, SleepX, aabb_overlaps, sleep_x_window};
 use crate::hydro::HydroBodyState;
 use crate::manifold::Manifold;
 use crate::solver::{RigidBody, SolverSettings, is_body_calm};
@@ -70,32 +70,66 @@ impl IslandScratch {
 }
 
 /// Propagates wakefulness from any body in `seeds` to all sleeping bodies transitively touching
-/// them via cached AABBs (so carving a floor under a stack wakes the entire stack immediately).
+/// them via cached AABBs and `sleep_x` / `sleep_prefix_max_x` X-interval queries (`O(W log S)`),
+/// writing newly woken body indices in ascending order into `woken_out` and returning the total
+/// number of `sleep_x` interval candidates inspected.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "indexed wake borrows disjoint body, hydro, AABB, sleep-index and reusable scratch buffers"
+)]
 pub(crate) fn wake_connected_aabbs(
     bodies: &mut [RigidBody],
     hydro: &mut [HydroBodyState],
     aabbs: &[([i64; 3], [i64; 3])],
+    sleep_x: &[SleepX],
+    sleep_prefix_max_x: &[i64],
     seeds: &[usize],
-) {
-    let mut queue: VecDeque<usize> = seeds.iter().copied().collect();
+    queue: &mut VecDeque<usize>,
+    woke_mask: &mut Vec<u64>,
+    woken_out: &mut Vec<usize>,
+) -> usize {
+    let words = bodies.len().div_ceil(64);
+    woke_mask.clear();
+    woke_mask.resize(words, 0);
+    woken_out.clear();
+    queue.clear();
+
     for &i in seeds {
-        bodies[i].wake();
-        hydro[i].on_wake();
+        let word = i / 64;
+        let bit = 1u64 << (i % 64);
+        if (woke_mask[word] & bit) == 0 {
+            woke_mask[word] |= bit;
+            if bodies[i].sleeping {
+                woken_out.push(i);
+            }
+            bodies[i].wake();
+            hydro[i].on_wake();
+            queue.push_back(i);
+        }
     }
+
+    let mut candidates_inspected = 0usize;
     while let Some(i) = queue.pop_front() {
         let (ilo, ihi) = aabbs[i];
-        for j in 0..bodies.len() {
-            if !bodies[j].sleeping {
+        let x_lo = ilo[0] - BROADPHASE_MARGIN;
+        let x_hi = ihi[0] + BROADPHASE_MARGIN;
+        for &(_, smax_x, j) in sleep_x_window(sleep_x, sleep_prefix_max_x, x_lo, x_hi) {
+            if smax_x < x_lo || !bodies[j].sleeping {
                 continue;
             }
+            candidates_inspected += 1;
             let (jlo, jhi) = aabbs[j];
             if aabb_overlaps(ilo, ihi, jlo, jhi, BROADPHASE_MARGIN) {
+                woke_mask[j / 64] |= 1u64 << (j % 64);
+                woken_out.push(j);
                 bodies[j].wake();
                 hydro[j].on_wake();
                 queue.push_back(j);
             }
         }
     }
+    woken_out.sort_unstable();
+    candidates_inspected
 }
 
 /// Evaluates connected awake islands across `active` bodies (`active_pairs` indexes `0..active.len()`),

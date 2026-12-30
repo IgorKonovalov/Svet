@@ -846,6 +846,9 @@ pub(crate) fn step_body_hydro(
 
 #[inline]
 fn push_water_impulse(buf: &mut Vec<WaterImpulse>, imp: WaterImpulse) {
+    if buf.capacity() < MAX_BUFFERED_WATER_IMPULSES {
+        buf.reserve_exact(MAX_BUFFERED_WATER_IMPULSES - buf.len());
+    }
     if buf.len() >= MAX_BUFFERED_WATER_IMPULSES {
         buf.remove(0);
     }

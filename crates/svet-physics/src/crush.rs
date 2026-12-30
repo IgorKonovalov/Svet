@@ -18,7 +18,6 @@ use svet_world::{
     WorldWriter,
 };
 
-use crate::BodyId;
 use crate::carve::RubbleBurst;
 use crate::fracture::ContactEvent;
 use crate::manifold::Manifold;
@@ -27,6 +26,7 @@ use crate::shape::{
     world_inv_inertia,
 };
 use crate::world::BodyWorld;
+use crate::world::scratch::{FlatCrushCandidate, RawCrushHit};
 
 /// Maximum static world impact craters carved in a single physics tick (ADR-0139).
 pub(crate) const MAX_CRUSHES_PER_TICK: usize = 4;
@@ -107,23 +107,6 @@ impl WorldCrushOutcome {
     }
 }
 
-#[derive(Clone, Debug)]
-struct CrushCandidate {
-    manifold_indices: Vec<usize>,
-    body_id: BodyId,
-    pos: Fixed3,
-    normal: [i64; 3],
-    j_stop: i128,
-}
-
-#[derive(Clone, Debug, Default)]
-struct ManifoldGroup {
-    indices: Vec<usize>,
-    j_stop: i128,
-    pos_weighted: [i128; 3],
-    normal_weighted: [i128; 3],
-}
-
 /// Inspects solved world manifolds (`body_a == None`) for impacts exceeding static voxel
 /// `Material::compressive_strength * contact_area`, carves up to [`MAX_CRUSHES_PER_TICK`] ragged craters in
 /// `writer`, refunds excess post-fracture momentum `(J_stop - J_break)` onto the impacting body,
@@ -156,10 +139,13 @@ pub(crate) fn evaluate_world_crushes(
     };
     let fast_floor = i128::from(FIXED_ONE) * i128::from(min_strength) * CRUSH_STRESS_SCALE;
 
-    // Aggregate world contact manifolds by `(body_b, dominant_face_dir)` because a wide rigid
-    // body spans multiple `8^3` world bricks whose individual manifolds share the total stopping
-    // impulse `J_stop`.
-    let mut groups: BTreeMap<(BodyId, u8), ManifoldGroup> = BTreeMap::new();
+    // Aggregate world contact manifolds by `(body_b, dominant_face_dir)` in reusable flat sorted
+    // scratch (`0` steady-state heap allocations; identical accumulation sequence to BTreeMap).
+    let cs = &mut bw.scratch.constitutive;
+    cs.crush_hits.clear();
+    cs.crush_manifold_indices.clear();
+    cs.crush_candidates.clear();
+
     for (idx, m) in manifolds.iter().enumerate() {
         if m.body_a.is_some() || m.len == 0 {
             continue;
@@ -180,53 +166,83 @@ pub(crate) fn evaluate_world_crushes(
         let dir_key = (axis as u8) * 2 + u8::from(m.normal[axis] >= 0);
         let n_pts = m.len as i128;
         let m_pos = pos_sum.map(|s| div_round(s, n_pts));
-        let entry = groups.entry((m.body_b, dir_key)).or_default();
-        entry.indices.push(idx);
-        entry.j_stop = entry.j_stop.saturating_add(j_m);
-        for (k, &pk) in m_pos.iter().enumerate() {
-            entry.pos_weighted[k] = entry.pos_weighted[k].saturating_add(pk.saturating_mul(j_m));
-            entry.normal_weighted[k] = entry.normal_weighted[k]
-                .saturating_add(i128::from(m.normal[k]).saturating_mul(j_m));
-        }
+        cs.crush_hits.push(RawCrushHit {
+            key: (m.body_b, dir_key),
+            manifold_idx: idx,
+            j_m,
+            m_pos,
+            normal: m.normal,
+        });
     }
 
-    let mut best_by_body: BTreeMap<BodyId, CrushCandidate> = BTreeMap::new();
-    for ((body_id, _), g) in groups {
-        if g.j_stop <= fast_floor {
-            continue;
-        }
-        let pos = Fixed3(g.pos_weighted.map(|s| div_round(s, g.j_stop) as i64));
-        let normal = g.normal_weighted.map(|s| div_round(s, g.j_stop) as i64);
-        let replace = best_by_body
-            .get(&body_id)
-            .is_none_or(|prev| g.j_stop > prev.j_stop);
-        if replace {
-            best_by_body.insert(
-                body_id,
-                CrushCandidate {
-                    manifold_indices: g.indices,
-                    body_id,
-                    pos,
-                    normal,
-                    j_stop: g.j_stop,
-                },
-            );
-        }
-    }
-
-    if best_by_body.is_empty() {
+    if cs.crush_hits.is_empty() {
         return outcome;
     }
 
-    let mut candidates: Vec<CrushCandidate> = best_by_body.into_values().collect();
-    candidates.sort_by_key(|c| (Reverse(c.j_stop), c.body_id));
+    cs.crush_hits
+        .sort_unstable_by_key(|h| (h.key, h.manifold_idx));
 
+    let mut run_start = 0usize;
+    while run_start < cs.crush_hits.len() {
+        let key = cs.crush_hits[run_start].key;
+        let idx_start = cs.crush_manifold_indices.len();
+        let mut j_stop = 0i128;
+        let mut pos_weighted = [0i128; 3];
+        let mut normal_weighted = [0i128; 3];
+        let mut cursor = run_start;
+        while cursor < cs.crush_hits.len() && cs.crush_hits[cursor].key == key {
+            let h = cs.crush_hits[cursor];
+            cs.crush_manifold_indices.push(h.manifold_idx);
+            j_stop = j_stop.saturating_add(h.j_m);
+            for k in 0..3 {
+                pos_weighted[k] = pos_weighted[k].saturating_add(h.m_pos[k].saturating_mul(h.j_m));
+                normal_weighted[k] = normal_weighted[k]
+                    .saturating_add(i128::from(h.normal[k]).saturating_mul(h.j_m));
+            }
+            cursor += 1;
+        }
+        let idx_end = cs.crush_manifold_indices.len();
+        run_start = cursor;
+
+        if j_stop <= fast_floor {
+            continue;
+        }
+        let cand = FlatCrushCandidate {
+            body_id: key.0,
+            idx_start,
+            idx_end,
+            pos: Fixed3(pos_weighted.map(|s| div_round(s, j_stop) as i64)),
+            normal: normal_weighted.map(|s| div_round(s, j_stop) as i64),
+            j_stop,
+        };
+        if let Some(prev) = cs
+            .crush_candidates
+            .last_mut()
+            .filter(|prev| prev.body_id == key.0)
+        {
+            if j_stop > prev.j_stop {
+                *prev = cand;
+            }
+        } else {
+            cs.crush_candidates.push(cand);
+        }
+    }
+
+    if cs.crush_candidates.is_empty() {
+        return outcome;
+    }
+
+    cs.crush_candidates
+        .sort_unstable_by_key(|c| (Reverse(c.j_stop), c.body_id));
+
+    let n_cands = bw.scratch.constitutive.crush_candidates.len();
     let mut crushes = 0usize;
-    for cand in candidates {
+    for ci in 0..n_cands {
         if crushes >= MAX_CRUSHES_PER_TICK {
             break;
         }
-        if apply_world_crush(bw, writer, manifolds, &cand, &mut outcome) {
+        let cand = bw.scratch.constitutive.crush_candidates[ci];
+        if apply_world_crush(bw, writer, manifolds, cand, &mut outcome) {
             crushes += 1;
         }
     }
@@ -237,7 +253,7 @@ fn apply_world_crush(
     bw: &mut BodyWorld,
     writer: &mut WorldWriter,
     manifolds: &mut [Manifold],
-    cand: &CrushCandidate,
+    cand: FlatCrushCandidate,
     outcome: &mut WorldCrushOutcome,
 ) -> bool {
     let (body_aabb, body_pos, body_mass, body_inv_i, body_rot, body_mat, body_hardness) = {
@@ -390,7 +406,8 @@ fn apply_world_crush(
     // Clear every crushed manifold in this contact group so post-solve body fracture does not
     // shatter the falling block against a roof that just yielded, and warm-start does not replay
     // stale impulse next tick.
-    for &idx in &cand.manifold_indices {
+    for ii in cand.idx_start..cand.idx_end {
+        let idx = bw.scratch.constitutive.crush_manifold_indices[ii];
         manifolds[idx].len = 0;
     }
 
@@ -414,7 +431,7 @@ fn apply_world_crush(
 )]
 fn emit_crush_feedback(
     bw: &mut BodyWorld,
-    cand: &CrushCandidate,
+    cand: FlatCrushCandidate,
     res: &svet_world::EditResult,
     dv: [i64; 3],
     seed: u32,
@@ -447,16 +464,14 @@ fn emit_crush_feedback(
         counts: res.changed_from.clone(),
     });
 
-    if bw.contact_events.len() < 4096 {
-        bw.contact_events.push(ContactEvent {
-            pos: cand.pos,
-            normal_impulse: j_break.clamp(0, i128::from(i64::MAX)) as i64,
-            tangent_speed: 0,
-            mat_a: dominant_mat,
-            mat_b: body_mat,
-            fractured: true,
-        });
-    }
+    bw.push_contact_event(ContactEvent {
+        pos: cand.pos,
+        normal_impulse: j_break.clamp(0, i128::from(i64::MAX)) as i64,
+        tangent_speed: 0,
+        mat_a: dominant_mat,
+        mat_b: body_mat,
+        fractured: true,
+    });
 
     if let Some((alo, ahi)) = res.aabb {
         bw.wake_region(alo, ahi);

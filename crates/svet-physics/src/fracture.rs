@@ -3,7 +3,6 @@
 //! (ADR-0137, ADR-0144).
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use svet_world::fixed::{FIXED_HALF, isqrt};
@@ -22,6 +21,7 @@ use crate::shape::{
 };
 use crate::solver::RigidBody;
 use crate::world::BodyWorld;
+use crate::world::scratch::FractureCandidate;
 use crate::{BodyId, BodyKind};
 
 /// Maximum brittle fractures triggered in a single physics tick (prevents runaway cascades).
@@ -57,7 +57,7 @@ const BRAZILIAN_TENSILE_SCALE: i128 = 220;
 const SEAM_HALF_WIDTH: i64 = FIXED_HALF;
 
 /// Maximum buffered [`ContactEvent`]s kept before oldest-drain cap when unread.
-const MAX_CONTACT_EVENTS: usize = 4096;
+pub(crate) const MAX_CONTACT_EVENTS: usize = 4096;
 
 /// 16-entry `(cos, sin)` lookup table in `Q30` covering `0..2pi` in `22.5 deg` steps.
 const ANGLE_COS_SIN_Q30: [(i64, i64); 16] = [
@@ -97,16 +97,6 @@ pub struct ContactEvent {
     pub fractured: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct FractureCandidate {
-    body_id: BodyId,
-    event_idx: usize,
-    pos: Fixed3,
-    normal: [i64; 3],
-    normal_impulse: i64,
-    threshold: i128,
-}
-
 /// Evaluates solved active manifolds from the current tick: records non-authoritative
 /// [`ContactEvent`]s, identifies bodies whose peak `normal_impulse` exceeds their constitutive
 /// (`Material::compressive_strength` / `Material::tensile_strength`) stress threshold, and
@@ -122,7 +112,7 @@ pub(crate) fn evaluate_contacts_and_fracture(
     }
 
     let base_event = bw.contact_events.len();
-    let mut best_by_body: BTreeMap<BodyId, FractureCandidate> = BTreeMap::new();
+    bw.scratch.constitutive.fracture_candidates.clear();
 
     for m in manifolds {
         if m.len == 0 {
@@ -140,79 +130,81 @@ pub(crate) fn evaluate_contacts_and_fracture(
         let pos = Fixed3(pos_sum.map(|s| div_round(s, n_pts) as i64));
         let jn_i64 = shr_round(sum_jn, IMPULSE_SHIFT).clamp(0, i128::from(i64::MAX)) as i64;
 
-        let Some(body_b) = bw.get(m.body_b) else {
+        let Some(idx_b) = bw.index_of(m.body_b) else {
             continue;
         };
-        let body_a = m.body_a.and_then(|id| bw.get(id));
-        let tangent_speed = contact_tangent_speed(body_a, body_b, pos, m.normal);
-        if jn_i64 == 0 && tangent_speed == 0 {
-            continue;
-        }
-
-        let mat_a = match body_a {
-            Some(ba) => ba.dominant_material,
-            None => sample_world_contact_material(world, pos, m.normal),
+        let idx_a = m.body_a.and_then(|id| bw.index_of(id));
+        let (mat_a, mat_b, cs_a, cs_b, tangent_speed) = {
+            let bodies = &bw.bodies;
+            let body_b = &bodies[idx_b];
+            let body_a = idx_a.map(|ia| &bodies[ia]);
+            let ts = contact_tangent_speed(body_a, body_b, pos, m.normal);
+            if jn_i64 == 0 && ts == 0 {
+                continue;
+            }
+            let ma = match body_a {
+                Some(ba) => ba.dominant_material,
+                None => sample_world_contact_material(world, pos, m.normal),
+            };
+            (
+                ma,
+                body_b.dominant_material,
+                body_a.map(|ba| ba.cross_section_voxels),
+                body_b.cross_section_voxels,
+                ts,
+            )
         };
-        let mat_b = body_b.dominant_material;
-        let cs_b = body_b.cross_section_voxels;
-        let cs_a = body_a.map(|ba| ba.cross_section_voxels);
 
         let event_idx = bw.contact_events.len();
-        if bw.contact_events.len() < MAX_CONTACT_EVENTS {
-            bw.contact_events.push(ContactEvent {
-                pos,
-                normal_impulse: jn_i64,
-                tangent_speed,
-                mat_a,
-                mat_b,
-                fractured: false,
-            });
-        }
+        bw.push_contact_event(ContactEvent {
+            pos,
+            normal_impulse: jn_i64,
+            tangent_speed,
+            mat_a,
+            mat_b,
+            fractured: false,
+        });
 
         if jn_i64 <= 0 {
             continue;
         }
 
-        // Check body B and (if dynamic) body A against contact-patch compressive + Brazilian
-        // tensile splitting thresholds (ADR-0144).
         let patch_area_b = contact_patch_area_voxels(m, cs_b);
         consider_fracture_candidate(
             bw,
+            idx_b,
             m.body_b,
             event_idx,
             pos,
             m.normal,
             jn_i64,
             patch_area_b,
-            &mut best_by_body,
         );
-        if let Some(id_a) = m.body_a {
+        if let (Some(ia), Some(id_a)) = (idx_a, m.body_a) {
             let neg_n = m.normal.map(|v| -v);
             let patch_area_a = cs_a.map_or(patch_area_b, |cs| contact_patch_area_voxels(m, cs));
-            consider_fracture_candidate(
-                bw,
-                id_a,
-                event_idx,
-                pos,
-                neg_n,
-                jn_i64,
-                patch_area_a,
-                &mut best_by_body,
-            );
+            consider_fracture_candidate(bw, ia, id_a, event_idx, pos, neg_n, jn_i64, patch_area_a);
         }
     }
 
-    if best_by_body.is_empty() {
+    if bw.scratch.constitutive.fracture_candidates.is_empty() {
         return 0;
     }
 
-    let mut candidates: Vec<FractureCandidate> = best_by_body.into_values().collect();
-    candidates.sort_by_key(|c| (Reverse(c.normal_impulse), c.body_id));
-    candidates.truncate(MAX_FRACTURES_PER_TICK);
+    bw.scratch
+        .constitutive
+        .fracture_candidates
+        .sort_unstable_by_key(|c| (Reverse(c.normal_impulse), c.body_id));
+    bw.scratch
+        .constitutive
+        .fracture_candidates
+        .truncate(MAX_FRACTURES_PER_TICK);
 
     let materials = world.materials();
+    let n_cands = bw.scratch.constitutive.fracture_candidates.len();
     let mut fractured_count = 0usize;
-    for cand in candidates {
+    for ci in 0..n_cands {
+        let cand = bw.scratch.constitutive.fracture_candidates[ci];
         if fracture_body(bw, &materials, cand) {
             fractured_count += 1;
             if cand.event_idx >= base_event && cand.event_idx < bw.contact_events.len() {
@@ -225,46 +217,42 @@ pub(crate) fn evaluate_contacts_and_fracture(
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "fracture candidate evaluation tracks manifold contact point, normal, impulse and patch area"
+    reason = "fracture candidate evaluation tracks body slot, id, manifold point, normal, impulse and patch area"
 )]
 fn consider_fracture_candidate(
-    bw: &BodyWorld,
+    bw: &mut BodyWorld,
+    idx: usize,
     id: BodyId,
     event_idx: usize,
     pos: Fixed3,
     normal: [i64; 3],
     jn_i64: i64,
     contact_area_voxels: u32,
-    best_by_body: &mut BTreeMap<BodyId, FractureCandidate>,
 ) {
-    let Some(idx) = bw.index_of(id) else {
-        return;
-    };
-    if bw.fracture_cooldown_at(idx) > 0 {
+    if bw.fracture_cooldown[idx] > 0 {
         return;
     }
-    let body = &bw.bodies()[idx];
-    let Some(threshold) = fracture_impulse_threshold(body, contact_area_voxels) else {
+    let Some(threshold) = fracture_impulse_threshold(&bw.bodies[idx], contact_area_voxels) else {
         return;
     };
     if i128::from(jn_i64) <= threshold {
         return;
     }
-    let replace = best_by_body
-        .get(&id)
-        .is_none_or(|prev| jn_i64 > prev.normal_impulse);
-    if replace {
-        best_by_body.insert(
-            id,
-            FractureCandidate {
-                body_id: id,
-                event_idx,
-                pos,
-                normal,
-                normal_impulse: jn_i64,
-                threshold,
-            },
-        );
+    let cand = FractureCandidate {
+        body_id: id,
+        event_idx,
+        pos,
+        normal,
+        normal_impulse: jn_i64,
+        threshold,
+    };
+    let cands = &mut bw.scratch.constitutive.fracture_candidates;
+    if let Some(prev) = cands.iter_mut().find(|c| c.body_id == id) {
+        if jn_i64 > prev.normal_impulse {
+            *prev = cand;
+        }
+    } else {
+        cands.push(cand);
     }
 }
 

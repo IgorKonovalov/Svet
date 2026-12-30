@@ -1,12 +1,13 @@
-//! Reusable `PhysicsScratch` buffers, capacity diagnostics and read-only state hashing /
-//! census queries on [`BodyWorld`] (ADR-0127, Plan 0219 Phase 1).
+//! Reusable `PhysicsScratch` (including `ConstitutiveScratch`) buffers, capacity diagnostics,
+//! capacity-preserving `Clone` and read-only state hashing / census queries on [`BodyWorld`]
+//! (ADR-0127, ADR-0144, Plan 0219 Phases 1–2).
 
 use std::collections::{BTreeMap, VecDeque};
 
-use svet_world::MaterialId;
 use svet_world::hash::Fnv1a;
+use svet_world::{Fixed3, MaterialId};
 
-use crate::BodyKind;
+use crate::buckle::BuckleCandidate;
 use crate::dynamics::prefab_voxel_counts;
 use crate::island::IslandScratch;
 use crate::manifold::Manifold;
@@ -14,36 +15,162 @@ use crate::manifold::world_boxes::NarrowphaseScratch;
 use crate::proxy::PropProxy;
 use crate::solver::SolverScratch;
 use crate::world::BodyWorld;
+use crate::{BodyId, BodyKind};
+
+/// Flat world-crush manifold hit sorted by `((body_b, dir_key), manifold_idx)`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RawCrushHit {
+    pub key: (BodyId, u8),
+    pub manifold_idx: usize,
+    pub j_m: i128,
+    pub m_pos: [i128; 3],
+    pub normal: [i64; 3],
+}
+
+/// Flat world-crush candidate referencing `crush_manifold_indices[idx_start..idx_end]`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FlatCrushCandidate {
+    pub body_id: BodyId,
+    pub idx_start: usize,
+    pub idx_end: usize,
+    pub pos: Fixed3,
+    pub normal: [i64; 3],
+    pub j_stop: i128,
+}
+
+/// Flat impact-fracture candidate (`0` `BTreeMap` node allocations).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FractureCandidate {
+    pub body_id: BodyId,
+    pub event_idx: usize,
+    pub pos: Fixed3,
+    pub normal: [i64; 3],
+    pub normal_impulse: i64,
+    pub threshold: i128,
+}
+
+/// Flat per-slender-body contact summary referencing `buckle_projs[proj_start..proj_end]`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FlatContactSummary {
+    pub body_id: BodyId,
+    pub total_jn: i128,
+    pub overburden_jn: i128,
+    pub pos_weighted: [i128; 3],
+    pub contact_count: u32,
+    pub proj_start: usize,
+    pub proj_end: usize,
+}
+
+/// Reusable flat sorted scratch buffers replacing per-tick `BTreeMap` and `Vec` allocations
+/// across `crush.rs`, `fracture.rs` and `buckle.rs` (Plan 0219 Phase 2).
+#[derive(Debug, Default)]
+pub(crate) struct ConstitutiveScratch {
+    pub(crate) crush_hits: Vec<RawCrushHit>,
+    pub(crate) crush_manifold_indices: Vec<usize>,
+    pub(crate) crush_candidates: Vec<FlatCrushCandidate>,
+    pub(crate) fracture_candidates: Vec<FractureCandidate>,
+    pub(crate) buckle_contacts: Vec<FlatContactSummary>,
+    pub(crate) buckle_projs: Vec<(BodyId, i64)>,
+    pub(crate) buckle_candidates: Vec<BuckleCandidate>,
+}
+
+impl Clone for ConstitutiveScratch {
+    fn clone(&self) -> Self {
+        Self {
+            crush_hits: Vec::with_capacity(self.crush_hits.capacity()),
+            crush_manifold_indices: Vec::with_capacity(self.crush_manifold_indices.capacity()),
+            crush_candidates: Vec::with_capacity(self.crush_candidates.capacity()),
+            fracture_candidates: Vec::with_capacity(self.fracture_candidates.capacity()),
+            buckle_contacts: Vec::with_capacity(self.buckle_contacts.capacity()),
+            buckle_projs: Vec::with_capacity(self.buckle_projs.capacity()),
+            buckle_candidates: Vec::with_capacity(self.buckle_candidates.capacity()),
+        }
+    }
+}
+
+impl ConstitutiveScratch {
+    pub(crate) fn allocated_bytes(&self) -> usize {
+        self.crush_hits.capacity() * size_of::<RawCrushHit>()
+            + self.crush_manifold_indices.capacity() * size_of::<usize>()
+            + self.crush_candidates.capacity() * size_of::<FlatCrushCandidate>()
+            + self.fracture_candidates.capacity() * size_of::<FractureCandidate>()
+            + self.buckle_contacts.capacity() * size_of::<FlatContactSummary>()
+            + self.buckle_projs.capacity() * size_of::<(BodyId, i64)>()
+            + self.buckle_candidates.capacity() * size_of::<BuckleCandidate>()
+    }
+}
 
 /// Reusable per-tick working buffers on [`BodyWorld`] so steady colliding steps perform `0`
 /// heap allocations after warm-up (Plan 0219).
 #[derive(Debug, Default)]
 pub(crate) struct PhysicsScratch {
     pub(crate) narrow: NarrowphaseScratch,
+    pub(crate) constitutive: ConstitutiveScratch,
     pub(crate) awake_order: Vec<usize>,
     pub(crate) bp_pairs: Vec<(usize, usize)>,
     pub(crate) next_manifolds: Vec<Manifold>,
     pub(crate) wake_seeds: Vec<usize>,
     pub(crate) wake_queue: VecDeque<usize>,
     pub(crate) woke_mask: Vec<u64>,
+    pub(crate) woken_indices: Vec<usize>,
     pub(crate) active_pairs: Vec<(Option<usize>, usize)>,
     pub(crate) solver: SolverScratch,
     pub(crate) island: IslandScratch,
+    pub(crate) last_wake_candidates: usize,
+    pub(crate) force_full_wake_rebuild: bool,
 }
 
 impl Clone for PhysicsScratch {
     fn clone(&self) -> Self {
         Self {
             narrow: self.narrow.clone(),
+            constitutive: self.constitutive.clone(),
             awake_order: Vec::with_capacity(self.awake_order.capacity()),
             bp_pairs: Vec::with_capacity(self.bp_pairs.capacity()),
             next_manifolds: Vec::with_capacity(self.next_manifolds.capacity()),
             wake_seeds: Vec::with_capacity(self.wake_seeds.capacity()),
             wake_queue: VecDeque::with_capacity(self.wake_queue.capacity()),
             woke_mask: Vec::with_capacity(self.woke_mask.capacity()),
+            woken_indices: Vec::with_capacity(self.woken_indices.capacity()),
             active_pairs: Vec::with_capacity(self.active_pairs.capacity()),
             solver: self.solver.clone(),
             island: self.island.clone(),
+            last_wake_candidates: self.last_wake_candidates,
+            force_full_wake_rebuild: self.force_full_wake_rebuild,
+        }
+    }
+}
+
+fn clone_preserving_capacity<T: Clone>(src: &Vec<T>) -> Vec<T> {
+    let mut out = Vec::with_capacity(src.capacity());
+    out.extend_from_slice(src);
+    out
+}
+
+impl Clone for BodyWorld {
+    fn clone(&self) -> Self {
+        Self {
+            bodies: self.bodies.clone(),
+            aabbs: self.aabbs.clone(),
+            hydro: self.hydro.clone(),
+            fracture_cooldown: self.fracture_cooldown.clone(),
+            waves: self.waves.clone(),
+            water_impulses: clone_preserving_capacity(&self.water_impulses),
+            rubble_bursts: clone_preserving_capacity(&self.rubble_bursts),
+            contact_events: clone_preserving_capacity(&self.contact_events),
+            manifolds: clone_preserving_capacity(&self.manifolds),
+            settings: self.settings,
+            next_id: self.next_id,
+            awake_count: self.awake_count,
+            awake_indices: clone_preserving_capacity(&self.awake_indices),
+            sleep_x: clone_preserving_capacity(&self.sleep_x),
+            sleep_prefix_max_x: clone_preserving_capacity(&self.sleep_prefix_max_x),
+            sleep_dirty: self.sleep_dirty,
+            debris_lru: self.debris_lru.clone(),
+            pending_settle: self.pending_settle.clone(),
+            prefabs: self.prefabs.clone(),
+            last_world_edit_aabb: self.last_world_edit_aabb,
+            scratch: self.scratch.clone(),
         }
     }
 }
@@ -77,12 +204,14 @@ impl BodyWorld {
     #[doc(hidden)]
     pub fn physics_scratch_bytes(&self) -> usize {
         self.scratch.narrow.allocated_bytes()
+            + self.scratch.constitutive.allocated_bytes()
             + self.scratch.awake_order.capacity() * size_of::<usize>()
             + self.scratch.bp_pairs.capacity() * size_of::<(usize, usize)>()
             + self.scratch.next_manifolds.capacity() * size_of::<Manifold>()
             + self.scratch.wake_seeds.capacity() * size_of::<usize>()
             + self.scratch.wake_queue.capacity() * size_of::<usize>()
             + self.scratch.woke_mask.capacity() * size_of::<u64>()
+            + self.scratch.woken_indices.capacity() * size_of::<usize>()
             + self.scratch.active_pairs.capacity() * size_of::<(Option<usize>, usize)>()
             + self.scratch.solver.allocated_bytes()
             + self.scratch.island.allocated_bytes()
@@ -92,15 +221,56 @@ impl BodyWorld {
     /// warm-reused scratch against cold per-tick scratch.
     #[doc(hidden)]
     pub fn reset_physics_scratch(&mut self) {
-        let force = self.scratch.narrow.force_compound_path;
+        let force_compound = self.scratch.narrow.force_compound_path;
+        let force_wake = self.scratch.force_full_wake_rebuild;
         self.scratch = PhysicsScratch::default();
-        self.scratch.narrow.force_compound_path = force;
+        self.scratch.narrow.force_compound_path = force_compound;
+        self.scratch.force_full_wake_rebuild = force_wake;
     }
 
     /// Forces 1-box bodies through the general multi-box narrowphase path, for equivalence tests.
     #[doc(hidden)]
     pub fn set_force_compound_narrowphase(&mut self, force: bool) {
         self.scratch.narrow.force_compound_path = force;
+    }
+
+    /// Forces full `bp_pairs` manifold regeneration on wake instead of incremental woken-pair
+    /// manifold generation, for Phase 2 equivalence tests.
+    #[doc(hidden)]
+    pub fn set_force_full_wake_manifold_rebuild(&mut self, force: bool) {
+        self.scratch.force_full_wake_rebuild = force;
+    }
+
+    /// Number of `sleep_x` interval candidates inspected by the most recent wake operation.
+    #[doc(hidden)]
+    pub fn last_wake_candidates_inspected(&self) -> usize {
+        self.scratch.last_wake_candidates
+    }
+
+    /// Rebuilds the cached awake index list and sleeping X-interval table whenever sleep state
+    /// or body membership changed.
+    pub(crate) fn rebuild_active_cache(&mut self) {
+        self.awake_indices.clear();
+        self.sleep_x.clear();
+        for (i, b) in self.bodies.iter().enumerate() {
+            if b.sleeping {
+                let (lo, hi) = self.aabbs[i];
+                self.sleep_x.push((lo[0], hi[0], i));
+            } else {
+                self.awake_indices.push(i);
+            }
+        }
+        self.awake_count = self.awake_indices.len();
+        self.sleep_x
+            .sort_unstable_by_key(|&(min_x, _, i)| (min_x, self.bodies[i].id));
+        self.sleep_prefix_max_x.clear();
+        self.sleep_prefix_max_x.reserve(self.sleep_x.len());
+        let mut running = i64::MIN;
+        for &(_, max_x, _) in &self.sleep_x {
+            running = running.max(max_x);
+            self.sleep_prefix_max_x.push(running);
+        }
+        self.sleep_dirty = false;
     }
 
     /// Builds a [`PropProxy`] snapshot of all currently sleeping [`BodyKind::Prop`] bodies.

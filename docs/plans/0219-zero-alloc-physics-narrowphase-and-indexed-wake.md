@@ -90,7 +90,7 @@ pub(crate) struct PhysicsScratch {
 | phase | owner | state |
 |---|---|---|
 | 1: Zero-alloc `PhysicsScratch` narrowphase, 1-box fast path, and `.unwrap()` removal | dev | done |
-| 2: Reusable constitutive scratch (`crush`, `fracture`, `buckle`) and `sleep_x`-indexed incremental wake | dev | not started |
+| 2: Reusable constitutive scratch (`crush`, `fracture`, `buckle`) and `sleep_x`-indexed incremental wake | dev | done |
 | 3: Counting-allocator zero-heap proof and exclusive `64`-body step `docs/nfr.md` §8 verification | dev | not started |
 
 ### Notes
