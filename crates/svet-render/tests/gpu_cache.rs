@@ -445,3 +445,87 @@ fn prepare_startup_active_storm_and_bouncing_lamp_zero_frame0_compiles() {
         "active-storm + bouncing-lamp rig must compile (0, 0) lazy pipelines across Frame 0..=1"
     );
 }
+
+/// Starting on `Profile::Floor` warms `P_LIGHT_RICH`, `P_LIGHT_RICH_BARE` and the probe passes
+/// (`gather`, `probe_trace`, `probe_blend`) during `Frame::prepare_startup`, so live
+/// `Floor -> High -> Rich` profile switching (including toggling the bouncing lamp on) triggers
+/// `(0, 0)` lazy main-thread pipeline compiles (Plan 0110).
+#[test]
+fn prepare_startup_floor_warms_rich_profile_switch_with_zero_lazy_compiles() {
+    let Some(adapter) = any_adapter() else {
+        return;
+    };
+    let (device, queue) = device_on(&adapter, 16 << 20, wgpu::Features::empty());
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material::named("rock"));
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &UniformSource(rock),
+        &table,
+    );
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            budget_bytes: 16 << 20,
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+        },
+    );
+    sync_world(&device, &queue, &mut gpu, &world);
+
+    let mut frame = Frame::with_sizes(&device, &queue, [64, 48], [64, 48]);
+    let floor = RenderSettings::profile(Profile::Floor);
+    frame.apply_settings(&floor);
+    let warmup = FrameWarmup {
+        entities: true,
+        ..FrameWarmup::default()
+    };
+    frame.prepare_startup(warmup, 4);
+
+    let labels: Vec<&'static str> = debug::pipeline_build_times(&frame)
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect();
+    for expected in [
+        "light",
+        "light (no entities)",
+        "light (rich)",
+        "light (rich, no entities)",
+        "probe_trace",
+        "probe_blend",
+        "gather",
+    ] {
+        assert!(
+            labels.contains(&expected),
+            "Floor prepare_startup must pre-warm {expected:?}, built: {labels:?}"
+        );
+    }
+
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 32.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 1.0,
+    };
+    let c0 = debug::compute_pipelines_created();
+    let r0 = debug::render_pipelines_created();
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+
+    let high = RenderSettings::profile(Profile::High);
+    frame.apply_settings(&high);
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+
+    let mut rich = RenderSettings::profile(Profile::Rich);
+    rich.lighting.lamp = true;
+    frame.apply_settings(&rich);
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+
+    assert_eq!(
+        (
+            debug::compute_pipelines_created() - c0,
+            debug::render_pipelines_created() - r0
+        ),
+        (0, 0),
+        "live Floor -> High -> Rich switch (with lamp on) must compile (0, 0) lazy pipelines"
+    );
+}

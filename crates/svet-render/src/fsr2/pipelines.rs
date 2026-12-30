@@ -4,8 +4,8 @@ use super::*;
 use crate::ModuleOverrides;
 use crate::frame::{
     CLOUDS_COMMON_WGSL, COMMON_WGSL, Composed, EDITS_WGSL, HITREC_WGSL, NO_OVERRIDES,
-    TONE_MAP_WGSL, WEATHER_WGSL, checked_pipeline, compose_over_for, join_with_header, joins,
-    touches,
+    TONE_MAP_WGSL, WEATHER_WGSL, checked_pipeline, compose_over_for, hf_header, join_with_header,
+    joins, module_name, touches, uses_hf_alias,
 };
 
 /// One FSR pass: its group-1 layout (group 2 for ours) and pipeline.
@@ -130,14 +130,20 @@ impl FsrPassSpec {
     ) -> Composed {
         match self.side {
             Side::Ours => compose_over_for(self.modules, overrides, shader_f16),
-            Side::Amd => join_with_header(
-                format!(
-                    "{}const HDR: bool = true;",
-                    crate::frame::hf_header(shader_f16)
-                ),
-                self.modules,
-                overrides,
-            ),
+            Side::Amd => {
+                let uses_hf = self.modules.iter().any(|m| {
+                    let text = module_name(m)
+                        .and_then(|n| overrides.get(n))
+                        .map_or(*m, String::as_str);
+                    uses_hf_alias(text)
+                });
+                let prefix = if uses_hf { hf_header(shader_f16) } else { "" };
+                join_with_header(
+                    format!("{prefix}const HDR: bool = true;"),
+                    self.modules,
+                    overrides,
+                )
+            }
         }
     }
 

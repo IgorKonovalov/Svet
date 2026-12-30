@@ -3094,3 +3094,36 @@ Moved here from `../nfr.md` §2 on 2026-12-30 so `nfr.md` holds current `v0.104.
   - `Profiler` tab (`74595597`) & replay tap (`9aa3b4e7` / `c2e4c7ea`, Plan 0193): closed **`+0.0 ms`** / `+0 allocs`, open **`+0.291 ms`** CPU p50 (`< +0.3 ms`); `gpu:thumb` **`0.004–0.006 ms`** (`< 0.06 ms`), `encode+drain` **`0.031–0.034 ms`** (`< 0.10 ms`).
   - Floating Timing HUD (`220b082e`, Plan 0186): hidden **`+0.0 ms`** / `0` polls, expanded **`+0.136 ms`** UI (`gpu:egui` **`+0.006 ms`** `< +0.10 ms`).
   - Creative belt (`0c6a9385`, Plan 0198) & `Tab::Specimens` (`bc7c5a8d3`, Plan 0199): `flythrough` `gpu:hud` **`0.0512 ms`** (`< 0.10 ms`, `0` allocs); `svet-editor` `egui` GPU **`0.040–0.042 ms`** p50 (`frame CPU` `+0.061..+0.239 ms`, `+0.000 ms` `Tab::Specimens` open delta).
+
+## Post-M10 shader math hot paths and capability-driven `SHADER_F16` ([Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md), ADR-0088, 2026-12-30)
+
+Release build (`--features profiler`, branch `plan-0110` over `ab4f12741` `v0.104.0`), ROG Zephyrus
+G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, Vulkan driver
+`615.78.08`, `1740–1755 MHz P0`, `batch-lib.sh` unbroken `exclusive` perf lock + 30-frame P0
+warmup, 1-min load `6.90–13.99` loaded: indicative; [`docs/plans/logs/0110.md`](../plans/logs/0110.md)):
+
+- **Phase 1 (`override STORE_FADING = false` + `f32` hot-path rewrites, 2-pair ABBA `ruins --shot lake --time 12:00 --settle-far --frames 120`, `1920x1080` FSR 2 scale 2; `3fe4683b6` vs `ab4f12741`):**
+
+| pass / metric (`1920x1080`) | Floor base -> kept | Floor mean delta | Rich base -> kept | Rich mean delta |
+|---|---:|---:|---:|---:|
+| `gpu:temporal` (`STORE_FADING = false` + `f32` cuts) | `0.948 -> 0.792 ms` | **`-0.156 ms` (`-16.5%`)** | `0.953 -> 0.795 ms` | **`-0.159 ms` (`-16.6%`)** |
+| `gpu:composite` | `0.285 -> 0.168 ms` | **`-0.117 ms` (`-41.1%`)** | `0.288 -> 0.168 ms` | **`-0.120 ms` (`-41.7%`)** |
+| `gpu:froxel depth` | `0.185 -> 0.130 ms` | **`-0.055 ms` (`-29.7%`)** | `0.183 -> 0.132 ms` | **`-0.051 ms` (`-27.7%`)** |
+| `march GPU p50` | `12.655 -> 12.218 ms` | **`-0.438 ms` (`-3.5%`)** | `14.588 -> 14.121 ms` | **`-0.468 ms` (`-3.2%`)** |
+
+  `STORE_FADING = false` alone contributed `-0.094 ms` (`-9.9%`) Floor / `-0.099 ms` (`-10.4%`)
+  Rich, with the remaining `temporal`/`store_read` cuts adding `-0.060 ms` (`-7.0%`). `shade`,
+  `froxel`, `froxel integrate` and `cloud_march` rewrites measured `< 5%` and were reverted.
+- **Phase 2 (capability-driven `Features::SHADER_F16` `alias hf = f16`, `+0` knobs, 2-pair ABBA `ruins --shot lake --time 12:00 --settle-far --frames 120`, `1920x1080`; `40049c1b9` vs `3fe4683b6`):**
+  Of 10 disjoint hot shaders probed, `bloom.wgsl` cleared `>= 5%` across all 3 scopes (`bloom up`
+  `-29.0%` Floor / `-31.8%` Rich, `bloom threshold` `-21.0%` / `-20.6%`, `bloom down` `-25.6%` /
+  `-22.3%`; combined `bloom` **`0.428 -> 0.315 ms` (`-26.3%`)** Floor / **`0.444 -> 0.322 ms`
+  (`-27.6%`)** Rich; pure `f16` vs `f32` attribution `-17.7%` to `-27.5%`). The other 9 passes
+  measured `< 5%` and stayed `f32`.
+- **Phase 3 (`2560x1440` Floor AB `outdoor --settle-far --frames 120`, `40049c1b9` vs `ab4f12741`):**
+  `march GPU p50` **`16.487 -> 15.784 ms`** (**`-0.703 ms`**, wall `20.342 -> 19.669 ms`:
+  `composite -0.197`, `bloom -0.191`, `temporal -0.180`, `froxel depth -0.131 ms`).
+- **Phase 4 (`enable f16;` scoped strictly to `hf`-using `bloom.wgsl` + `P_LIGHT_RICH*`/probe pre-warm in `Frame::prepare_startup`):**
+  Eliminates lazy main-thread `P_LIGHT_RICH` compiles on `Floor -> High -> Rich` switching (`0`
+  lazy pipelines) while holding warm `ShaderCache` `building the pipelines` at **`105.9 ms`**
+  (`cave` Floor), **`100.4 ms`** (`cave` Rich) and **`192.9 ms`** (`ruins` Floor, 32 passes).

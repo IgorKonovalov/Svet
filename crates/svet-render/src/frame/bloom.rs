@@ -11,9 +11,9 @@ use super::*;
 /// The bloom passes' raw source: four entry points, no constant prelude.
 pub(crate) const BLOOM_WGSL: &str = include_str!("../shaders/bloom.wgsl");
 
-/// The bloom passes' source prefixed with the precision header (`hf_header`, ADR-0088).
+/// The bloom passes' source prefixed with the precision header (`hf_header_for`, ADR-0088).
 pub(crate) fn bloom_source_for(shader_f16: bool) -> String {
-    format!("{}{BLOOM_WGSL}", hf_header(shader_f16))
+    format!("{}{BLOOM_WGSL}", hf_header_for([BLOOM_WGSL], shader_f16))
 }
 
 /// The chain's deepest level count; level `i` is `ceil(output / 2^i)`.

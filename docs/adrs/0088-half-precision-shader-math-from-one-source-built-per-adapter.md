@@ -1,6 +1,6 @@
 # ADR-0088: Half-precision shader math comes from one WGSL source, built per adapter as f16 or f32
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-30, Plan 0110)
 > **Date:** 2026-11-27
 > **Related plan(s):** [Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
 
@@ -83,4 +83,26 @@ made twice, and the two copies would drift.
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above.)_
+Accepted at Plan 0110's close (`2026-12-30`) with `+0` `RenderSettings` rows and `+0` CLI flags:
+`svet-app` and `svet-render` request `wgpu::Features::SHADER_F16` whenever the adapter exposes it,
+and `frame/compose.rs` gates `hf = f16` vs `hf = f32` on `device.features()`.
+
+- **RTX 3080 Laptop ABBA (`1080p`, `ruins --shot lake`):** Of 10 disjoint hot shaders probed,
+  `bloom.wgsl` cleared the `>= 5 %` keep bar across all three scopes (`-26.3 %` Floor / `-27.6 %`
+  Rich total; `-17.7 %` to `-27.5 %` pure `f16` vs `f32` attribution by halving `bloom_tile`
+  workgroup memory `6.4 -> 3.2 KiB` and filter register footprint), hardened against `f16`
+  overflow and subnormal FTZ via per-tap weighting and `16x` Karis weight scaling. The other 9
+  ALU/bandwidth-mixed passes (`shade`, `store_read`, `atrous`, `composite`, `froxel`,
+  `liquid_optics`, `clouds_*`) measured `< 5 %` and remained `f32`.
+- **Precision-header scoping:** Prepending `enable f16;` unconditionally to pure-`f32`
+  mega-shaders triggered a `27.4 s` NVIDIA Vulkan compile cliff on `P_LIGHT_RICH` (`shade.wgsl`).
+  `frame/compose.rs` (`uses_hf_alias` / `hf_header_for`) therefore emits `enable f16; alias hf =
+  f16;` (or `alias hf = f32;`) strictly for shaders whose resolved source references `hf`, `hf2`,
+  `hf3`, or `hf4` (`bloom.wgsl` and any hot-reloaded override using `hf*`), keeping all pure-`f32`
+  pipelines free of `enable f16;` while `ShaderCache` (ADR-0150) isolates `f32` and `f16` blobs
+  by feature bit and composed source hash.
+- **Verification:** `gpu_shader_portability` validates every composed shader under both `f32` and
+  `f16` through Naga WGSL and MSL 2.4 (ADR-0130); `gpu_shader_f16` verifies `SSIM >= 0.99`
+  (`0.999960`), max post-tonemap delta `<= 2/255` (`1/255`), `0` `NaN`/`Inf` texels and
+  `ColdReason::Key` cache isolation; and the Phase 3 Linux window confirmed zero banding, colour
+  shift or temporal flicker at `2560x1440`.
