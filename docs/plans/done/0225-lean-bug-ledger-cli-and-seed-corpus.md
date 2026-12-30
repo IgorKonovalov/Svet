@@ -1,6 +1,6 @@
 # 0225: Lean bug ledger, CLI and seed corpus
 
-> **Status:** in-progress 2026-12-30
+> **Status:** done 2026-12-30 (ephemeral single-file `docs/bugs.md` deleted on fix, `< 20 ms` `scripts/bugs.mjs` CLI/gate, 18 seeded bugs, 7 backlog defects pruned & zero-startup-read `LLM_Skills` pointers)
 > **Created:** 2026-12-30
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0153
@@ -11,7 +11,7 @@ We add a zero-ceremony, ephemeral single-file bug ledger (`docs/bugs.md`) and a 
 
 ## Context & decision
 
-Concrete defects need stable IDs and reproducible poses/paths without bloating `docs/backlog.md` (`<= 3,000` words, [Plan 0220](0220-small-residency-settle-device-lost-and-knob-cleanup.md)), polluting every agent session's startup context, or slowing fixes down with per-bug files, `fixed/` archives and mandatory standalone test gates. We adopt the single-file delete-on-fix `docs/bugs.md` ledger (`<= 8` lines/bug, monotonic `<!-- next-bug: NNNN -->` counter), on-demand `scripts/bugs.mjs list --area` filtering, silent `close-plan.mjs` cleanup, and lightweight `< 20 ms` `ci-cheap` anti-rot checks specified in [ADR-0153](../adrs/0153-ephemeral-single-file-bug-ledger-and-on-demand-cli.md).
+Concrete defects need stable IDs and reproducible poses/paths without bloating `docs/backlog.md` (`<= 3,000` words, [Plan 0220](../0220-small-residency-settle-device-lost-and-knob-cleanup.md)), polluting every agent session's startup context, or slowing fixes down with per-bug files, `fixed/` archives and mandatory standalone test gates. We adopt the single-file delete-on-fix `docs/bugs.md` ledger (`<= 8` lines/bug, monotonic `<!-- next-bug: NNNN -->` counter), on-demand `scripts/bugs.mjs list --area` filtering, silent `close-plan.mjs` cleanup, and lightweight `< 20 ms` `ci-cheap` anti-rot checks specified in [ADR-0153](../../adrs/0153-ephemeral-single-file-bug-ledger-and-on-demand-cli.md).
 
 ## Implementation phases
 
