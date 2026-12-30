@@ -1958,3 +1958,6 @@ fn default_outdoor_frame_coalesces_compute_passes_untimed_and_in_whole_frame_tim
         "per-pass breakdown must populate individual active pass durations: {per_pass_ms:?}"
     );
 }
+
+#[path = "gpu_frame/phase4.rs"]
+mod phase4;

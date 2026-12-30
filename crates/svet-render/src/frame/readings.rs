@@ -595,3 +595,17 @@ pub fn froxel_scatter_hist(frame: &Frame) -> Option<&wgpu::Texture> {
         .get()
         .map(|t| &t.scatter_hist[frame.cur])
 }
+
+/// Snapshot of `(aabb, frames_left)` currently retained in `History::dig_held` (bounded to
+/// `<= MAX_EDITS`, Plan 0218 Phase 4).
+pub fn dig_held_boxes(frame: &Frame) -> Vec<([[i32; 3]; 2], u8)> {
+    frame
+        .state
+        .history
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .dig_held
+        .iter()
+        .map(|e| (e.aabb, e.frames_left))
+        .collect()
+}

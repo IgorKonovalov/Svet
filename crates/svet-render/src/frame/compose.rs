@@ -69,6 +69,9 @@ pub(crate) const LIQUID_WAVES_WGSL: &str = include_str!("../shaders/liquid_waves
 pub(crate) const LIQUID_OPTICS_WGSL: &str = include_str!("../shaders/liquid_optics.wgsl");
 pub(crate) const LIQUID_WGSL: &str = include_str!("../shaders/liquid.wgsl");
 pub(crate) const WATER_WAVE_WGSL: &str = include_str!("../shaders/water_wave.wgsl");
+pub(crate) const WATER_BATHY_WGSL: &str = include_str!("../shaders/water_bathy.wgsl");
+pub(crate) const FALL_MAP_TRACE_WGSL: &str = include_str!("../shaders/fall_map_trace.wgsl");
+pub(crate) const PROBE_TRACE_WGSL: &str = include_str!("../shaders/probe_trace.wgsl");
 pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
 pub(crate) const SUN_TERM_WGSL: &str = include_str!("../shaders/sun_term.wgsl");
 pub(crate) const EMISSIVE_WGSL: &str = include_str!("../shaders/emissive.wgsl");
@@ -461,6 +464,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         "water_wave.wgsl",
         include_str!("../shaders/water_wave.wgsl"),
     ),
+    (
+        "water_bathy.wgsl",
+        include_str!("../shaders/water_bathy.wgsl"),
+    ),
     ("light.wgsl", include_str!("../shaders/light.wgsl")),
     ("emissive.wgsl", include_str!("../shaders/emissive.wgsl")),
     ("edits.wgsl", include_str!("../shaders/edits.wgsl")),
@@ -484,6 +491,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     (
         "probe_update.wgsl",
         include_str!("../shaders/probe_update.wgsl"),
+    ),
+    (
+        "probe_trace.wgsl",
+        include_str!("../shaders/probe_trace.wgsl"),
     ),
     ("sky_light.wgsl", include_str!("../shaders/sky_light.wgsl")),
     ("shade.wgsl", include_str!("../shaders/shade.wgsl")),
@@ -543,6 +554,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ("cloud_bsm.wgsl", include_str!("../shaders/cloud_bsm.wgsl")),
     ("weather.wgsl", include_str!("../shaders/weather.wgsl")),
     ("fall_map.wgsl", include_str!("../shaders/fall_map.wgsl")),
+    (
+        "fall_map_trace.wgsl",
+        include_str!("../shaders/fall_map_trace.wgsl"),
+    ),
     ("lightning.wgsl", include_str!("../shaders/lightning.wgsl")),
     ("precip.wgsl", include_str!("../shaders/precip.wgsl")),
     (

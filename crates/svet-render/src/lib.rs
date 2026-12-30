@@ -70,7 +70,7 @@ pub mod debug {
     pub use crate::frame::readings::*;
     pub use crate::gpu_util::{
         compute_pipelines_created, pipeline_cache_data, pipelines_finished,
-        render_pipelines_created,
+        render_pipelines_created, shader_modules_created,
     };
     pub use crate::gpu_world::readings::*;
     pub use crate::gpu_world::sun_term::{SunTermCauses, SunTileState};
@@ -144,6 +144,25 @@ pub mod internals {
         seed_free_top: i32,
     ) -> i32 {
         frame.subvoxel_run_clamp(world, seed_free_top)
+    }
+
+    /// Returns `(links_walk, links_mirror)` for compute pass `label` in `frame::PASSES`
+    /// (Plan 0218 Phase 4).
+    pub fn pass_links_walk_and_mirror(label: &str) -> (bool, bool) {
+        let spec = crate::frame::PASSES
+            .iter()
+            .find(|p| p.label == label)
+            .unwrap_or_else(|| panic!("unknown frame pass `{label}`"));
+        (
+            spec.modules.contains(&crate::frame::WALK_WGSL),
+            spec.modules.contains(&crate::frame::MIRROR_WGSL),
+        )
+    }
+
+    /// Compiles all 9 `LIGHT_MODULES` specialization variants on `frame` and returns the number
+    /// of light variants built (Plan 0218 Phase 4).
+    pub fn build_all_light_variants(frame: &crate::Frame) -> usize {
+        frame.build_all_light_variants()
     }
 
     /// Builds one render pass's pipeline as the renderer builds it (its layout, targets and

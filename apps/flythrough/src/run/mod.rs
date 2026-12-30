@@ -904,10 +904,7 @@ impl Drop for Run {
         if let Some(s) = self.stream.as_ref() {
             let rss =
                 crate::app::peak_rss_bytes().map_or_else(|| "n/a".to_owned(), |b| format!("{b} B"));
-            println!(
-                "{}; process peak RSS {rss}",
-                s.tally.residency_line(&s.latency_ms)
-            );
+            println!("{}; process peak RSS {rss}", s.residency_line());
             println!(
                 "{}",
                 s.tally.images_line(

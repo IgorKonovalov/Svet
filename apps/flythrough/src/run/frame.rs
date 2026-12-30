@@ -72,8 +72,8 @@ impl Run {
             stepped.events.evicted.len(),
         );
         self.hud.run.poll_ms.push(poll_ms);
-        stream.tick_ms.push(ms_since(self.start));
-        stream.cpu_ms.push(stepped.total_ms);
+        stream.push_tick_ms(ms_since(self.start));
+        stream.push_cpu_ms(stepped.total_ms);
         for e in &stepped.events.errors {
             eprintln!("stream: {e:?}");
         }
@@ -118,13 +118,7 @@ impl Run {
                 stream.light_evicted = s.light_evicted;
                 stream.light_refused = s.light_refused;
                 // The oldest wait in syncs, one sync per tick, as the time since that tick.
-                let n = stream.tick_ms.len();
-                let w = s.light_oldest_wait as usize;
-                stream.light_wait_ms = if w > 0 && w < n {
-                    stream.tick_ms[n - 1] - stream.tick_ms[n - 1 - w]
-                } else {
-                    0.0
-                };
+                stream.light_wait_ms = stream.light_wait_for(s.light_oldest_wait as usize);
                 (s.deferred_chunks, None)
             }
             Err(e) => (gfx.mirror.pending_chunks() as u64, Some(e)),

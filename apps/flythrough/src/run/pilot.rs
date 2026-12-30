@@ -95,7 +95,7 @@ impl Run {
                 p.origin = self.fly.camera.position + Vec3::Z * if outdoor { lift } else { 0.0 };
                 p.leg = Leg::Out;
                 p.leg_start = now();
-                p.latency_from = stream.latency_ms.len();
+                p.latency_from = stream.total_latencies();
                 let st = stream.stats.unwrap_or_else(|| stream.streamer.stats());
                 p.generated_at_takeoff = st.generated_chunks;
                 p.clip_at_takeoff = st.generated_clip;
@@ -200,7 +200,7 @@ impl Run {
                 && !gfx.mirror.is_lod(c)
         });
         p.unready_frames += u64::from(unready);
-        if let Some(&cpu) = stream.cpu_ms.last() {
+        if let Some(cpu) = stream.last_cpu_ms() {
             p.cpu_ms.push(cpu);
             for (v, &ms) in p.stages_ms.iter_mut().zip(&stream.stages_ms) {
                 v.push(ms);
@@ -319,7 +319,7 @@ impl Run {
                 st.seal_max_ns as f64 / 1e3,
             );
         }
-        let mut lat = stream.latency_ms[p.latency_from..].to_vec();
+        let mut lat = stream.latencies_since(p.latency_from);
         println!(
             "autopilot: residency latency wanted to mirrored: p95 {:.0} ms, max {:.0} ms over {} chunks (proposal 500 ms)",
             percentile(&mut lat, 95.0),
@@ -433,14 +433,10 @@ fn far_lines(
     );
     // The clip chunks still waiting for the mirror join its latencies at their age now.
     let mut waiting = [0usize; svet_world::lod::CLIP_LEVELS as usize];
-    let now_ms = stream.tick_ms.last().copied().unwrap_or(0.0);
+    let now_ms = stream.last_tick_ms().unwrap_or(0.0);
     for (&at, &(wanted, _)) in stream.clip_awaiting.iter().flatten() {
         let k = usize::from(at.level - 1);
-        let from = stream
-            .tick_ms
-            .get(wanted.max(1) as usize - 1)
-            .copied()
-            .unwrap_or(now_ms);
+        let from = stream.tick_ms_at(wanted).unwrap_or(now_ms);
         waiting[k] += 1;
         p.clip_ms[k][1].push(now_ms - from);
         if past_switch(at, eye, r_full, clip.inner_r_clip()) {
