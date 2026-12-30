@@ -432,10 +432,17 @@ fn note_edit_and_step_world_update_coarse_walkable_clip_and_frame() {
     let far_before = rig.gpu.far_stats().expect("far field active");
     assert_eq!(rig.gpu.far_pending(), far_before.pending);
     assert_eq!(rig.gpu.far_unmirrored_in_view(&rig.frame, &rig.world), 0);
+    assert!(
+        matches!(
+            *rig.world.clip(clip_at).expect("clip resident"),
+            svet_world::lod::ClipChunk::Uploaded { non_empty: true }
+        ),
+        "settled clean clip compacted to ClipChunk::Uploaded after GPU upload"
+    );
     assert_eq!(
         rig.world
-            .clip(clip_at)
-            .expect("clip resident")
+            .materialize_clip(clip_at)
+            .expect("clip materializes")
             .cell([16, 16, 15]),
         rig.rock
     );
@@ -498,11 +505,10 @@ fn note_edit_and_step_world_update_coarse_walkable_clip_and_frame() {
         {
             dig_seen = true;
         }
-        if rig
-            .world
-            .clip(clip_at)
-            .is_some_and(|c| c.cell([16, 16, 15]) == AIR)
-            && rig.gpu.clip_mirrored(clip_at)
+        if rig.world.clip(clip_at).is_some_and(|c| {
+            !matches!(c.as_ref(), svet_world::lod::ClipChunk::Uploaded { .. })
+                && c.cell([16, 16, 15]) == AIR
+        }) && rig.gpu.clip_mirrored(clip_at)
         {
             clip_updated = true;
             if dig_seen {

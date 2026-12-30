@@ -1,8 +1,6 @@
 //! What a bounded world's mirror needs reserved: its bricks' slots in whole pages of their
 //! bins, and room for digging.
 
-use std::sync::PoisonError;
-
 use svet_world::{MaterialFlags, World, layout::Brick};
 
 use super::*;
@@ -32,7 +30,7 @@ impl MirrorBudget {
             let Some(arc) = world.store().get(c) else {
                 continue;
             };
-            let chunk = arc.read().unwrap_or_else(PoisonError::into_inner);
+            let chunk = arc.read();
             for b in chunk.bricks() {
                 if let Brick::Full(p) = b {
                     bins[bin_of(slot_units(p, translucent))] += 1;

@@ -184,7 +184,7 @@ fn a_spill_file_round_trips_byte_exactly_and_checks_its_key() {
         ))
         .unwrap();
     let chunk = world.store().get(ORIGIN).unwrap();
-    let chunk = chunk.read().unwrap();
+    let chunk = chunk.read();
     let bytes = encode_spill(ORIGIN, &chunk, 1);
     let (coord, back) = decode_spill(&bytes, 1).unwrap();
     assert_eq!(coord, ORIGIN);
@@ -625,7 +625,7 @@ fn drain_cursor_into(
                     let Some(c) = world.store().get(coord) else {
                         continue;
                     };
-                    let c = c.read().unwrap();
+                    let c = c.read();
                     match bricks {
                         Bricks::WholeChunk => {
                             mirror.insert(coord, c.clone());
@@ -708,7 +708,7 @@ fn run_seeded_three_way(seed: u64) -> (u64, Vec<CursorEntry>) {
             let live = world.store().get(coord).unwrap();
             assert_eq!(
                 mirror[&coord].bricks(),
-                live.read().unwrap().bricks(),
+                live.read().bricks(),
                 "step {step} chunk {coord:?}"
             );
         }
@@ -834,6 +834,6 @@ fn seeded_three_way_writer_streamer_spill_and_cursor_reproduces_identically() {
     assert_eq!(mirror.len(), world.store().coords().len());
     for coord in world.store().coords() {
         let live = world.store().get(coord).unwrap();
-        assert_eq!(mirror[&coord].bricks(), live.read().unwrap().bricks());
+        assert_eq!(mirror[&coord].bricks(), live.read().bricks());
     }
 }

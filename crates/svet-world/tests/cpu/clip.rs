@@ -83,6 +83,7 @@ fn half_rule_matches_on_aligned_planes() {
                 let want = if lo[2] < 0 { 3 } else { AIR };
                 assert_eq!(*m, want, "{at:?}");
             }
+            ClipChunk::Uploaded { .. } => unreachable!("unreleased generate_clip fixture"),
             ClipChunk::Cells(_) => {
                 kinds[1] += 1;
                 for c in cells(0) {
@@ -621,4 +622,205 @@ fn macro_surface_defaults_to_none_and_forwards_through_wrappers() {
         MacroRidge.macro_surface([-1024, 2048], 160)
     );
     assert!(residency.world().macro_surface_epoch() >= 1);
+}
+
+fn terraced_hills_source() -> PlaneBoxSource {
+    let mut s = PlaneBoxSource::new(3);
+    for ix in -1..=1i32 {
+        for iy in -1..=1i32 {
+            let h = 16 + ((ix * 13 + iy * 7).rem_euclid(5)) * 20;
+            let lo = [ix * 96 - 32, iy * 96 - 32, 0];
+            let hi = [lo[0] + 72, lo[1] + 72, h];
+            let mat = 4 + ((ix + iy).rem_euclid(3) as MaterialId);
+            s = s.with_box(lo, hi, mat);
+        }
+    }
+    s
+}
+
+#[test]
+fn release_clean_clips_compacts_unedited_cells_by_over_85_percent_and_guards_edit_races() {
+    use svet_world::lod::ClipResidency;
+
+    let mut table = MaterialTable::new();
+    for name in ["a", "b", "rock", "m4", "m5", "m6"] {
+        table.push(Material::named(name));
+    }
+    let source = std::sync::Arc::new(terraced_hills_source());
+    let cfg = StreamConfig {
+        residency: stream::Residency {
+            r_full: 1,
+            r_lod: 1,
+            hysteresis: 1,
+            clip: Some(ClipResidency {
+                levels: CLIP_LEVELS,
+                r_clip: 2,
+                r_clip_inner: Some(2),
+                hysteresis: 1,
+                rule: MipRule::Half,
+            }),
+        },
+        workers: 2,
+        persist: persist::PersistConfig::default(),
+    };
+    let (_writer, mut residency) = World::new(&table).into_writer();
+    let world = std::sync::Arc::clone(residency.world());
+    let mut streamer = Streamer::new(std::sync::Arc::clone(&source), cfg.clone());
+    streamer.update(&[VoxelCoord([32, 32, 32])]);
+    streamer.wait_idle(&mut residency);
+
+    let cells_before = world.clip_cells_count();
+    let heap_before = world.clips_heap_bytes();
+    assert!(
+        cells_before >= 12,
+        "mixed terrain fixture must produce many Cells clips, got {cells_before}"
+    );
+
+    let uploaded_all: Vec<(ClipCoord, u64)> = world
+        .clip_coords()
+        .into_iter()
+        .filter_map(|at| world.clip_with_generation(at).map(|(_, g)| (at, g)))
+        .collect();
+
+    // Clean release compacts 100% of unedited `ClipChunk::Cells` and cuts heap bytes by >= 85%.
+    let released = world.release_clean_clips(&uploaded_all);
+    assert_eq!(released, cells_before);
+    assert_eq!(world.clip_cells_count(), 0);
+    let heap_after = world.clips_heap_bytes();
+    assert!(
+        heap_after * 100 <= heap_before * 15,
+        "World::clips heap bytes must drop by >= 85%: before={heap_before} after={heap_after}"
+    );
+    let census = world.clip_census();
+    let total_uploaded: u64 = census.iter().map(|c| c.uploaded).sum();
+    let total_cells: u64 = census.iter().map(|c| c.cells).sum();
+    assert_eq!(total_uploaded, cells_before as u64);
+    assert_eq!(total_cells, 0);
+
+    // Race guard: snapshot `(at, pre_edit_gen)` on a settled world, then apply `WorldWriter::apply`
+    // + `Streamer::note_edits` before overlay workers run and before `release_clean_clips` fires.
+    let (mut race_writer, mut race_res) = World::new(&table).into_writer();
+    let race_world = std::sync::Arc::clone(race_writer.world());
+    let mut race_streamer = Streamer::new(std::sync::Arc::clone(&source), cfg);
+    race_streamer.update(&[VoxelCoord([32, 32, 32])]);
+    race_streamer.wait_idle(&mut race_res);
+    let race_chunk = ChunkCoord([0, 0, 0]);
+    let race_l1 = ClipCoord::of_chunk(1, race_chunk);
+    assert!(matches!(
+        race_world.clip(race_l1).unwrap().as_ref(),
+        ClipChunk::Cells(_)
+    ));
+    let stale_uploaded: Vec<(ClipCoord, u64)> = race_world
+        .clip_coords()
+        .into_iter()
+        .filter_map(|at| race_world.clip_with_generation(at).map(|(_, g)| (at, g)))
+        .collect();
+
+    let carved = race_writer
+        .apply(&EditOp::sphere(
+            Fixed3::voxels([24, 24, 16]),
+            6 * FIXED_ONE,
+            Mode::Carve,
+        ))
+        .expect("carve succeeds");
+    assert!(carved.touched.contains(&race_chunk));
+    // `note_edits` marks covering L1..L5 clips dirty immediately before workers run.
+    race_streamer.note_edits(&race_world, &carved.touched);
+    let _ = race_world.release_clean_clips(&stale_uploaded);
+    for level in 1..=CLIP_LEVELS {
+        let cov = ClipCoord::of_chunk(level, race_chunk);
+        assert!(
+            !matches!(
+                race_world.clip(cov).unwrap().as_ref(),
+                ClipChunk::Uploaded { .. }
+            ),
+            "stale pre-edit generation must never compact edit-touched {cov:?}"
+        );
+    }
+}
+
+#[test]
+fn carve_and_stamp_on_compacted_l1_to_l5_clips_match_uncompacted_control_bit_for_bit() {
+    use svet_world::lod::ClipResidency;
+
+    let mut table = MaterialTable::new();
+    for name in ["a", "b", "rock", "m4", "m5", "m6"] {
+        table.push(Material::named(name));
+    }
+    let source = std::sync::Arc::new(terraced_hills_source());
+    let make_arm = || {
+        let (writer, mut residency) = World::new(&table).into_writer();
+        let world = std::sync::Arc::clone(writer.world());
+        let cfg = StreamConfig {
+            residency: stream::Residency {
+                r_full: 2,
+                r_lod: 2,
+                hysteresis: 1,
+                clip: Some(ClipResidency {
+                    levels: CLIP_LEVELS,
+                    r_clip: 2,
+                    r_clip_inner: Some(2),
+                    hysteresis: 1,
+                    rule: MipRule::Half,
+                }),
+            },
+            workers: 2,
+            persist: persist::PersistConfig::default(),
+        };
+        let mut streamer = Streamer::new(std::sync::Arc::clone(&source), cfg);
+        streamer.update(&[VoxelCoord([32, 32, 32])]);
+        streamer.wait_idle(&mut residency);
+        (writer, residency, world, streamer)
+    };
+
+    let (mut w_comp, mut r_comp, world_comp, mut s_comp) = make_arm();
+    let (mut w_ctrl, mut r_ctrl, world_ctrl, mut s_ctrl) = make_arm();
+
+    let to_release: Vec<(ClipCoord, u64)> = world_comp
+        .clip_coords()
+        .into_iter()
+        .filter_map(|at| world_comp.clip_with_generation(at).map(|(_, g)| (at, g)))
+        .collect();
+    assert!(world_comp.release_clean_clips(&to_release) > 0);
+    assert_eq!(world_comp.clip_cells_count(), 0);
+    assert!(world_ctrl.clip_cells_count() > 0);
+
+    // Apply both a carve and a prefab stamp inside `[0, 0, 0]`, touching covering L1..L5 clips.
+    let pillar = Prefab::uniform([12, 12, 12], 6);
+
+    for (writer, streamer, residency, world) in [
+        (&mut w_comp, &mut s_comp, &mut r_comp, &world_comp),
+        (&mut w_ctrl, &mut s_ctrl, &mut r_ctrl, &world_ctrl),
+    ] {
+        let e1 = writer
+            .apply(&EditOp::sphere(
+                Fixed3::voxels([20, 20, 12]),
+                10 * FIXED_ONE,
+                Mode::Carve,
+            ))
+            .unwrap();
+        streamer.note_edits(world, &e1.touched);
+        let e2 = writer.stamp(&pillar, [36, 36, 20], Rot::IDENTITY).unwrap();
+        streamer.note_edits(world, &e2.touched);
+        streamer.wait_idle(residency);
+    }
+
+    let mut dirty_coords = std::collections::BTreeSet::new();
+    for level in 1..=CLIP_LEVELS {
+        dirty_coords.insert(ClipCoord::of_chunk(level, ChunkCoord([0, 0, 0])));
+    }
+    for &at in &dirty_coords {
+        let got = world_comp.clip(at).expect("patched clip resident");
+        let want = world_ctrl.clip(at).expect("control clip resident");
+        assert!(
+            matches!(got.as_ref(), ClipChunk::Cells(_)),
+            "{at:?} must hold regenerated+patched Cells"
+        );
+        assert_eq!(
+            got, want,
+            "{at:?}: regenerated+patched clip differs from uncompacted control"
+        );
+    }
+    // Every unedited coordinate remains compacted (`0` extra `Cells` retained).
+    assert_eq!(world_comp.clip_cells_count(), dirty_coords.len());
 }

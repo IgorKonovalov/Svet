@@ -12,7 +12,7 @@ const CELL: i32 = 4;
 /// removal touch one mask; nothing in it depends on a focus, so a focus change costs nothing.
 #[derive(Debug, Default)]
 pub(super) struct PendingSet {
-    pub(super) cells: HashMap<[i32; 3], u64>,
+    pub(super) cells: HashMap<[i32; 3], u64, svet_world::hash::ChunkBuildHasher>,
     len: usize,
 }
 

@@ -266,7 +266,7 @@ pub fn config() -> StreamConfig {
 
 fn chunk_bytes(world: &World, c: ChunkCoord, key: u64) -> Option<Vec<u8>> {
     let chunk = world.store().get(c)?;
-    let chunk = chunk.read().unwrap_or_else(PoisonError::into_inner);
+    let chunk = chunk.read();
     Some(encode_spill(c, &chunk, key))
 }
 

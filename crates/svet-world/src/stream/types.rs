@@ -6,19 +6,24 @@ use super::clip::StreamView;
 use super::workers::Prepared;
 use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
 use crate::coords::ChunkCoord;
+use crate::hash::ChunkBuildHasher;
 use crate::persist::{PersistConfig, SpillError};
+
+pub(super) type ChunkMap<V> = std::collections::HashMap<ChunkCoord, V, ChunkBuildHasher>;
+pub(super) type ChunkSet = std::collections::HashSet<ChunkCoord, ChunkBuildHasher>;
+pub(super) type ClipSet = std::collections::HashSet<ClipCoord, ChunkBuildHasher>;
 
 /// The base evictions and demotions one [`super::Streamer::poll`] performs under the store's
 /// write lock (ADR-0143). Under large residency radii or sustained focus motion, `poll` scales
-/// the eviction slice up to `2048` (`EVICT_MAX_PER_POLL`) to keep pace with focus-step
+/// the eviction slice up to `8192` (`EVICT_MAX_PER_POLL`) to keep pace with focus-step
 /// departures within a sub-millisecond slice; remaining removals stay deferred in sweep order.
 pub const EVICT_PER_POLL: usize = 256;
 
 /// Upper bound on evictions and demotions one [`super::Streamer::poll`] performs when scaling
-/// its eviction slice to match focus-step departures (ADR-0143): matches half of
-/// `FeedCaps::DEFAULT.gone` (`4096`) and `GpuWorldConfig::DEFAULT_PULL_MAX` (`2048`) so one
-/// poll stays sub-millisecond and never overflows `FeedCaps::gone`.
-pub(super) const EVICT_MAX_PER_POLL: usize = 2048;
+/// its eviction slice to match focus-step departures (ADR-0143, ADR-0152): matches
+/// `FeedCaps::DEFAULT.gone` (`8192`) and half of `GpuWorldConfig::DEFAULT_PULL_MAX` (`16384`) so
+/// `r_full = 32` `96 m/s` departures drain without deferring backlogs or overflowing `FeedCaps::gone`.
+pub(super) const EVICT_MAX_PER_POLL: usize = 8192;
 
 /// The keep's cap a streamer starts with ([`super::Streamer::set_keep_cap_bytes`]): 512 MiB.
 pub const DEFAULT_KEEP_CAP_BYTES: u64 = 512 << 20;

@@ -213,8 +213,17 @@ function checkShots(root, findings) {
   }
   const shots = parsed.shots ?? {};
   const frozen = parsed.frozen ?? {};
+  const heroSpec = CURATED_SHOTS.find((s) => s.id === HERO_SHOT_ID);
   const heroRow = shots[HERO_SHOT_ID];
-  if (!heroRow || typeof heroRow.file !== "string") {
+  if (heroSpec?.frozen) {
+    if (typeof heroSpec.file !== "string" || frozen[heroSpec.file] === undefined) {
+      findings.push(
+        `docs/images/shots.json: frozen hero shot "${HERO_SHOT_ID}" (${heroSpec.file}) missing from frozen map`,
+      );
+    } else if (!existsSync(join(root, "docs", "images", heroSpec.file))) {
+      findings.push(`docs/images/${heroSpec.file}: missing frozen image file for hero "${HERO_SHOT_ID}"`);
+    }
+  } else if (!heroRow || typeof heroRow.file !== "string") {
     findings.push(`docs/images/shots.json: missing referenced shot key "${HERO_SHOT_ID}"`);
   } else if (!existsSync(join(root, "docs", "images", heroRow.file))) {
     findings.push(`docs/images/${heroRow.file}: missing image file for shot "${HERO_SHOT_ID}"`);

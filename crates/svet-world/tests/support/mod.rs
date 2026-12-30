@@ -95,7 +95,7 @@ pub fn chunks_hash(world: &World, coords: &[ChunkCoord]) -> u64 {
             .store()
             .get(*c)
             .unwrap_or_else(|| panic!("{c:?} resident"));
-        let chunk = chunk.read().unwrap();
+        let chunk = chunk.read();
         for b in chunk.bricks() {
             for i in 0..BRICK_VOXELS {
                 h.write(&b.get(i).to_le_bytes());

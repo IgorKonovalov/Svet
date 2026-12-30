@@ -409,8 +409,10 @@ impl GpuWorldConfig {
     pub const DEFAULT_LIGHT_RADIUS: i32 = crate::gpu_world::DEFAULT_LIGHT_RADIUS;
     /// Light samples [`GpuWorldConfig::new`] reserves, and the samples one chunk keeps at most.
     pub const DEFAULT_LIGHT_SAMPLES: u32 = crate::gpu_world::DEFAULT_LIGHT_SAMPLES;
-    /// Change feed entries one sync pulls at most, by default (ADR-0106).
-    pub const DEFAULT_PULL_MAX: usize = 2048;
+    /// Change feed entries one sync pulls at most, by default (ADR-0106, ADR-0152): twice
+    /// `FeedCaps::DEFAULT.gone` (`8192`) so one sync absorbs a full `r_full = 32` eviction slice
+    /// alongside concurrent worker arrivals without overflowing `FeedCaps::gone`.
+    pub const DEFAULT_PULL_MAX: usize = 16_384;
 }
 
 impl GpuWorldConfig {

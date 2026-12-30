@@ -573,7 +573,7 @@ fn level_census(
         let kind = match &clip {
             ClipChunk::Uniform(m) if *m == AIR => Kind::Air,
             ClipChunk::Uniform(_) => Kind::Solid,
-            ClipChunk::Cells(_) => Kind::Cells,
+            ClipChunk::Uploaded { .. } | ClipChunk::Cells(_) => Kind::Cells,
         };
         let ki = kind as usize;
         busy_by[ki] += busy;

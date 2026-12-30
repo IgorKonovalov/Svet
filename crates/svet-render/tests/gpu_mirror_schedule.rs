@@ -163,9 +163,8 @@ fn run(
     }
 
     if let Some(p) = plant {
-        let store = world.store().write_lock();
-        let chunk = store.get(focus).expect("the focus chunk is full");
-        let mut chunk = chunk.write().expect("chunk lock");
+        let chunk = world.store().get(focus).expect("the focus chunk is full");
+        let mut chunk = chunk.write_untracked();
         let m = if *chunk.brick(p.slot) == Brick::Uniform(3) {
             1
         } else {

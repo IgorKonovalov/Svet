@@ -163,7 +163,7 @@ pub(crate) fn collect_world_boxes_in_store(
         let Some(chunk_arc) = store.get(cc) else {
             return;
         };
-        let chunk = chunk_arc.read().unwrap_or_else(|e| e.into_inner());
+        let chunk = chunk_arc.read();
         let cv = cc.0.map(|v| i64::from(v) * ce);
         let blo = [0, 1, 2].map(|k| ((vlo[k] - cv[k]).div_euclid(be)).clamp(0, 7));
         let bhi = [0, 1, 2].map(|k| ((vhi[k] - cv[k]).div_euclid(be)).clamp(0, 7));

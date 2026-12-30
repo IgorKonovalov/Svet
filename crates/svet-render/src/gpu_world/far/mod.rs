@@ -270,6 +270,9 @@ pub(crate) struct FarState {
     flushed_uploaded_this_sync: bool,
     /// Resident far clip chunks holding at least one `LIQUID` material (Plan 0190 Phase 2).
     pub(crate) liquid_chunks: HashSet<ClipCoord>,
+    /// Uploaded clean `ClipChunk::Cells` generations awaiting column-cache flush before
+    /// compacting to `ClipChunk::Uploaded` in `World::clips` (`ADR-0152`).
+    pub(super) awaiting_release: HashMap<ClipCoord, u64>,
     stats: FarStats,
 }
 
@@ -338,7 +341,7 @@ impl FarState {
     }
 
     /// Queues clip chunk `at` for an upload; the next sync places it (`far/free.rs`).
-    fn pend(&mut self, at: ClipCoord) {
+    pub(super) fn pend(&mut self, at: ClipCoord) {
         let l = usize::from(at.level).saturating_sub(1);
         if l >= N_LEVELS {
             return;
@@ -615,6 +618,7 @@ fn slot_of(at: ClipCoord, w: i32) -> u32 {
     (u32::from(at.level) - 1) * cube + (wr[0] + w * (wr[1] + w * wr[2])) as u32
 }
 
+mod draws;
 mod flush;
 mod free;
 mod order;

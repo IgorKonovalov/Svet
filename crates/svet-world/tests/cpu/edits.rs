@@ -23,7 +23,7 @@ fn generated_solid_world_is_all_uniform() {
     );
     for c in world.store().coords() {
         let chunk = world.store().get(c).unwrap();
-        let chunk = chunk.read().unwrap();
+        let chunk = chunk.read();
         assert!(chunk.bricks().iter().all(|b| *b == Brick::Uniform(3)));
     }
 }
@@ -93,7 +93,7 @@ fn a_brick_carved_to_air_collapses() {
     assert_eq!(carve_brick(&mut writer), 512);
     assert_eq!(world.stats().full_bricks, 0);
     let chunk = world.store().get(ChunkCoord([0, 0, 0])).unwrap();
-    assert_eq!(*chunk.read().unwrap().brick(0), Brick::Uniform(0));
+    assert_eq!(*chunk.read().brick(0), Brick::Uniform(0));
 
     // After the sphere the brick is Full; emptying it collapses it and the count drops by one.
     let (mut writer, _residency) = solid3_world().into_writer();
@@ -105,7 +105,7 @@ fn a_brick_carved_to_air_collapses() {
     assert_eq!(carve_brick(&mut writer), 32);
     assert_eq!(world.stats().full_bricks, 31);
     let chunk = world.store().get(ChunkCoord([0, 0, 0])).unwrap();
-    assert_eq!(*chunk.read().unwrap().brick(0), Brick::Uniform(0));
+    assert_eq!(*chunk.read().brick(0), Brick::Uniform(0));
 }
 
 #[test]
@@ -409,7 +409,7 @@ fn seeded_op(i: usize, rng: &mut SplitMix64) -> EditOp {
 fn assert_canonical(world: &World, touched: &[ChunkCoord], op: usize) {
     for &c in touched {
         let chunk = world.store().get(c).expect("touched chunks are resident");
-        let chunk = chunk.read().unwrap();
+        let chunk = chunk.read();
         for (slot, b) in chunk.bricks().iter().enumerate() {
             let mut v = Box::new([AIR; BRICK_VOXELS]);
             b.decode(&mut v);
@@ -524,7 +524,7 @@ fn carving_only_indestructible_bricks_writes_nothing() {
     assert_eq!(world.changes(&mut cursor, usize::MAX), Default::default());
     for c in world.store().coords() {
         let chunk = world.store().get(c).unwrap();
-        let chunk = chunk.read().unwrap();
+        let chunk = chunk.read();
         assert!(!chunk.is_edited(), "{c:?}");
     }
     assert_eq!(world_hash(&world), before);
@@ -640,7 +640,7 @@ fn the_planar_kernel_matches_the_reference_over_2000_mixed_ops() {
 /// The brick at slot 0 of a one-chunk world, and its palette.
 fn brick0(world: &World) -> (Option<svet_world::packed::PackedClass>, Vec<MaterialId>) {
     let chunk = world.store().get(ChunkCoord([0, 0, 0])).unwrap();
-    let chunk = chunk.read().unwrap();
+    let chunk = chunk.read();
     let b = chunk.brick(0);
     let palette = match b {
         Brick::Full(p) => p.palette(),

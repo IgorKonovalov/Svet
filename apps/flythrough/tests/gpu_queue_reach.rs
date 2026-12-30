@@ -1804,7 +1804,7 @@ fn active_bake_ring_evicts_store_words_shells_and_sealed_with_zero_pool_leaks() 
         .filter_map(|x| {
             let c = ChunkCoord([x, 0, 0]);
             let ch = q.world.store().get(c)?;
-            let guard = ch.read().unwrap();
+            let guard = ch.read();
             Some((c, prep.prepare(c, &guard)))
         })
         .collect();

@@ -2,7 +2,7 @@
 //! changes can hide outside the box it reports.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use svet_world::layout::{Brick, Bricks, ChangeCursor, ChunkState};
 use svet_world::lod::ChunkMips;
@@ -47,7 +47,7 @@ impl Snapshot {
             let Some(chunk) = world.store().get(c) else {
                 continue;
             };
-            let chunk = chunk.read().unwrap_or_else(PoisonError::into_inner);
+            let chunk = chunk.read();
             for (slot, brick) in chunk.bricks().iter().enumerate() {
                 brick.decode(&mut buf);
                 let at = ci * CHUNK_VOXELS + slot * BRICK_VOXELS;
@@ -316,7 +316,7 @@ pub fn cells(world: &svet_world::World) -> Vec<CoarseCell> {
         let Some(chunk) = world.store().get(c) else {
             continue;
         };
-        let chunk = chunk.read().unwrap_or_else(PoisonError::into_inner);
+        let chunk = chunk.read();
         for (slot, brick) in chunk.bricks().iter().enumerate() {
             let i = cell_index(CellCoord::from(c, slot)).expect("a world chunk's cell");
             out[i] = CoarseCell::of(brick);
@@ -455,7 +455,7 @@ impl Shadow {
                     let Some(chunk) = world.store().get(c) else {
                         continue;
                     };
-                    let chunk = chunk.read().unwrap_or_else(PoisonError::into_inner);
+                    let chunk = chunk.read();
                     match e.bricks {
                         Bricks::WholeChunk => {
                             self.full.insert(c, Box::new(chunk.bricks().clone()));
@@ -508,7 +508,7 @@ impl Shadow {
         }
         for c in full {
             let chunk = world.store().get(c).expect("listed above");
-            let chunk = chunk.read().unwrap_or_else(PoisonError::into_inner);
+            let chunk = chunk.read();
             if let Some(s) = (0..CHUNK_BRICKS).find(|&s| chunk.brick(s) != &self.full[&c][s]) {
                 return Err(format!(
                     "chunk {:?} brick {s}: the reader's copy is not the world's",
@@ -564,7 +564,7 @@ pub fn world_voxel_census(world: &World) -> BTreeMap<MaterialId, u64> {
         let Some(chunk) = world.store().get(c) else {
             continue;
         };
-        let chunk = chunk.read().unwrap_or_else(PoisonError::into_inner);
+        let chunk = chunk.read();
         for brick in chunk.bricks() {
             brick.decode(&mut buf);
             for &m in &buf {

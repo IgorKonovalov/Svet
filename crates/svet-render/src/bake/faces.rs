@@ -485,18 +485,10 @@ pub(crate) fn list_world_chunk_read(
         store.get(ChunkCoord(c))
     };
     let held: [_; 6] = std::array::from_fn(neighbor);
-    let locks: Vec<_> = held
-        .iter()
-        .map(|h| {
-            h.as_ref()
-                .map(|c| c.read().unwrap_or_else(std::sync::PoisonError::into_inner))
-        })
-        .collect();
+    let locks: Vec<_> = held.iter().map(|h| h.as_ref().map(|c| c.read())).collect();
     let refs: [Option<&Chunk>; 6] = std::array::from_fn(|f| locks[f].as_deref());
     let absent = (0..6).fold(0u8, |m, f| m | u8::from(refs[f].is_none()) << f);
-    let c = chunk
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let c = chunk.read();
     Some((list_chunk_faces(&c, &refs, classes), absent))
 }
 

@@ -1,7 +1,7 @@
 //! The stream's worker pool: the shared queue the workers take jobs from, the loads from
 //! persistence or the source, the spill writes and the demotions' mips.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,7 +10,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 
 use super::clip::{ClipKey, StreamView, key_of as clip_key_of};
 use super::residency::for_neighbors_26;
-use super::types::SharedFocus;
+use super::types::{ChunkMap, ChunkSet, SharedFocus};
 use super::{Job, Key, Streamer, Tier};
 use crate::brick::Brick;
 use crate::chunk::Chunk;
@@ -132,10 +132,10 @@ pub(super) struct Queue {
     pub(super) boosted: Vec<Job>,
     /// Coords whose stale `not_surface_adj = true` entry still sits in `jobs` because a
     /// promoted copy lives in `boosted`.
-    pub(super) promoted: HashSet<ChunkCoord>,
+    pub(super) promoted: ChunkSet,
     /// Currently queued `Tier::Full` jobs in `jobs` with `not_surface_adj == true`, indexed
     /// for O(1) neighbor promotion when a surface chunk finishes.
-    pub(super) unboosted: HashMap<ChunkCoord, Key>,
+    pub(super) unboosted: ChunkMap<Key>,
     /// Bounding box of `unboosted` coords (inclusive) for O(1) rejection of distant level-3
     /// clip chunks.
     unboosted_bounds: Option<([i32; 3], [i32; 3])>,
@@ -153,6 +153,8 @@ pub(super) struct Queue {
     pub(super) full_taken: u64,
     /// The chunks LOD-only loads generated, which a full job takes as it is popped.
     pub(super) keep: Keep,
+    /// Sole-owner unedited chunks evicted on the poll thread, freed in batches on worker threads.
+    pub(super) trash: Vec<Box<Chunk>>,
     /// Lockstep ([`Streamer::set_lockstep`]): the workers take a job only while `released`.
     pub(super) lockstep: bool,
     pub(super) released: bool,
@@ -169,16 +171,19 @@ pub(super) struct Queue {
 /// so a promotion from it equals a generation.
 #[derive(Default)]
 pub(super) struct Keep {
-    chunks: HashMap<ChunkCoord, (Box<Chunk>, u64)>,
+    chunks: ChunkMap<(Box<Chunk>, u64)>,
     pub(super) bytes: u64,
 }
 
 impl Keep {
-    pub(super) fn insert(&mut self, coord: ChunkCoord, chunk: Box<Chunk>) {
+    pub(super) fn insert(&mut self, coord: ChunkCoord, chunk: Box<Chunk>) -> Option<Box<Chunk>> {
         let bytes = chunk_bytes(&chunk);
         self.bytes += bytes;
-        if let Some((_, old)) = self.chunks.insert(coord, (chunk, bytes)) {
+        if let Some((old_chunk, old)) = self.chunks.insert(coord, (chunk, bytes)) {
             self.bytes -= old;
+            Some(old_chunk)
+        } else {
+            None
         }
     }
 
@@ -196,10 +201,14 @@ impl Keep {
         self.chunks.keys().copied()
     }
 
-    /// Over `cap`, drops entries farthest first by `d2` (ties to the larger coordinate) until
-    /// the bytes are at most `cap`. Each round selects about the overshoot's worth of the
-    /// farthest entries and sorts only those, so a keep at its cap trims in linear time.
-    pub(super) fn trim(&mut self, cap: u64, d2: impl Fn(ChunkCoord) -> i64) {
+    /// Over `cap`, removes entries farthest first by `d2` (ties to the larger coordinate) into
+    /// `dropped` until `self.bytes <= cap` so the caller can deallocate outside `Mutex<Queue>`.
+    pub(super) fn trim_into(
+        &mut self,
+        cap: u64,
+        d2: impl Fn(ChunkCoord) -> i64,
+        dropped: &mut Vec<Box<Chunk>>,
+    ) {
         while self.bytes > cap {
             let mut order: Vec<(i64, ChunkCoord)> = self.coords().map(|c| (d2(c), c)).collect();
             let mean = (self.bytes / order.len() as u64).max(1);
@@ -210,7 +219,9 @@ impl Keep {
             far.sort_unstable();
             while self.bytes > cap {
                 let Some((_, c)) = far.pop() else { break };
-                self.take(c);
+                if let Some(ch) = self.take(c) {
+                    dropped.push(ch);
+                }
             }
         }
     }
@@ -221,9 +232,10 @@ impl Streamer {
     /// it now, and at 0 it empties and the LOD-only loads keep nothing.
     pub fn set_keep_cap_bytes(&mut self, bytes: u64) {
         self.shared.keep_cap.store(bytes, Ordering::Relaxed);
+        let mut dropped = Vec::new();
         lock(&self.shared.queue)
             .keep
-            .trim(bytes, |c| self.plan.d2(c));
+            .trim_into(bytes, |c| self.plan.d2(c), &mut dropped);
     }
 
     /// The keep's cap in bytes ([`Streamer::set_keep_cap_bytes`]).
@@ -238,24 +250,54 @@ impl Streamer {
         v
     }
 
-    /// Puts the LOD-only loads' generated chunks in the keep, takes the evicted chunks out of
-    /// it, then trims it to its cap.
+    /// Puts the LOD-only loads' generated chunks in the keep, takes the evicted LOD chunks out
+    /// of it, trims to its cap, and queues `trash` for worker-thread deallocation (capping
+    /// retained trash at `16_384` chunks so memory stays strictly bounded).
     pub(super) fn commit_keep(
         &mut self,
         kept: Vec<(ChunkCoord, Box<Chunk>)>,
         evict: &[(ChunkCoord, Tier)],
+        mut trash: Vec<Box<Chunk>>,
     ) {
-        let mut q = lock(&self.shared.queue);
-        if kept.is_empty() && (evict.is_empty() || q.keep.len() == 0) {
+        const TRASH_CAP: usize = 16_384;
+        let has_lod_evict = evict.iter().any(|&(_, t)| t == Tier::LodOnly);
+        if kept.is_empty() && !has_lod_evict && trash.is_empty() {
             return;
         }
-        for (coord, chunk) in kept {
-            q.keep.insert(coord, chunk);
+        let mut overflow = Vec::new();
+        let mut wake = false;
+        {
+            let mut q = lock(&self.shared.queue);
+            for (coord, chunk) in kept {
+                if let Some(old) = q.keep.insert(coord, chunk) {
+                    trash.push(old);
+                }
+            }
+            if q.keep.len() > 0 && has_lod_evict {
+                for &(coord, tier) in evict {
+                    if tier == Tier::LodOnly
+                        && let Some(ch) = q.keep.take(coord)
+                    {
+                        trash.push(ch);
+                    }
+                }
+            }
+            if !q.keep.chunks.is_empty() {
+                q.keep
+                    .trim_into(self.keep_cap_bytes(), |c| self.plan.d2(c), &mut trash);
+            }
+            if !trash.is_empty() {
+                q.trash.append(&mut trash);
+                if q.trash.len() > TRASH_CAP {
+                    overflow = q.trash.split_off(TRASH_CAP);
+                }
+                wake = !q.lockstep;
+            }
         }
-        for &(coord, _) in evict {
-            q.keep.take(coord);
+        if wake {
+            self.shared.wake.notify_all();
         }
-        q.keep.trim(self.keep_cap_bytes(), |c| self.plan.d2(c));
+        drop(overflow);
     }
 }
 
@@ -298,6 +340,8 @@ enum Work {
     Clip(ClipCoord),
     /// A popped clip job skipped as stale via [`SharedFocus`].
     SkipClip(ClipCoord),
+    /// Evicted sole-owner chunks to deallocate on a worker thread.
+    Trash(Vec<Box<Chunk>>),
 }
 
 /// Work the caller has the stream workers do on each full chunk they load (ADR-0017): a pure
@@ -438,6 +482,10 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                     continue;
                 }
                 q.running += 1;
+                if !q.trash.is_empty() {
+                    let split = q.trash.len().saturating_sub(256);
+                    break Work::Trash(q.trash.split_off(split));
+                }
                 if let Some(job) = q.io.pop_front() {
                     break Work::Spill(job);
                 }
@@ -460,7 +508,14 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 q = shared.wake.wait(q).unwrap_or_else(PoisonError::into_inner);
             }
         };
+        if let Work::Trash(batch) = work {
+            drop(batch);
+            lock(&shared.queue).running -= 1;
+            shared.finished.notify_all();
+            continue;
+        }
         let r = std::panic::catch_unwind(AssertUnwindSafe(|| match work {
+            Work::Trash(_) => unreachable!("handled above"),
             Work::SkipLoad(coord) => Done::Skipped { coord },
             Work::SkipClip(at) => Done::ClipSkipped { at },
             Work::Load(key, _, _) if shared.focus.is_stale_near(key.coord) => {
@@ -777,6 +832,7 @@ impl Queue {
             && self.demote.is_empty()
             && self.overlay.is_empty()
             && self.clip.is_empty()
+            && self.trash.is_empty()
     }
 }
 

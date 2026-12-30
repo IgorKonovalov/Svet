@@ -5,7 +5,7 @@
 
 use crate::coords::BRICK_VOXELS;
 use crate::mips::{ChunkMips, MIP_LEVELS};
-use crate::store::{World, read};
+use crate::store::World;
 
 /// FNV-1a, 64-bit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +88,7 @@ impl World {
             let Some(chunk) = self.store.get(c) else {
                 continue;
             };
-            let chunk = read(&chunk);
+            let chunk = chunk.read();
             for b in chunk.bricks() {
                 for i in 0..BRICK_VOXELS {
                     h.write(&b.get(i).to_le_bytes());
@@ -126,7 +126,7 @@ impl World {
             for v in c.0 {
                 h.write(&v.to_le_bytes());
             }
-            ChunkMips::build(&read(&chunk)).write_hash(&mut h);
+            ChunkMips::build(&chunk.read()).write_hash(&mut h);
         }
         h.finish()
     }

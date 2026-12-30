@@ -175,7 +175,6 @@ fn unedited_chunk_pages_sleeping_prop_to_vxp_across_eviction_and_demotion_and_se
             .get(host_cc)
             .unwrap()
             .read()
-            .unwrap()
             .is_edited(),
         "host chunk must start unedited"
     );
@@ -308,13 +307,7 @@ fn verify_full_eviction_on_unedited_chunk(
 ) {
     let unedited_cc = ChunkCoord([1, 0, 0]);
     assert!(
-        !world
-            .store()
-            .get(unedited_cc)
-            .unwrap()
-            .read()
-            .unwrap()
-            .is_edited(),
+        !world.store().get(unedited_cc).unwrap().read().is_edited(),
         "chunk [1, 0, 0] must be completely unedited"
     );
     let p2_id = bw

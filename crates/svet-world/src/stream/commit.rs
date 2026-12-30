@@ -18,6 +18,18 @@ pub(super) struct Absorbed {
     pub(super) overlays: Vec<(ChunkCoord, u64, Arc<ChunkMips>)>,
     /// Generated chunks of the LOD-only loads inserted, for the keep.
     pub(super) kept: Vec<(ChunkCoord, Box<Chunk>)>,
+    /// LOD-tier feed transitions deferred so the whole poll commits in one post-lock batch.
+    pub(super) lod_feed_ops: Vec<(ChunkCoord, ChunkState)>,
+    /// Sole-owner unedited chunks discarded before insertion, to be freed on worker threads.
+    pub(super) trash: Vec<Box<Chunk>>,
+}
+
+/// Output of [`Streamer::commit_residency`].
+pub(super) struct ResidencyCommitted {
+    pub(super) evict: Vec<(ChunkCoord, Tier)>,
+    pub(super) demoting: Vec<Held>,
+    pub(super) placed: Vec<ChunkCoord>,
+    pub(super) trash: Vec<Box<Chunk>>,
 }
 
 impl Streamer {
@@ -38,6 +50,8 @@ impl Streamer {
         let mut clip_skipped = Vec::new();
         let mut overlays = Vec::new();
         let mut kept = Vec::new();
+        let mut lod_feed_ops = Vec::new();
+        let mut trash = Vec::new();
         for d in done {
             match d {
                 Done::Full {
@@ -62,7 +76,7 @@ impl Streamer {
                     // A chunk that left both bands while it loaded is dropped, or goes back
                     // to persistence if it holds edits.
                     if d > keep_lod2 {
-                        self.persist(coord, chunk);
+                        self.persist_or_trash(coord, chunk, &mut trash);
                         requeue.push(coord);
                         continue;
                     }
@@ -108,7 +122,8 @@ impl Streamer {
                         if let Some(c) = stamped {
                             mips = Arc::new(ChunkMips::build(&c));
                         }
-                        world.insert_lod(coord, mips);
+                        world.put_lod(coord, mips);
+                        lod_feed_ops.push((coord, ChunkState::Lod));
                         self.plan.set_resident(coord, Tier::LodOnly);
                         ev.loaded.push((coord, Tier::LodOnly));
                         if self.keep_cap_bytes() > 0
@@ -124,13 +139,14 @@ impl Streamer {
                     if self.plan.wanted_tier(coord) != Some(Tier::Full)
                         && self.plan.d2(coord) <= keep_lod2
                     {
-                        world.insert_lod(coord, mips);
+                        world.put_lod(coord, mips);
+                        lod_feed_ops.push((coord, ChunkState::Lod));
                         self.plan.set_resident(coord, Tier::LodOnly);
                         ev.demoted.push(coord);
                     } else {
                         // Wanted full again, or out of range: the mirror still holds the
                         // full chunk it had, so report it gone.
-                        world.store.feed.gone(coord);
+                        lod_feed_ops.push((coord, ChunkState::Gone));
                         self.plan.unset_resident(coord);
                         ev.evicted.push(coord);
                         requeue.push(coord);
@@ -174,6 +190,8 @@ impl Streamer {
             clip_skipped,
             overlays,
             kept,
+            lod_feed_ops,
+            trash,
         }
     }
 
@@ -188,9 +206,9 @@ impl Streamer {
         clips: Vec<(ClipCoord, Option<ClipChunk>, Option<Prepared>)>,
         clip_skipped: Vec<ClipCoord>,
         ev: &mut StreamEvents,
-    ) -> HashSet<ClipCoord> {
+    ) -> ClipSet {
         let oracle = oracle(&self.plan);
-        let mut inserted = HashSet::new();
+        let mut inserted = ClipSet::default();
         let Some(plan) = &mut self.clip else {
             return inserted;
         };
@@ -229,6 +247,7 @@ impl Streamer {
                 q.clip.clear();
                 q.overlay.clear();
                 drop(q);
+                world.clear_coarse_clip_source();
                 for at in plan.disable() {
                     world.remove_clip(at);
                     ev.clip_evicted.push(at);
@@ -242,12 +261,11 @@ impl Streamer {
             self.generated_clip += 1;
             if let Some(ticks) = plan.arrived(at, self.plan.tick) {
                 // A result is of the chunk as generated: one the overlay rewrote has none.
-                if !overlay_into(&self.overlay, at, &mut chunk)
-                    && let Some(p) = prepared
-                {
+                let overlaid = overlay_into(&self.overlay, at, &mut chunk);
+                if !overlaid && let Some(p) = prepared {
                     ev.clip_prepared.push((at, p));
                 }
-                world.insert_clip(at, Arc::new(chunk));
+                world.insert_streamed_clip(at, Arc::new(chunk), overlaid);
                 inserted.insert(at);
                 ev.clip_loaded.push(at);
                 ev.clip_latency_ticks.push(ticks);
@@ -266,7 +284,9 @@ impl Streamer {
         world: &World,
         mut inserts: Vec<LoadedFull>,
         outside: Vec<ChunkCoord>,
-    ) -> (Vec<(ChunkCoord, Tier)>, Vec<Held>, Vec<ChunkCoord>) {
+        mut feed_ops: Vec<(ChunkCoord, ChunkState)>,
+        mut trash: Vec<Box<Chunk>>,
+    ) -> ResidencyCommitted {
         let mut evict = Vec::new();
         let mut demote = Vec::new();
         if self.plan.sweep {
@@ -319,11 +339,13 @@ impl Streamer {
         let mut demoting = Vec::new();
         let mut placed = Vec::new();
         let mut inserted_coords = Vec::with_capacity(inserts.len());
+        let mut external_bumps = 0u64;
         let needs_store_lock = !inserts.is_empty()
             || !demote.is_empty()
             || evict.iter().any(|(_, tier)| *tier == Tier::Full);
         if needs_store_lock {
-            let mut map = world.store.write_lock();
+            feed_ops.reserve(inserts.len() + evict.len());
+            let mut map = world.store.write_lock_with_ops(feed_ops);
             if !inserts.is_empty() {
                 let mut pending = crate::store::lock(&world.store.pending);
                 for (i, (coord, chunk, mut non_uniform)) in inserts.into_iter().enumerate() {
@@ -353,33 +375,52 @@ impl Streamer {
                     demoting.push((coord, chunk));
                 }
             }
+            (feed_ops, external_bumps) = map.finish_map();
         }
-        // Outside `world.store.write_lock()`: plan residency updates and LOD-map writes never
-        // hold the global chunk-store write lock (Plan 0151 Phase 1).
+        // Outside `world.store.write_lock()`: plan residency updates, single-lock LOD-map drops
+        // and the single batched ChangeFeed commit never hold `chunks.write()` (Plan 0151, ADR-0152).
+        let mut promoted_lods = Vec::new();
         for (coord, non_uniform) in inserted_coords {
-            self.plan.set_resident(coord, Tier::Full);
-            self.plan.set_surface(coord, non_uniform);
-            // A promotion: the insert moved the chunk's index entry to `Full`.
-            world.drop_lod(coord);
+            let prev = self.plan.set_resident(coord, Tier::Full);
+            if non_uniform {
+                self.plan.set_surface(coord, true);
+            } else if prev == Some(Tier::Full) {
+                self.plan.set_surface(coord, false);
+            }
+            if prev == Some(Tier::LodOnly) {
+                // A promotion: the insert moved the chunk's index entry to `Full`.
+                promoted_lods.push(coord);
+            }
         }
+        let mut evicted_lods = Vec::new();
         for &(coord, tier) in &evict {
             if tier != Tier::Full {
-                world.remove_lod(coord);
+                evicted_lods.push(coord);
             }
             self.plan.unset_resident(coord);
         }
-        // Outside the map lock: persisting reads each chunk's flag under its own lock.
+        world.drop_lods_batch(&promoted_lods, &evicted_lods, &mut feed_ops);
+        if !feed_ops.is_empty() || external_bumps > 0 {
+            world.store.feed.apply_batch(&feed_ops, external_bumps);
+        }
+        // Outside the map lock: persisting reads each chunk's flag under its own lock, and
+        // sole-owner unedited chunks go to `trash` for worker-thread deallocation.
         for (coord, chunk) in removed {
-            self.persist(coord, chunk);
+            self.persist_or_trash(coord, chunk, &mut trash);
         }
         for (coord, chunk) in &demoting {
-            self.persist(*coord, chunk.clone());
+            self.persist_or_trash(*coord, chunk.clone(), &mut trash);
             // Neither in the store nor LOD-only until its mips arrive; the mirror keeps the
             // full chunk it has meanwhile.
             self.plan.unset_resident(*coord);
             self.plan.in_flight.insert(*coord, Tier::LodOnly);
         }
-        (evict, demoting, placed)
+        ResidencyCommitted {
+            evict,
+            demoting,
+            placed,
+            trash,
+        }
     }
 
     /// Queues the spill writes now due and the demotions' mips, then the loads of chunks
@@ -436,7 +477,7 @@ impl Streamer {
 
 /// Writes every overlay entry under clip chunk `at` over its cells, in chunk order.
 pub(super) fn overlay_into(
-    overlay: &HashMap<ChunkCoord, Overlaid>,
+    overlay: &ChunkMap<Overlaid>,
     at: ClipCoord,
     chunk: &mut ClipChunk,
 ) -> bool {

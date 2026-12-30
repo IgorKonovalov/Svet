@@ -2,11 +2,6 @@
 
 Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0214`, `0217`, `0224`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
-## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
-
-In window `0154` Run 3 (`--source ruins --time 17:15 --aerial 50`, still `~/Work/svet-live-archive/owner-stills/plan-0154/0154-p4-black-sky-and-haze-glow.jpg`), changing one profile-tracked setting (`1 off profile` in HUD) turned the entire sky background pitch black (`#000000`) while `sky_aerial`'s forward-scatter sun glow and direct terrain lighting stayed bright. Points to `sky_view_lut` reading zero/NaN or not re-dispatching after a live `RenderSettings` / `Tab` mutation while `sky_on()` and `SKY_AERIAL` remain active.
-**Pick up:** sweep every profile-tracked `RenderSettings` row under `sky_on() + SKY_AERIAL` in a headless lavapipe test to reproduce and fix `SkyState` / `composite.wgsl` (still unfixed after `v0.100.0` / [Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md)).
-
 ## Projected world-space decals without material-row multiplication (owner, 2026-12-19)
 
 Transient scorch, blood, crack, impact and chalk marks cannot multiply `MaterialTable` rows (`stone x {clean, cracked, charred, bloody}`) or mutate `svet-world` hashes and `bake::Store` blocks. Maintain a bounded ring buffer of oriented world-space decal boxes (`pos, basis, half_extents, pattern_id, albedo/roughness delta, fade`) evaluated in `composite.wgsl` against `hit_pos_in` and `hit_info_in` with zero `svet-world` writes.
@@ -16,16 +11,6 @@ Transient scorch, blood, crack, impact and chalk marks cannot multiply `Material
 
 With red-first water absorption ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)), canyon haze (`HAZE_PEAK = 50.0`, [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md)), per-crown foliage variation ([Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)), wildflower accents ([Plan 0127](../plans/done/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)) and humidity haze ([Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)) shipped, what remains is per-scene TOML atmosphere/look preset files layered over `ADR-0055` profiles and an optional `4x` angular sun disc for golden-hour aerial backlight.
 **Pick up:** owner look window (ripe now; [Plan 0073](../plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) closed).
-
-## A narrow far-normal band stalls the bake queue (architect, 2026-12-06)
-
-`--far-normal 0,0.01` placed every in-view chunk into `bake/queue/tiers.rs`'s near band and stalled post-pre-roll job opening for 320 frames (`docs/plans/logs/0033.md`, A-1). Unread whether `--far-normal 0,0` (`face` look) stalls past light reach or whether bake tiers should decouple from `--far-normal`.
-**Pick up:** next plan touching `bake/queue/tiers.rs`, or immediately if a consumer runs `face` look outdoors.
-
-## A `Uniform` emitter brick gives no light samples (2026-11-13)
-
-`crates/svet-render/src/gpu_world/emitters.rs` (`scan_masks`) extracts `LightSample`s from `Brick::Full` masks only, so an `8x8x8` `Brick::Uniform` made entirely of an emissive material emits zero candidate samples on its exposed faces toward adjacent air bricks.
-**Pick up:** before shipping scenes with solid `>= 8^3` emissive blocks or lava pools.
 
 ## Per-source indirect light (2026-10-22, reaffirmed 2026-11-04)
 
@@ -46,11 +31,6 @@ Bounce light restricted to chosen sources (torches, campfires, dungeon braziers;
 
 [Plan 0037](../plans/done/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) (Night Sky Part 1) builds flux-conserving stars, procedural Milky Way, phased moon with maria, 3D moonlight shadows, sky bodies, airglow in `sky_view`/`E_sky` and the Purkinje night tint. Deferred to Part 2: the `90–320 km` 3D marched emissive aurora curtain shell (`aurora.wgsl`, quarter-res temporal history reusing [Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md)'s amortised update/reconstruction and cloud-occlusion skip) plus a hemisphere `night_light` map feeding `E_sky` and `cloud_sky`.
 **Pick up:** ready now (Clouds 1 shipped in [Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)) so aurora shares cloud reconstruction and occlusion cleanly.
-
-## Thin exterior wall bright floor seam from 8-voxel brick-straddling interpolation (owner, 2026-12-21, window `0176`)
-
-Observed during Plan `0176` Phase 4 re-check pass (`~/Work/svet-live-archive/owner-stills/plan-0176/0176-p4-recheck-pass-wall-seam.jpg`, pre-existing and independent of Plan `0176`): along the outer castle church aisles where an `8`-voxel `bake::Store` brick straddles a thin exterior wall, `store_read.wgsl`'s 2x2 bilinear cell interpolation blends bright outside sky visibility from the exterior side of the wall onto the interior floor margin, leaving a thin bright seam along the wall base.
-**Pick up:** next `bake::Store` light-leak or interior-boundary pass (visibility/occlusion-gated tap rejection or `4`-voxel cell fallback on exterior-straddling bricks).
 
 ## Zoom-gated per-voxel face bevels (`fwidth`-driven, `@jj3maj`, 2026-12-23)
 
@@ -76,11 +56,6 @@ From the `2026-12-23` `georgevibing/raysynapse` teardown (`docs/hdr-display.md`)
 
 From the `2026-12-25` `@FrostPunchDev` Neushade reference (`~/Work/svet-live-archive/owner-stills/references/ref-neushade-frostpunchdev-2026-12-25-f{1,3}.jpg`) and NVIDIA's NRC -> SHARC (Spatial Hash Radiance Cache) progression: `bake::Store` (`ADR-0046`, `ADR-0070`, `ADR-0131`) bakes 1-bounce static emissive + chromatic sky visibility and `probe_update.wgsl` (`ADR-0023`) bounces `LIGHT_BOUNCE` analytic list lights only, so bright sunlit floor patches in castle/Notre-Dame naves, canyon overhangs and cave mouths do not bounce diffuse colour (`albedo * E_direct`) onto shadowed walls, ceilings or tumbling `svet-physics` bodies. Skip inline neural MLPs (`coop-vec` hardware lock-in and continuous SGD at-rest weight jitter) and accumulate `albedo * (E_sun * kv + E_store + prev_cache)` in a fixed-size portable WGSL 64-bit `(quantized_pos, normal_octant)` spatial hash table (`~4–16 MiB`, SHARC analog, pre-filtering nearby point/beam $1/h$ singularities with R3V's compact $C^1$ kernel $K_R$ below) or a second-bounce `ADR-0023` probe/store feed, freezing converged cells once sample age reaches a steady cap (`STEADY_FREEZE_MASK` rule, `ADR-0082`) and resetting age only on local edits, sun steps or nearby awake `svet-physics` motion.
 **Pick up:** alongside [Per-source indirect light](#per-source-indirect-light-2026-10-22-reaffirmed-2026-11-04) when sunlit interiors, cave mouths or dynamic `svet-physics` rooms need multi-bounce diffuse colour bleeding.
-
-## Rare transient full-white or full-black sky flash during high-speed turbo flight (owner, 2026-12-26, window 0183)
-
-During `Shift+Ctrl` `32x` (`96 m/s`) turbo flight in `--source beach` (`svet live session 2` Run 1), the sky portion of the viewport rarely flashed pure white or pure black for a moment while terrain stayed intact. Audit `SkyLuts` (`sky_view` / `sky_aerial` camera-altitude or sun-angle parameter edge cases, `0.0 / 0.0` `NaN` propagation into sky pixels, or uninitialized/mid-write LUT bind during rapid altitude transitions) and `AutoExposure` histogram clamping under extreme sky luminance spikes.
-**Pick up:** next `svet-render` sky / atmosphere pass or standalone bug spike.
 
 ## Indoor small-aperture cathedral and cavern `bake::Store` Monte-Carlo variance and portal guidance (owner, 2026-12-27, session 4 Run 7)
 

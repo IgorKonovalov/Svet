@@ -306,9 +306,7 @@ fn showcase_vector() {
                     let mut one = Chunk::default();
                     source.chunk(c, &mut one);
                     let resident = world.store().get(c).expect("resident");
-                    let resident = resident
-                        .read()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let resident = resident.read();
                     assert!(
                         one.bricks() == resident.bricks(),
                         "chunk {:?} differs generated alone",
@@ -350,9 +348,7 @@ fn outdoor_vector() {
                     let mut one = Chunk::default();
                     source.chunk(c, &mut one);
                     let resident = world.store().get(c).expect("resident");
-                    let resident = resident
-                        .read()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let resident = resident.read();
                     assert!(
                         one.bricks() == resident.bricks(),
                         "chunk {:?} differs generated alone",
@@ -385,9 +381,7 @@ fn forest_vector() {
     let mut trees = [0u64; 2];
     for &c in &coords {
         let chunk = world.store().get(c).expect("resident");
-        let chunk = chunk
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let chunk = chunk.read();
         for b in chunk.bricks() {
             for i in 0..BRICK_VOXELS {
                 match b.get(i) {
@@ -414,9 +408,7 @@ fn forest_vector() {
                     let mut one = Chunk::default();
                     source.chunk(c, &mut one);
                     let resident = world.store().get(c).expect("resident");
-                    let resident = resident
-                        .read()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let resident = resident.read();
                     assert!(
                         one.bricks() == resident.bricks(),
                         "chunk {:?} differs generated alone",
@@ -735,6 +727,13 @@ fn nepal_vector() {
                         h.write(&[1]);
                         h.write(&ma.to_le_bytes());
                     }
+                    (
+                        Some(ClipChunk::Uploaded { non_empty: a }),
+                        Some(ClipChunk::Uploaded { non_empty: b }),
+                    ) => {
+                        assert_eq!(a, b, "seed {seed} L{level} uploaded mismatch");
+                        h.write(&[3, u8::from(*a)]);
+                    }
                     (Some(ClipChunk::Cells(ca)), Some(ClipChunk::Cells(cb))) => {
                         let ha = chunk_hash(ca);
                         let hb = chunk_hash(cb);
@@ -807,7 +806,7 @@ fn crystals_vector() {
         let mut present = [false; 24];
         for coord in ext.coords() {
             let chunk = w1.store().get(coord).expect("chunk resident");
-            let guard = chunk.read().expect("read chunk");
+            let guard = chunk.read();
             for b in guard.bricks() {
                 match b {
                     svet_world::layout::Brick::Uniform(m) => present[usize::from(*m)] = true,
