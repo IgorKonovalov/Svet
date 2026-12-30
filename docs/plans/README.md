@@ -16,7 +16,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 |------|-------|--------|-----------------|
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | Post-M10 shader math hot paths and f16 | approved 12-25 | M7/M10, ADR-0088 (proposed). Post-M10 Look: `override TABLE_FADING`, `f32` algebra & capability `SHADER_F16` (`>= 5%` RTX). +0 knobs. |
 | [0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) | Sub-voxel foliage fringes, hanging vines and crown wind | approved 12-19 | M10, ADR-0129 (proposed). After 0127: 3D leaf tufts, hanging vines, crown wind & `Rich` dapple. +1 flag. |
-| [0213](0213-lean-lane-bootstrap-target-budget-and-sparse-docs.md) | Lean lane bootstrap, target budget and sparse docs | approved 12-29 | M7 lane infra. Live lane caps, capped `tip` docs, unpacked DWARF, soft `16 GiB` `target/` budget with opt-out, `lane.sh new` sparse docs & closed logs. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence

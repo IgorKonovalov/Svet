@@ -921,10 +921,10 @@ Vulkan NVIDIA `615.78.08`, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 
 - **Steady-state VRAM (`+0 B` met):** `frame targets` **`636,628,188 B`** (`636.6 MB`, matching
   pre-Plan-0212 Rich `ruins`), `mirror` **`3,489,449,536 B`** allocated.
 
-## Unpacked split DWARF, zlib skeleton sections & soft `target/` budget ([Plan 0213](../plans/0213-lean-lane-bootstrap-target-budget-and-sparse-docs.md), over `0f2d0be35`, 2026-12-30)
+## Unpacked split DWARF, zlib skeleton sections & soft `target/` budget ([Plan 0213](../plans/done/0213-lean-lane-bootstrap-target-budget-and-sparse-docs.md), over `0f2d0be35`, 2026-12-30)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, 16 threads, 30 GiB, `mold` + `clang`,
-`sccache 0.21.0` at `20 GiB`, [`docs/plans/logs/0213.md`](../plans/logs/0213.md)):
+`sccache 0.21.0` at `20 GiB`, [`docs/plans/logs/0213.md`](../plans/done/logs/0213.md)):
 
 - **Linked Linux debug test binary sizes (`>= 40 %` shrink met):**
   - Bare `-C split-debuginfo=unpacked` under `[profile.dev]` `debug = "line-tables-only"` moved
@@ -945,3 +945,5 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, 16 threads, 30 GiB, `m
   - Sparse `plan-*` worktree (`git sparse-checkout set --no-cone '/*' '!/docs/plans/done/' '!/docs/reviews/' '!/docs/images/' '!/site/'` after migrating `168` closed logs to `docs/plans/done/logs/`) skips **`491` tracked files (`23,881,588 B`, `23.88 MB` / `22.78 MiB`)**, dropping tracked `docs/` on disk from `26,396,983 B` (`26.40 MB`) to **`3,242,250 B` (`3.24 MB`, `-87.7 %`)** and seeding all `8` unchanged `target/guests/*.wasm` artifacts in `< 10 ms`.
   - Fresh `lane.sh new` + `lane.sh phase` + `lane.sh tip` cycle on a single-track engine crate (`crates/svet-sim`, compiling `12` workspace packages including `svet-render`, `flythrough`, `svet-editor`, `castle`, `notre-dame`, `svet-tester`, doctests, sole tests and `cargo doc --no-deps`): total `target/` reads **`3.51 GiB` (`3,765,776,183 B`, `3.77 GB` — met `~3–7 GB`, down from `28–43 GB`)** with **`0` `wasmtime`/`cranelift` artifacts** compiled.
   - `node scripts/ci-cheap.mjs --no-cargo` passes all **`23/23` steps in `2.2 s` (`< 2.5 s` met)** in both full and sparse `plan-*` worktrees.
+- **Close gate (`f82d82968`, `perf-lock.sh exclusive`, `SVET_GATE_OK=1 SVET_REQUIRE_SOFTWARE_ADAPTER=1`, Ryzen 9 5900HS uncapped, quiet start `load 0.14 -> 2.68`, CPU `50 -> 88 C`):**
+  `cargo nextest run --workspace --profile gate` passed **`2,929 / 2,929`** (`189` skipped) in **`1,841.7 s`** (`89.3 min` serial; `108` pre-existing tests `> 10 s`, `+0` tests added by Plan 0213; over the `19 min` line from `+635` tests added across Plans `0166`–`0212` since `989079bb`'s `1,109.8 s` at `2,294` tests); `--sole --since main` passed **`7/7`** in `71.2 s`; `lane-run.sh` soft `16 GiB` budget pruned **`6.77 GiB` (`6,930 MiB`)** and **`4.09 GiB` (`4,192 MiB`)** of superseded duplicate hashes on root `target/`; full `ci-cheap.mjs` (`24/24` in `39.1 s`), `clippy`, doctests, `fmt`, and `cargo deny check` exited `0`.
