@@ -131,6 +131,8 @@ impl Frame {
                 Res::Tex(&t.vis),
                 Res::Tex(&t.spec),
                 Res::Buf(&self.sky.irradiance),
+                Res::Buf(&self.subvoxel.hit_uniform),
+                Res::Buf(self.subvoxel.hit_data_buffer()),
             ],
         );
         let temporal_bind = self.binds.io(

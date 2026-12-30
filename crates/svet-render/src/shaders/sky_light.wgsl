@@ -13,6 +13,200 @@ const KEY_RAY_LEN: f32 = 1.0e6;
 
 @group(1) @binding(1) var cloud_bsm_in: texture_2d<f32>;
 
+// Sub-brick ring uniform + storage buffer bound on `P_LIGHT` group 2 bindings 8 and 9 for
+// `Profile::Rich` (`SV_MODE_DAPPLE`, bit 2 of `origin_mode.w`) near `4^3` macro-occupancy
+// shadow dapple (`ADR-0129`, `ADR-0090`, `Plan 0174 Phase 3`).
+struct SvShadowUniform {
+    origin_mode: vec4<i32>,
+    cam_radius: vec4<f32>,
+    taper: vec4<f32>,
+    pool_info: vec4<u32>,
+    box_min: vec4<i32>,
+    cam_brick: vec4<i32>,
+    wind_params: vec4<f32>,
+    wind_time: vec4<f32>,
+    push_origin: vec4<f32>,
+};
+
+@group(2) @binding(8) var<uniform> sv_shadow: SvShadowUniform;
+@group(2) @binding(9) var<storage, read> sv_shadow_data: array<u32>;
+
+const SV_SHADOW_CROWN_MID: u32 = 0xFFFFFFFEu;
+
+fn sv_shadow_dir_idx(b: vec3<i32>) -> u32 {
+    let x = u32(b.x & 127);
+    let y = u32(b.y & 127);
+    let z = u32(b.z & 31);
+    return x + 128u * (y + 128u * z);
+}
+
+fn sv_shadow_macro_bit(macro_lo: u32, macro_hi: u32, mc: vec3<i32>) -> bool {
+    if (any(mc < vec3<i32>(0)) || any(mc > vec3<i32>(3))) {
+        return false;
+    }
+    let mb = u32(mc.x + 4 * (mc.y + 4 * mc.z));
+    if (mb < 32u) {
+        return ((macro_lo >> mb) & 1u) != 0u;
+    }
+    return ((macro_hi >> (mb - 32u)) & 1u) != 0u;
+}
+
+// Low-frequency coherent crown sway matching `subvoxel_walk.wgsl::svw_crown_bough_disp` so
+// `Rich` dappled leaf shadows gently drift in sync with overhead swaying crowns (`0` at wind 0).
+fn sv_shadow_crown_disp(world_xyz: vec3<f32>, time_s: f32) -> vec2<f32> {
+    let strength = sv_shadow.wind_params.z;
+    if (strength <= 0.0) {
+        return vec2<f32>(0.0);
+    }
+    let dir = sv_shadow.wind_params.xy;
+    let perp = vec2<f32>(-dir.y, dir.x);
+    let k = sv_shadow.wind_params.w * 0.55;
+    let speed = sv_shadow.wind_time.x;
+    let pos_m = world_xyz * params.voxel_size;
+    let u = dot(pos_m.xy, dir);
+    let v = dot(pos_m.xy, perp);
+    let phase1 = k * (u - 0.68 * speed * time_s) + 0.45 * sin(0.5 * k * v) + 0.14 * pos_m.z;
+    let gust1 = 0.5 + 0.5 * sin(phase1);
+    let phase2 = 1.65 * k * (u - 0.92 * speed * time_s) + 0.85 * k * v + 1.1;
+    let gust2 = 0.5 + 0.5 * sin(phase2);
+    let sway = 0.25 + 0.55 * gust1 + 0.20 * gust2;
+    let amp = min(strength * 0.095, 1.05);
+    var disp = dir * (amp * sway);
+    let dlen = length(disp);
+    if (dlen > 1.25) {
+        disp *= 1.25 / dlen;
+    }
+    return disp;
+}
+
+// `Profile::Rich` near-camera `4^3` macro-occupancy shadow dapple walk (`Plan 0174 Phase 3`).
+// Uses explicit `if` guards (never `select` over storage reads) so `Floor`/`Portable` shadow
+// rays (`(origin_mode.w & 4) == 0`) execute `0` reads of `sv_shadow_data` and `0` steps in
+// `VIEW_STEPS`. Never touches the `32^3` fine occupancy bitmask.
+fn sv_shadow_dapple(o: vec3<f32>, d: vec3<f32>, max_t: f32) -> f32 {
+    if ((sv_shadow.origin_mode.w & 4) == 0) {
+        return 1.0;
+    }
+    let vox_m = max(params.voxel_size, 1e-4);
+    let r_fol = sv_shadow.taper.w;
+    let r_vine = sv_shadow.push_origin.w;
+    let r_dapple_m = max(r_fol, r_vine);
+    if (r_dapple_m <= 0.0 || max_t <= 1.6) {
+        return 1.0;
+    }
+    let reach_m = r_dapple_m + 12.0;
+    let to_cam_m = (o - sv_shadow.cam_radius.xyz) * vox_m;
+    if (dot(to_cam_m, to_cam_m) > reach_m * reach_m) {
+        return 1.0;
+    }
+    let orig = sv_shadow.origin_mode.xyz;
+    let dir_hi = orig + vec3<i32>(128, 128, 32);
+    let r_in_b = i32(ceil(r_dapple_m / (8.0 * vox_m))) + 1;
+    let b_lo = max(orig, sv_shadow.cam_brick.xyz - vec3<i32>(r_in_b));
+    let b_hi = min(dir_hi, sv_shadow.cam_brick.xyz + vec3<i32>(r_in_b + 1));
+    if (any(b_lo >= b_hi)) {
+        return 1.0;
+    }
+    let bmin = vec3<f32>(b_lo * 8);
+    let bmax = vec3<f32>(b_hi * 8);
+    let moving = d != vec3<f32>(0.0);
+    let inv = select(vec3<f32>(BIG), 1.0 / d, moving);
+    let ta = (bmin - o) * inv;
+    let tb = (bmax - o) * inv;
+    let tmin = min(ta, tb);
+    let tmax = max(ta, tb);
+    let t0 = max(max(max(tmin.x, tmin.y), tmin.z), 1.6);
+    let t1 = min(min(min(tmax.x, tmax.y), tmax.z), min(max_t, reach_m / vox_m));
+    if (t1 <= t0) {
+        return 1.0;
+    }
+
+    let up = d > vec3<f32>(0.0);
+    let step_i = select(vec3<i32>(-1), vec3<i32>(1), up);
+    let p0 = o + d * t0;
+    var b = clamp(vec3<i32>(floor(p0 * 0.125)), b_lo, b_hi - vec3<i32>(1));
+    let b_bound = vec3<f32>(b + select(vec3<i32>(0), vec3<i32>(1), up)) * 8.0;
+    var t_max_b = select(vec3<f32>(BIG), (b_bound - o) * inv, moving);
+    let t_delta_b = select(vec3<f32>(BIG), abs(8.0 * inv), moving);
+    var t_b = t0;
+    var tau = 0.0;
+    let slot_words = sv_shadow.pool_info.x;
+    let has_wind = sv_shadow.wind_params.z > 0.0;
+
+    for (var step = 0; step < 24; step++) {
+        if (t_b >= t1 || tau >= 2.4 || any(b < b_lo) || any(b >= b_hi)) {
+            break;
+        }
+        let bx = t_max_b.x <= t_max_b.y && t_max_b.x <= t_max_b.z;
+        let by = !bx && t_max_b.y <= t_max_b.z;
+        let t_next_b = select(select(t_max_b.z, t_max_b.y, by), t_max_b.x, bx);
+        let entry = sv_shadow_data[SUBVOXEL_DIR_BASE + sv_shadow_dir_idx(b)];
+        if (COUNT_STEPS) {
+            loads += 1u;
+            walk_steps += 1u;
+        }
+        if (entry != 0u && entry < SV_SHADOW_CROWN_MID) {
+            let slot_base = SUBVOXEL_POOL_BASE + (entry - 1u) * slot_words;
+            let brick_meta = sv_shadow_data[slot_base + 3u];
+            if (COUNT_STEPS) {
+                loads += 0x10001u;
+            }
+            if ((brick_meta & 6u) != 0u) {
+                let macro_lo = sv_shadow_data[slot_base + 0u];
+                let macro_hi = sv_shadow_data[slot_base + 1u];
+                if (COUNT_STEPS) {
+                    loads += 0x20002u;
+                }
+                if ((macro_lo | macro_hi) != 0u) {
+                    let b_org = vec3<f32>(b * 8);
+                    let b_dist_m = length(b_org + 4.0 - sv_shadow.cam_radius.xyz) * vox_m;
+                    var fade = 0.0;
+                    if ((brick_meta & 2u) != 0u) {
+                        fade = max(fade, clamp((r_fol - b_dist_m) * 0.25, 0.0, 1.0));
+                    }
+                    if ((brick_meta & 4u) != 0u) {
+                        fade = max(fade, clamp((r_vine - b_dist_m) * 0.25, 0.0, 1.0));
+                    }
+                    if (fade > 0.01) {
+                        var o_m = o;
+                        if (has_wind) {
+                            let w_off = sv_shadow_crown_disp(b_org + 4.0, sv_shadow.wind_time.y);
+                            o_m = vec3<f32>(o.x - w_off.x, o.y - w_off.y, o.z);
+                        }
+                        let t_m_end = min(t_next_b, t1);
+                        let p_m0 = (o_m + d * t_b - b_org) * 0.5;
+                        var mc = clamp(vec3<i32>(floor(p_m0)), vec3<i32>(0), vec3<i32>(3));
+                        let m_bound = b_org + vec3<f32>(mc + select(vec3<i32>(0), vec3<i32>(1), up)) * 2.0;
+                        var t_max_m = select(vec3<f32>(BIG), (m_bound - o_m) * inv, moving);
+                        let t_delta_m = select(vec3<f32>(BIG), abs(2.0 * inv), moving);
+                        var t_m = t_b;
+                        let cell_tau = 0.58 * fade;
+                        for (var m_step = 0; m_step < 10; m_step++) {
+                            if (t_m >= t_m_end || tau >= 2.4 || any(mc < vec3<i32>(0)) || any(mc > vec3<i32>(3))) {
+                                break;
+                            }
+                            if (sv_shadow_macro_bit(macro_lo, macro_hi, mc)) {
+                                tau += cell_tau;
+                            }
+                            let mx_m = t_max_m.x <= t_max_m.y && t_max_m.x <= t_max_m.z;
+                            let my_m = !mx_m && t_max_m.y <= t_max_m.z;
+                            let mmask = vec3<bool>(mx_m, my_m, !mx_m && !my_m);
+                            t_m = select(select(t_max_m.z, t_max_m.y, my_m), t_max_m.x, mx_m);
+                            mc += select(vec3<i32>(0), step_i, mmask);
+                            t_max_m += select(vec3<f32>(0.0), t_delta_m, mmask);
+                        }
+                    }
+                }
+            }
+        }
+        let bmask = vec3<bool>(bx, by, !bx && !by);
+        t_b = t_next_b;
+        b += select(vec3<i32>(0), step_i, bmask);
+        t_max_b += select(vec3<f32>(0.0), t_delta_b, bmask);
+    }
+    return exp(-tau);
+}
+
 // Distance in metres along a level-0 3D sun shadow ray beyond which non-translucent,
 // non-absorbing Full bricks escalate to 8^3 coarse brick occupancy (ADR-0122, Plan 0156,
 // Plan 0176): `3.2 m`, equal to `32.0` voxels at `0.10 m` and `64.0` voxels at `0.05 m`.
@@ -236,6 +430,9 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
     }
     var rgb = vec3<f32>(trans);
     var tinted = 0.0;
+    if (rec.level == 0u && (sv_shadow.origin_mode.w & 4) != 0) {
+        rgb *= sv_shadow_dapple(o0, d, end0);
+    }
     if (rec.under_liquid && (params.lighting2 & LIGHTING2_LIQUID) != 0u && saw_t) {
         let p_liq = rec.p + ns * 1e-3;
         let liq_len = max(dot(march_end - p_liq, d), 0.0);

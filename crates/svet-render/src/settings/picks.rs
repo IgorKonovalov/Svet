@@ -93,7 +93,7 @@ impl RenderSettings {
         ("grass", ["On", "Off", "On", "On", "On"]),
         (
             "foliage_detail",
-            ["Fringes", "Off", "Fringes", "Fringes", "Fringes"],
+            ["Fringes", "Off", "Fringes", "Fringes", "RichDapple"],
         ),
     ];
 
@@ -107,5 +107,6 @@ impl RenderSettings {
         "volumetrics",
         "clouds",
         "weather",
+        "foliage_detail",
     ];
 }

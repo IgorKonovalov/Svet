@@ -286,6 +286,8 @@ pub(crate) const PASSES: [PassSpec; 40] = [
                 Io::Store(wgpu::TextureFormat::Rgba8Unorm),
                 F16,
                 Io::Uniform,
+                Io::Uniform,
+                Io::ReadStorage,
             ]),
         ],
         lazy: true,

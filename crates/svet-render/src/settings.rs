@@ -441,6 +441,7 @@ impl RenderSettings {
                 s.volumetrics = VolumetricQuality::High;
                 s.clouds = CloudQuality::High;
                 s.weather = WeatherQuality::High;
+                s.foliage_detail = FoliageDetail::RichDapple;
                 s
             }
         }
