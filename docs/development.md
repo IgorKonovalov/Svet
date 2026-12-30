@@ -42,7 +42,9 @@ it on first use. Linux, Windows and macOS (13+ on Apple Silicon and Intel, Metal
 [ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md))
 are the supported platforms.
 
-On Linux, `.cargo/config.toml` links with `clang` and `mold`, `winit` and `wgpu` need the
+On Linux, `.cargo/config.toml` links with `clang` and `mold` (with unpacked split DWARF and
+zlib-compressed skeleton debug sections so test binaries stay half the size while keeping
+`RUST_BACKTRACE=1` `file:line` frames), `winit` and `wgpu` need the
 X11/Wayland headers and a Vulkan driver, `cpal` needs the ALSA headers, and `gilrs` (the
 gamepad) needs libudev. On Debian or Ubuntu:
 

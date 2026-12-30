@@ -204,7 +204,7 @@ Full readings, gate-wall history and soak logs:
 - **Loading screen (ADR-0059):** pass < 0.3 ms GPU **met** (0.079 ms); streamed-world overhead
   (+6.5 to +10% vs <= 3%) and interval p95 (96–104 ms vs <= 50 ms, showcase met 44–46 ms,
   `559b48a4`) accepted at Plan 0075.
-- **Incremental build & test gate:** one-crate edit < 10 s **met** (2.7–4.0 s, `17fb491`). Gate
+- **Incremental build & test gate:** one-crate edit < 10 s **met** (2.7–4.0 s, `17fb491`). Linux debug test binary shrink (`Plan 0213` over `0f2d0be35`, Ryzen 9 5900HS, `-C split-debuginfo=unpacked` + `-Wl,--compress-debug-sections=zlib` + worktree `CARGO_INCREMENTAL=0`, `0` non-cacheable `sccache` units) **met** `>= 40 %`: `svet_world` **`20.11 -> 6.92 MB` (`-65.6 %`)**, `svet_render` **`59.03 -> 32.05 MB` (`-45.7 %`)**, `flythrough::cpu` **`108.19 -> 55.54 MB` (`-48.7 %`)**. Gate
   budgets (dev reference, quiet): `quick < 60 s`, `gpu < 10 min`, `gate < 19 min`, **no gate test
   > 10 s on dev lavapipe or > 60 s on CI Linux**. Warm lavapipe `gate` **met** at **1,109.8 s**
   (`18 m 30 s <= 19 min`, `2,294/2,294` passed, `989079bb`, uncapped; 10 s per-test line had 31

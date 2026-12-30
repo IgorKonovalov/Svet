@@ -920,3 +920,24 @@ Vulkan NVIDIA `615.78.08`, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 
     term` drain; Phase 2's `1,754`-frame run measured `p50 26.7 ms, p95 27.4 ms <= 40 ms`).
 - **Steady-state VRAM (`+0 B` met):** `frame targets` **`636,628,188 B`** (`636.6 MB`, matching
   pre-Plan-0212 Rich `ruins`), `mirror` **`3,489,449,536 B`** allocated.
+
+## Unpacked split DWARF, zlib skeleton sections & soft `target/` budget ([Plan 0213](../plans/0213-lean-lane-bootstrap-target-budget-and-sparse-docs.md), over `0f2d0be35`, 2026-12-30)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, 16 threads, 30 GiB, `mold` + `clang`,
+`sccache 0.21.0` at `20 GiB`, [`docs/plans/logs/0213.md`](../plans/logs/0213.md)):
+
+- **Linked Linux debug test binary sizes (`>= 40 %` shrink met):**
+  - Bare `-C split-debuginfo=unpacked` under `[profile.dev]` `debug = "line-tables-only"` moved
+    `.debug_info` (`7.86 -> 1.73 MB`, `-78 %`) and `.debug_str` (`12.04 -> 2.81 MB`, `-77 %`) to
+    `.dwo` sidecars while leaving uncompressed skeleton `.debug_line` (`6.37 MB`) and
+    `.debug_ranges` (`3.58 MB`) in the ELF (`59.03 -> 44.72 MB`, `-24.2 %`); adding
+    `-C link-arg=-Wl,--compress-debug-sections=zlib` (owner pick; `zstd` rejected because libstd
+    `backtrace` only decompresses `ELFCOMPRESS_ZLIB`) shrinks:
+    - `svet_world` unit test binary: `20,111,888 -> 6,917,328 B` (**`-65.6 %`**, `-64.0 %` vs
+      non-incremental `19,230,896 B`).
+    - `svet_render` unit test binary: `59,029,552 -> 32,045,160 B` (**`-45.7 %`**, `-39.6 %` vs
+      non-incremental `53,027,200 B`).
+    - `flythrough::cpu` test binary: `108,187,552 -> 55,538,824 B` (**`-48.7 %`**).
+- **`sccache` & backtraces:** `0` non-cacheable compilations across `211` executed `rustc` units;
+  `[profile.debugging]` preserves `DW_TAG_formal_parameter` local-variable DWARF; `RUST_BACKTRACE=1`
+  preserves `file:line` panic frames.
