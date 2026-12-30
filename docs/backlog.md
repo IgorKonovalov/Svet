@@ -92,6 +92,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Entities
 
+- [Smooth `3x3x3` occupancy-gradient normals and resting temporal AA on detached `svet-entity` / `svet-physics` bodies](backlog/entities.md#smooth-3x3x3-occupancy-gradient-normals-and-resting-temporal-aa-on-detached-svet-entity--svet-physics-bodies-owner-2026-12-30-window-0174) (12-30) — `4x4x4` sparse-block `3x3x3` gradient normals for `SMOOTH_NORMAL` rows in `entity.wgsl` + `!entity_moved` still-camera AA in `temporal.wgsl`
 - [Emissive entities cast dynamic light onto nearby world surfaces](backlog/entities.md#emissive-entities-cast-dynamic-light-onto-nearby-world-surfaces-owner-2026-12-26-window-0198) (12-26, updated 12-27) — automatic dynamic point-light flux from emissive entity parts, rolling `svet-physics` `Prop`s & held torches
 - [Flagship 32-part & socketed example entities (`rover`, `wyvern`) and compiled `entity_sockets` example](backlog/entities.md#flagship-32-part--socketed-example-entities-rover-wyvern-and-compiled-entity_sockets-example-owner-2026-12-23) (12-23) — `ruins` rover (24 parts + socketed wheels/beacon), `castle` wyvern (26–30 parts) & compiled `EntityMirror` + `Socket` example
 - [Pathfinding over coarse grid and walkable map](backlog/entities.md#pathfinding-over-the-coarse-grid-and-the-walkable-map-2026-11-18-updated-2026-12-19) (11-18) — clearance classes, breach costs & jump links for AI navigation
