@@ -133,7 +133,7 @@ fn a_carve_folds_into_every_level() {
     assert!(st.overlay_bytes > 0, "{rule:?}");
     // The overlay is the full chunk's mips under the rule, written in place.
     let chunk = world.store().get(ORIGIN).unwrap();
-    let mips = ChunkMips::build_with(&chunk.read().unwrap(), rule);
+    let mips = ChunkMips::build_with(&chunk.read(), rule);
     for level in 1..=3u8 {
         let clip = world.clip(ClipCoord::new(level, [0, 0, 0])).unwrap();
         let foot = 64 >> level;
@@ -266,7 +266,7 @@ fn the_newest_build_wins() {
     }
     s.wait_idle(&mut res);
     let chunk = world.store().get(ORIGIN).unwrap();
-    let mips = ChunkMips::build_with(&chunk.read().unwrap(), MipRule::Half);
+    let mips = ChunkMips::build_with(&chunk.read(), MipRule::Half);
     let clip = world.clip(ClipCoord::new(1, [0, 0, 0])).unwrap();
     for i in 0..32 * 32 * 32 {
         let c = [i % 32, i / 32 % 32, i / 1024];
@@ -310,7 +310,7 @@ fn a_carve_folds_into_five_levels() {
         [1, 2, 3, 4, 5].map(|level| ClipCoord::new(level, [0, 0, 0]))
     );
     let chunk = world.store().get(ORIGIN).unwrap();
-    let mips = ChunkMips::build_with(&chunk.read().unwrap(), MipRule::Half);
+    let mips = ChunkMips::build_with(&chunk.read(), MipRule::Half);
     for level in 1..=5u8 {
         let foot = 64 >> level;
         let expected_air = (foot * foot * foot) as usize;

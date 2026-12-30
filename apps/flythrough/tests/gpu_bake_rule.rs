@@ -293,7 +293,7 @@ fn the_workers_seal_a_chunk_with_no_face_and_an_edit_opens_it() {
             for x in 0..7 {
                 let c = ChunkCoord([x, y, z]);
                 let chunk = q.world.store().get(c).expect("resident");
-                let chunk = chunk.read().expect("unpoisoned");
+                let chunk = chunk.read();
                 results.push((c, prep.prepare(c, &chunk)));
             }
         }

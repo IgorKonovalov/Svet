@@ -67,10 +67,7 @@ impl Start {
             .into_iter()
             .filter_map(|c| {
                 let chunk = world.store().get(c)?;
-                let chunk = chunk
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                Some((c, chunk.clone()))
+                Some((c, chunk.read().clone()))
             })
             .collect();
         let grid = CoarseGrid::build(&world);

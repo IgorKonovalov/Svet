@@ -847,7 +847,7 @@ fn specimen_protocol_and_world_writer_restamp_cleanly_with_wood_rings() {
             for x in tall_box[0][0].max(stage[0] - 60)..=tall_box[1][0].min(stage[0] + 60) {
                 let v = svet_world::VoxelCoord([x, y, z]);
                 if let Some(ch) = world.store().get(v.chunk()) {
-                    let ch = ch.read().unwrap();
+                    let ch = ch.read();
                     if ch.brick(v.brick_slot()).get(v.index_in_brick()) != svet_world::AIR {
                         leftover += 1;
                     }
@@ -976,7 +976,7 @@ fn stage_residency_and_specimen_switch_leave_zero_l0_or_l1_ghost_voxels() {
             for x in (stage[0] - 120)..=(stage[0] + 120) {
                 let v = svet_world::VoxelCoord([x, y, z]);
                 if let Some(ch) = world.store().get(v.chunk()) {
-                    let ch = ch.read().unwrap();
+                    let ch = ch.read();
                     if ch.brick(v.brick_slot()).get(v.index_in_brick()) != svet_world::AIR {
                         leftover += 1;
                     }

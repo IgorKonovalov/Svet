@@ -1,6 +1,6 @@
 # 0216: Read-only chunk handle and streaming clip retention
 
-> **Status:** approved 2026-12-30
+> **Status:** in-progress
 > **Created:** 2026-12-30
 > **Milestone:** M2 / M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0002, ADR-0028, ADR-0106, ADR-0142, ADR-0143, ADR-0152
@@ -109,12 +109,14 @@ pub enum ClipChunk {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Read-only `ChunkHandle` on `ChunkStore::get` and `compile_fail` write guard | dev | not started |
+| 1: Read-only `ChunkHandle` on `ChunkStore::get` and `compile_fail` write guard | dev | done (migrated remaining workspace `ChunkStore::get` callers in `svet-sim`, `svet-physics`, `svet-dst`, `notre-dame`, `svet-render` and `flythrough`) |
 | 2: Monotonic ring `ChangeFeed` and post-lock residency batching | dev | not started |
 | 3: Post-upload clean `ClipChunk::Cells` release and on-edit clip regeneration | dev | not started |
 | 4: `96 m/s` `r_full = 32` throughput and `notre-dame` RAM tip verification | dev | not started |
 
 ### Notes
+
+- **Phase 1 caller migration:** Changing `ChunkStore::get` from `Option<Arc<RwLock<Chunk>>>` to `Option<ChunkHandle>` required migrating all remaining workspace callers of `ChunkStore::get` across `svet-world`, `svet-render`, `flythrough`, `svet-sim`, `svet-physics`, `svet-dst` and `notre-dame` tests (plus adding read-only `ChunkHandle::strong_count` for `svet-world/tests/cpu/stream.rs` and building `svet-sim/tests/cpu/sweep.rs`'s `f1_expanded` fixture through `WorldSource::chunk` instead of an out-of-band `.write()`).
 
 ### Close triggers
 

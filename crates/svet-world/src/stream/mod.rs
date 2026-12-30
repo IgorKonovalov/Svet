@@ -396,7 +396,11 @@ impl Streamer {
             self.overlay_wanted.insert(coord, seq);
             match q.overlay.iter_mut().find(|j| j.coord == coord) {
                 Some(job) => job.seq = seq,
-                None => q.overlay.push_back(OverlayJob { coord, chunk, seq }),
+                None => q.overlay.push_back(OverlayJob {
+                    coord,
+                    chunk: chunk.0,
+                    seq,
+                }),
             }
         }
         drop(q);

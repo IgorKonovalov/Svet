@@ -49,7 +49,7 @@ impl Solid {
             let Some(chunk) = world.store().get(coord) else {
                 continue;
             };
-            let chunk = chunk.read().expect("the chunk's lock");
+            let chunk = chunk.read();
             for slot in 0..512usize {
                 let brick = chunk.brick(slot);
                 let b = svet_world::layout::brick_of_slot(slot);

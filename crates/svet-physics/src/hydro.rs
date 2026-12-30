@@ -6,12 +6,11 @@
 //! resident [`MaterialFlags::LIQUID`](svet_world::MaterialFlags::LIQUID) columns, preserving
 //! cross-platform replay determinism (`docs/nfr.md` §6).
 
-use std::sync::{Arc, RwLock};
-
 use svet_world::fixed::isqrt;
-use svet_world::layout::{Brick, Chunk, brick_slot};
+use svet_world::layout::{Brick, brick_slot};
 use svet_world::{
-    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Material, MaterialId, MaterialTable, World,
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, ChunkHandle, FIXED_ONE, Material, MaterialId,
+    MaterialTable, World,
 };
 
 use crate::BodyId;
@@ -171,7 +170,7 @@ impl HydroBodyState {
     }
 }
 
-type CachedChunkSlot = Option<(ChunkCoord, Option<Arc<RwLock<Chunk>>>)>;
+type CachedChunkSlot = Option<(ChunkCoord, Option<ChunkHandle>)>;
 
 /// Tiny 4-slot stack cache of resident chunk handles avoiding repeated map lock lookups across
 /// the 8 sub-octants of a body.
@@ -190,7 +189,7 @@ impl<'a> LocalChunkCache<'a> {
         }
     }
 
-    fn get(&mut self, cc: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
+    fn get(&mut self, cc: ChunkCoord) -> Option<ChunkHandle> {
         for slot in self.slots.iter().flatten() {
             if slot.0 == cc {
                 return slot.1.clone();
@@ -246,7 +245,7 @@ fn slice_liquid_column(
         let Some(arc) = cache.get(ChunkCoord([cx, cy, cz])) else {
             return AIR;
         };
-        let chunk = arc.read().unwrap_or_else(|e| e.into_inner());
+        let chunk = arc.read();
         let lz = vz.rem_euclid(CHUNK_EDGE);
         let bz = lz / BRICK_EDGE;
         let iz = (lz % BRICK_EDGE) as usize;
@@ -267,7 +266,7 @@ fn slice_liquid_column(
             let Some(arc) = cache.get(ChunkCoord([cx, cy, cz_lo])) else {
                 return out;
             };
-            let chunk = arc.read().unwrap_or_else(|e| e.into_inner());
+            let chunk = arc.read();
             let slot = brick_slot([bx, by, lz_lo / BRICK_EDGE]);
             if let Brick::Uniform(m) = *chunk.brick(slot) {
                 drop(chunk);

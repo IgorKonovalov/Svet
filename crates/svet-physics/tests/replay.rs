@@ -26,7 +26,7 @@ fn world_census(world: &World) -> BTreeMap<MaterialId, u64> {
         let Some(chunk) = world.store().get(c) else {
             continue;
         };
-        let chunk = chunk.read().unwrap_or_else(|e| e.into_inner());
+        let chunk = chunk.read();
         for brick in chunk.bricks() {
             brick.decode(&mut buf);
             for &m in &buf {

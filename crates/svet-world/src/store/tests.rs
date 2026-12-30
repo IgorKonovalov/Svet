@@ -75,7 +75,9 @@ fn scans_count_the_walks_and_not_the_lookups() {
     world.insert_lod(b, ChunkMips::build(&chunk).into());
     for _ in 0..5 {
         assert!(world.store().contains(a));
-        assert!(world.store().get(a).is_some());
+        let ha = world.store().get(a).unwrap();
+        assert!(ha.ptr_eq(&world.store().get(a).unwrap()));
+        assert_eq!(ha.strong_count(), 2);
         assert!(world.store().get(b).is_none());
         assert!(world.lod(b).is_some());
         assert_eq!(world.store().len(), 1);
@@ -310,7 +312,7 @@ fn the_store_write_lock_never_sees_half_an_op() {
     s.update(&[VoxelCoord([0, 0, 0])]);
     s.wait_idle(&mut res);
     let second = world.store().get(ChunkCoord([1, 0, 0])).unwrap();
-    let held = second.write().unwrap();
+    let held = second.write();
     let released = Arc::new(AtomicBool::new(false));
 
     let editor = {

@@ -55,6 +55,69 @@ pub(crate) fn write<T>(l: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
     l.write().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Read-only handle to a resident [`Chunk`] returned by [`ChunkStore::get`] (ADR-0152).
+///
+/// Clones share the underlying chunk allocation without exposing `.write()` outside
+/// `svet-world`, so `&World` callers can cache handles across frames without bypassing
+/// [`WorldWriter`](crate::WorldWriter).
+///
+/// ```compile_fail
+/// use svet_world::*;
+///
+/// fn bypass(world: &World) {
+///     let chunk = world.store().get(ChunkCoord([0, 0, 0])).unwrap();
+///     let _guard = chunk.write();
+/// }
+/// ```
+#[derive(Clone, Debug)]
+pub struct ChunkHandle(pub(crate) Arc<RwLock<Chunk>>);
+
+impl ChunkHandle {
+    /// Shared read guard over the chunk, recovering if another thread panicked.
+    pub fn read(&self) -> RwLockReadGuard<'_, Chunk> {
+        read(&self.0)
+    }
+
+    /// Whether `self` and `other` point to the same underlying chunk allocation.
+    pub fn ptr_eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// Strong reference count of the underlying `Arc` (`1` once evicted and held nowhere else).
+    pub fn strong_count(&self) -> usize {
+        Arc::strong_count(&self.0)
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "in-crate write path paired with ChunkHandle::read (ADR-0152); exercised in store::tests"
+        )
+    )]
+    pub(crate) fn write(&self) -> RwLockWriteGuard<'_, Chunk> {
+        write(&self.0)
+    }
+
+    /// Acquires an untracked write guard bypassing [`WorldWriter`](crate::WorldWriter) and
+    /// [`ChangeFeed`], strictly for fault-injection tests (`feature = "test-support"`).
+    ///
+    #[cfg_attr(not(feature = "test-support"), doc = "```compile_fail")]
+    #[cfg_attr(feature = "test-support", doc = "```")]
+    /// use svet_world::{ChunkCoord, World};
+    ///
+    /// fn plant(world: &World) {
+    ///     if let Some(chunk) = world.store().get(ChunkCoord([0, 0, 0])) {
+    ///         let _guard = chunk.write_untracked();
+    ///     }
+    /// }
+    /// ```
+    #[cfg(feature = "test-support")]
+    pub fn write_untracked(&self) -> RwLockWriteGuard<'_, Chunk> {
+        write(&self.0)
+    }
+}
+
 /// Resident chunks, keyed by coordinate, and the change feed ([`World::changes`], ADR-0106):
 /// every insert, removal and edit moves the chunk's entry, and each reader follows the entries
 /// by a cursor of its own.
@@ -138,9 +201,9 @@ impl ChunkStore {
         self.feed.generation()
     }
 
-    /// The chunk at `coord`, if resident.
-    pub fn get(&self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
-        read(&self.chunks).get(&coord).cloned()
+    /// Read-only handle to the chunk at `coord`, if resident (ADR-0152).
+    pub fn get(&self, coord: ChunkCoord) -> Option<ChunkHandle> {
+        read(&self.chunks).get(&coord).cloned().map(ChunkHandle)
     }
 
     /// Whether chunk `coord` is resident.
@@ -848,7 +911,7 @@ impl World {
             let Some(chunk) = self.store.get(c) else {
                 continue;
             };
-            let chunk = read(&chunk);
+            let chunk = chunk.read();
             s.chunks += 1;
             for b in chunk.bricks() {
                 if b.is_full() {
@@ -865,7 +928,7 @@ impl World {
     pub fn material_at(&self, v: impl Into<VoxelCoord>) -> Option<MaterialId> {
         let v = v.into();
         let chunk = self.store.get(v.chunk())?;
-        let chunk = read(&chunk);
+        let chunk = chunk.read();
         Some(chunk.brick(v.brick_slot()).get(v.index_in_brick()))
     }
 }

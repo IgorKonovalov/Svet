@@ -40,7 +40,7 @@ fn snapshot(world: &World) -> BTreeMap<ChunkCoord, Chunk> {
         .store()
         .coords()
         .into_iter()
-        .map(|c| (c, world.store().get(c).unwrap().read().unwrap().clone()))
+        .map(|c| (c, world.store().get(c).unwrap().read().clone()))
         .collect()
 }
 

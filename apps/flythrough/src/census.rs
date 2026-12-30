@@ -16,9 +16,7 @@ pub fn chunks_hash(world: &World, coords: &[ChunkCoord]) -> Option<u64> {
             h.write(&v.to_le_bytes());
         }
         let chunk = world.store().get(*c)?;
-        let chunk = chunk
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let chunk = chunk.read();
         for b in chunk.bricks() {
             for i in 0..BRICK_VOXELS {
                 h.write(&b.get(i).to_le_bytes());

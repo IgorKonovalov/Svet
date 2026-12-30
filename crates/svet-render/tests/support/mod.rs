@@ -205,7 +205,7 @@ impl Readback {
         assert_ne!(t, ABSENT, "{coord:?} has no table entry");
         let rec = t & RECORD_MASK;
         let chunk = world.store().get(coord).unwrap();
-        let chunk = chunk.read().unwrap();
+        let chunk = chunk.read();
         let bits = &self.records[rec as usize * RECORD_WORDS..][..BITS_WORDS];
         assert_eq!(
             t & EMPTY_BIT != 0,
@@ -325,7 +325,7 @@ pub fn full_bricks(world: &World, coords: &[ChunkCoord]) -> u32 {
         .iter()
         .map(|&c| {
             let chunk = world.store().get(c).unwrap();
-            let chunk = chunk.read().unwrap();
+            let chunk = chunk.read();
             chunk.bricks().iter().filter(|b| b.is_full()).count() as u32
         })
         .sum()
@@ -451,7 +451,7 @@ pub fn tier_world() -> (World, Vec<SharedChunk>, Vec<Arc<ChunkMips>>) {
         let c = ChunkCoord([x, 0, 0]);
         chunks.push(world.store().remove(c).unwrap());
         let m = mixed.store().get(c).unwrap();
-        mips.push(Arc::new(ChunkMips::build(&m.read().unwrap())));
+        mips.push(Arc::new(ChunkMips::build(&m.read())));
     }
     (world, chunks, mips)
 }

@@ -33,9 +33,7 @@ fn air_brick(world: &World, b: [i32; 3]) -> bool {
     let Some(chunk) = world.store().get(coord) else {
         return false;
     };
-    let chunk = chunk
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let chunk = chunk.read();
     matches!(
         chunk.brick(brick_slot(b.map(|v| v.rem_euclid(edge)))),
         Brick::Uniform(AIR)
@@ -112,9 +110,7 @@ fn census(source: &ShowcaseSource, world: &World) -> Census {
     let mut worst = (0u64, ChunkCoord([0; 3]));
     for coord in source.extent().coords() {
         let chunk = world.store().get(coord).expect("resident");
-        let chunk = chunk
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let chunk = chunk.read();
         let mut in_chunk = 0u64;
         for slot in 0..CHUNK_BRICKS {
             let b = brick_of_slot(slot);

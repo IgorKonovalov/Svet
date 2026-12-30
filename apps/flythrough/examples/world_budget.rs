@@ -374,7 +374,7 @@ fn bounded(seed: u64, chunks: [i32; 3], census: bool, showcase: bool) {
     let (mut face, mut contour) = ([0u64; BIN_COUNT], [0u64; BIN_COUNT]);
     for c in world.store().coords() {
         let chunk = world.store().get(c).expect("resident");
-        let chunk = chunk.read().expect("chunk lock");
+        let chunk = chunk.read();
         payload += chunk
             .bricks()
             .iter()
@@ -442,7 +442,7 @@ fn bounded(seed: u64, chunks: [i32; 3], census: bool, showcase: bool) {
     let start = now();
     for c in world.store().coords() {
         let chunk = world.store().get(c).expect("resident");
-        let chunk = chunk.read().expect("chunk lock");
+        let chunk = chunk.read();
         std::hint::black_box(ChunkMips::build(&chunk));
     }
     let mips_secs = (now() - start).as_secs_f64();
@@ -490,7 +490,7 @@ fn streamed(seed: u64, r: Residency, census: bool, surface: bool) {
         ([0u64; BIN_COUNT], [0u64; BIN_COUNT], [0u64; BIN_COUNT]);
     for c in world.store().coords() {
         let chunk = world.store().get(c).expect("resident");
-        let chunk = chunk.read().expect("chunk lock");
+        let chunk = chunk.read();
         let full = chunk.bricks().iter().filter(|b| b.is_full()).count();
         full_bricks += full;
         uniform_bricks += CHUNK_BRICKS - full;
@@ -715,25 +715,41 @@ impl Census {
 /// Chunks generated from the source past the residency, for neighbours across its edge.
 type SourceCache = Mutex<HashMap<ChunkCoord, Arc<RwLock<Chunk>>>>;
 
+enum ChunkRef {
+    Resident(svet_world::ChunkHandle),
+    Generated(Arc<RwLock<Chunk>>),
+}
+
+impl ChunkRef {
+    fn read(&self) -> RwLockReadGuard<'_, Chunk> {
+        match self {
+            Self::Resident(h) => h.read(),
+            Self::Generated(a) => a.read().expect("chunk lock"),
+        }
+    }
+}
+
 /// The resident chunk at `c`, or the source's, generated once.
 fn chunk_or_source(
     world: &World,
     source: &CaveSource,
     cache: &SourceCache,
     c: ChunkCoord,
-) -> Arc<RwLock<Chunk>> {
+) -> ChunkRef {
     if let Some(chunk) = world.store().get(c) {
-        return chunk;
+        return ChunkRef::Resident(chunk);
     }
     let mut cache = cache.lock().expect("cache lock");
-    cache
-        .entry(c)
-        .or_insert_with(|| {
-            let mut chunk = Chunk::default();
-            source.chunk(c, &mut chunk);
-            Arc::new(RwLock::new(chunk))
-        })
-        .clone()
+    ChunkRef::Generated(
+        cache
+            .entry(c)
+            .or_insert_with(|| {
+                let mut chunk = Chunk::default();
+                source.chunk(c, &mut chunk);
+                Arc::new(RwLock::new(chunk))
+            })
+            .clone(),
+    )
 }
 
 /// The census of chunk `c`'s `Full` bricks.
@@ -747,12 +763,12 @@ fn census_chunk(world: &World, source: &CaveSource, cache: &SourceCache, c: Chun
         [0, 0, 1],
     ];
     let here = world.store().get(c).expect("resident");
-    let here = here.read().expect("chunk lock");
+    let here = here.read();
     if !here.bricks().iter().any(Brick::is_full) {
         return Census::default();
     }
     // The chunk and its six face neighbours, indexed 0 (here) and 1 + face.
-    let arcs: Vec<Arc<RwLock<Chunk>>> = FACES
+    let arcs: Vec<ChunkRef> = FACES
         .iter()
         .map(|d| {
             chunk_or_source(
@@ -763,8 +779,7 @@ fn census_chunk(world: &World, source: &CaveSource, cache: &SourceCache, c: Chun
             )
         })
         .collect();
-    let guards: Vec<RwLockReadGuard<'_, Chunk>> =
-        arcs.iter().map(|a| a.read().expect("chunk lock")).collect();
+    let guards: Vec<RwLockReadGuard<'_, Chunk>> = arcs.iter().map(ChunkRef::read).collect();
     let e = BRICK_EDGE;
     let chunk_bricks = 64 / e;
     // The brick at chunk-local brick coordinate `b`, which may lie one brick past a face.

@@ -557,7 +557,7 @@ impl Run {
             .coords()
             .into_iter()
             .filter_map(|c| self.world.store().get(c))
-            .map(|c| chunk_ram(&c.read().unwrap_or_else(std::sync::PoisonError::into_inner)))
+            .map(|c| chunk_ram(&c.read()))
             .sum();
         let lod: u64 = self
             .world

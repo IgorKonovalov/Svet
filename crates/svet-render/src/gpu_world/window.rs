@@ -325,12 +325,11 @@ impl StageClock {
         std::mem::replace(&mut self.cur, s)
     }
 
-    /// Takes a chunk lock with `take`, timing the wait into [`SyncStats::lock_us`]; a
-    /// poisoned lock is taken as it is, as everywhere in the mirror.
-    pub(super) fn locked<G>(&mut self, take: impl FnOnce() -> std::sync::LockResult<G>) -> G {
+    /// Takes a chunk lock with `take`, timing the wait into [`SyncStats::lock_us`].
+    pub(super) fn locked<G>(&mut self, take: impl FnOnce() -> G) -> G {
         profiling::scope!("mirror sync: wait for chunk lock");
         let t = stopwatch();
-        let g = take().unwrap_or_else(PoisonError::into_inner);
+        let g = take();
         self.lock_ns += stopwatch().duration_since(t).as_nanos() as u64;
         self.reads += 2;
         g
@@ -357,7 +356,7 @@ impl StageClock {
 
 /// What a chosen chunk is uploaded from.
 pub(super) enum Src {
-    Full(std::sync::Arc<std::sync::RwLock<svet_world::layout::Chunk>>),
+    Full(svet_world::ChunkHandle),
     Lod(std::sync::Arc<ChunkMips>),
 }
 

@@ -367,7 +367,7 @@ impl World {
             let Some(chunk) = self.store.get(coord) else {
                 continue;
             };
-            let chunk = read(&chunk);
+            let chunk = chunk.read();
             for b in chunk.bricks() {
                 c.bricks.add(b, &mats, &mut scratch);
             }

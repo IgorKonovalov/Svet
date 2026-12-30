@@ -50,7 +50,7 @@ fn hash_world_store_and_clips(world: &World) -> (u64, u64) {
             near_h = mix_u64(near_h, c as i64 as u64);
         }
         let arc = world.store().get(coord).expect("coord came from coords()");
-        let guard = arc.read().expect("chunk lock unpoisoned");
+        let guard = arc.read();
         near_h = hash_chunk(near_h, &guard);
     }
 

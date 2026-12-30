@@ -445,7 +445,7 @@ fn a_page_the_sync_allocated_into_is_not_credited_free() {
     world.remove_lod(ChunkCoord([0, 0, 0]));
     world.store().write_lock().insert(
         ChunkCoord([0, 0, 0]),
-        two.store().get(ChunkCoord([0, 0, 0])).unwrap(),
+        two.store().remove(ChunkCoord([0, 0, 0])).unwrap(),
     );
     to_lod(&world, 3, &own[3]);
     world.insert_lod(ChunkCoord([4, 0, 0]), mixed[4].clone());
