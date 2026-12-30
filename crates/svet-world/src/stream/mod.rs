@@ -67,7 +67,7 @@ pub use types::{
     StreamConfig, StreamError, StreamEvents, StreamStats, Tier, UpdateCounts, UpdateKind,
 };
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 use std::thread::JoinHandle;
@@ -83,7 +83,7 @@ use crate::store::{ChunkState, World, read};
 use crate::writer::Residency as ResidencyHandle;
 use clip::ClipPlan;
 use residency::{Job, Key, Refocus, ResidencyPlan, shell_offsets};
-use types::SharedFocus;
+use types::{ChunkMap, ChunkSet, ClipSet, SharedFocus};
 pub use workers::{ChunkPrep, Prepared};
 use workers::{Done, OverlayJob, Queue, Shared, lock, worker};
 
@@ -108,18 +108,18 @@ pub struct Streamer {
     /// turn past [`StreamView::STEP_COS`].
     wanted_view: Option<StreamView>,
     /// Chunks with a spill write queued or running.
-    spilling: HashSet<ChunkCoord>,
+    spilling: ChunkSet,
     /// Chunks whose spill write or read failed: not spilled, or not loaded, again.
-    spill_failed: HashSet<ChunkCoord>,
+    spill_failed: ChunkSet,
     generated: u64,
     restored: u64,
     promoted: u64,
     generated_clip: u64,
     /// The edit overlay, by full chunk.
-    overlay: HashMap<ChunkCoord, Overlaid>,
+    overlay: ChunkMap<Overlaid>,
     overlay_bytes: u64,
     /// The newest overlay build queued for each chunk whose build has not arrived.
-    overlay_wanted: HashMap<ChunkCoord, u64>,
+    overlay_wanted: ChunkMap<u64>,
     overlay_seq: u64,
     /// What the last [`Streamer::update`] did.
     last_update: UpdateCounts,
@@ -198,15 +198,15 @@ impl Streamer {
             shared,
             workers,
             results,
-            spilling: HashSet::new(),
-            spill_failed: HashSet::new(),
+            spilling: ChunkSet::default(),
+            spill_failed: ChunkSet::default(),
             generated: 0,
             restored: 0,
             promoted: 0,
             generated_clip: 0,
-            overlay: HashMap::new(),
+            overlay: ChunkMap::default(),
             overlay_bytes: 0,
-            overlay_wanted: HashMap::new(),
+            overlay_wanted: ChunkMap::default(),
             overlay_seq: 0,
             last_update: UpdateCounts::default(),
             water_tint,
@@ -512,6 +512,8 @@ impl Streamer {
             }
             events.append(self.apply(world, done));
         }
+        let leftover_trash = std::mem::take(&mut lock(&self.shared.queue).trash);
+        drop(leftover_trash);
         events
     }
 
@@ -521,13 +523,23 @@ impl Streamer {
         self.plan.deferred()
     }
 
-    /// Hands a chunk leaving residency to persistence if it holds edits; otherwise drops it,
-    /// and its overlay entry with it.
-    fn persist(&mut self, coord: ChunkCoord, chunk: Arc<RwLock<Chunk>>) {
+    /// Hands a chunk leaving residency to persistence if it holds edits; otherwise drops its
+    /// overlay entry and returns sole-owner `Box<Chunk>` storage for worker-thread deallocation.
+    pub(super) fn persist_or_trash(
+        &mut self,
+        coord: ChunkCoord,
+        chunk: Arc<RwLock<Chunk>>,
+        trash: &mut Vec<Box<Chunk>>,
+    ) {
         if read(&chunk).is_edited() {
             lock(&self.shared.persisted).insert(coord, chunk);
         } else {
             self.drop_overlay(coord);
+            if let Ok(rw) = Arc::try_unwrap(chunk) {
+                trash.push(Box::new(
+                    rw.into_inner().unwrap_or_else(PoisonError::into_inner),
+                ));
+            }
         }
     }
 
@@ -573,7 +585,7 @@ impl Streamer {
         &self,
         world: &World,
         changed: &[ChunkCoord],
-        inserted: &HashSet<ClipCoord>,
+        inserted: &ClipSet,
         ev: &mut StreamEvents,
     ) {
         let Some(plan) = &self.clip else {
@@ -640,13 +652,19 @@ impl Streamer {
             &mut ev,
         );
         self.patch_clips(world, &changed, &inserted, &mut ev);
-        let (evict, demoting, placed) = self.commit_residency(
+        let commit::ResidencyCommitted {
+            evict,
+            demoting,
+            placed,
+            trash,
+        } = self.commit_residency(
             world,
             absorbed.inserts,
             absorbed.outside,
             absorbed.lod_feed_ops,
+            absorbed.trash,
         );
-        self.commit_keep(absorbed.kept, &evict);
+        self.commit_keep(absorbed.kept, &evict, trash);
         // A worker's result describes the chunk before a placement wrote into it.
         if !placed.is_empty() {
             ev.prepared.retain(|(c, _)| !placed.contains(c));

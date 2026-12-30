@@ -110,9 +110,9 @@ pub struct FeedCaps {
 }
 
 impl FeedCaps {
-    /// 4096 `Gone` entries and 4096 ring entries (ADR-0106).
+    /// 8192 `Gone` entries and 4096 ring entries (ADR-0106, ADR-0152).
     pub const DEFAULT: Self = Self {
-        gone: 4096,
+        gone: 8192,
         ring: 4096,
     };
 }
@@ -159,9 +159,11 @@ struct RingEntry {
 struct Feed {
     generation: u64,
     caps: FeedCaps,
-    /// Contiguous monotonic `(generation, coord)` ring (ADR-0152). An entry `&(g, c)` is live
-    /// iff `self.slots.get(&c).is_some_and(|s| s.generation == g)`.
-    order: VecDeque<(u64, ChunkCoord)>,
+    /// Contiguous monotonic `(generation, coord, state)` ring (ADR-0152, `24 B` per entry). An
+    /// entry `&(g, c, _)` is live iff `self.slots.get(&c).is_some_and(|s| s.generation == g)`.
+    order: VecDeque<(u64, ChunkCoord, ChunkState)>,
+    /// Superseded or trimmed entries currently sitting in `self.order` (`order.len() - slots.len()`).
+    dead_in_order: usize,
     slots: HashMap<ChunkCoord, Slot, ChunkBuildHasher>,
     /// Monotonic `(generation, coord)` FIFO of chunks entering `ChunkState::Gone`.
     gone: VecDeque<(u64, ChunkCoord)>,
@@ -181,11 +183,12 @@ impl Feed {
     }
 
     fn trim_order_front(&mut self) {
-        while let Some(&(g, c)) = self.order.front() {
+        while let Some(&(g, c, _)) = self.order.front() {
             if self.slots.get(&c).is_some_and(|s| s.generation == g) {
                 break;
             }
             self.order.pop_front();
+            self.dead_in_order -= 1;
         }
     }
 
@@ -193,7 +196,8 @@ impl Feed {
         if self.order.len() > 2 * self.max_tracked_chunks() {
             let slots = &self.slots;
             self.order
-                .retain(|&(g, c)| slots.get(&c).is_some_and(|s| s.generation == g));
+                .retain(|&(g, c, _)| slots.get(&c).is_some_and(|s| s.generation == g));
+            self.dead_in_order = 0;
         }
     }
 
@@ -207,12 +211,15 @@ impl Feed {
             whole_after: g,
             state,
         });
-        if slot.generation != 0 && slot.state == ChunkState::Gone && state != ChunkState::Gone {
-            self.live_gone -= 1;
+        if slot.generation != 0 {
+            self.dead_in_order += 1;
+            if slot.state == ChunkState::Gone && state != ChunkState::Gone {
+                self.live_gone -= 1;
+            }
         }
         slot.generation = g;
         slot.state = state;
-        self.order.push_back((g, c));
+        self.order.push_back((g, c, state));
         slot
     }
 
@@ -261,6 +268,7 @@ impl Feed {
             {
                 self.slots.remove(&c);
                 self.live_gone -= 1;
+                self.dead_in_order += 1;
                 self.trimmed = g;
             }
         }
@@ -310,9 +318,24 @@ impl Feed {
             out.removals_lost = true;
         }
         self.union_scratch.clear();
-        let mut idx = self.order.partition_point(|&(g, _)| g <= from);
+        let mut idx = self.order.partition_point(|&(g, _, _)| g <= from);
+        if self.dead_in_order == 0 && self.ring.is_empty() {
+            let avail = self.order.len() - idx;
+            let take = avail.min(max);
+            out.entries.reserve(take);
+            for &(g, c, state) in self.order.range(idx..idx + take) {
+                out.entries.push(Change {
+                    chunk: c,
+                    state,
+                    bricks: Bricks::WholeChunk,
+                });
+                cursor.generation = g;
+            }
+            out.more = avail > take;
+            return;
+        }
         while idx < self.order.len() && out.entries.len() < max {
-            let (g, c) = self.order[idx];
+            let (g, c, _) = self.order[idx];
             idx += 1;
             let Some(s) = self.slots.get(&c).filter(|s| s.generation == g) else {
                 continue;
@@ -346,7 +369,7 @@ impl Feed {
             }
         }
         while idx < self.order.len() {
-            let (g, c) = self.order[idx];
+            let (g, c, _) = self.order[idx];
             if self.slots.get(&c).is_some_and(|s| s.generation == g) {
                 out.more = true;
                 break;
@@ -356,16 +379,21 @@ impl Feed {
     }
 
     fn unread(&self, cursor: &ChangeCursor) -> usize {
-        let start = self.order.partition_point(|&(g, _)| g <= cursor.generation);
+        let start = self
+            .order
+            .partition_point(|&(g, _, _)| g <= cursor.generation);
+        if self.dead_in_order == 0 {
+            return self.order.len() - start;
+        }
         self.order
             .range(start..)
-            .filter(|&&(g, c)| self.slots.get(&c).is_some_and(|s| s.generation == g))
+            .filter(|&&(g, c, _)| self.slots.get(&c).is_some_and(|s| s.generation == g))
             .count()
     }
 
     fn stats(&self) -> FeedStats {
         use std::mem::size_of;
-        let order = self.order.capacity() * size_of::<(u64, ChunkCoord)>();
+        let order = self.order.capacity() * size_of::<(u64, ChunkCoord, ChunkState)>();
         let gone = self.gone.capacity() * size_of::<(u64, ChunkCoord)>();
         let slots = self.slots.capacity() * (size_of::<(ChunkCoord, Slot)>() + 1);
         let ring = self.ring.capacity() * size_of::<RingEntry>();

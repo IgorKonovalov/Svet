@@ -406,3 +406,23 @@ Vulkan NVIDIA `615.78.08`, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 
   `21 / 165` per frame; `6,828` worker images used, `0` refused; `bake queue depth` `634` at frame
   `0` -> `1,160` at frame `60` -> `1,628` at frame `120`; `update + poll + sync` p50 `0.683 ms`,
   `march GPU` p50 `15.060 ms`, `0` blocking reads).
+
+## Batched post-lock `ChangeFeed` ring, `DEFAULT_PULL_MAX = 16,384` and worker-freed evictions ([Plan 0216](../plans/0216-read-only-chunk-handle-and-streaming-clip-retention.md), [ADR-0152](../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md), 2026-12-30)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS capped `12 jobs 16G`, NVIDIA GeForce RTX
+3080 Laptop GPU 8 GB, `--release --features profiler`, `perf-lock.sh exclusive`, load `3.64–5.37`
+loaded: indicative; `live/p4-rtx-v3/`, [`docs/plans/logs/0216.md`](../plans/logs/0216.md)):
+
+- **`96 m/s` `r_full = 32` `notre-dame --glide 1920` (2-pair ABBA over `c056b56e4`, `600` frames):**
+  post-`chunks.write()` batched `ChangeFeed::apply_batch` (`1` mutex lock vs `3,200`), `ChunkBuildHasher`
+  + zero-`HashSet` sorted-merge `ResidencyPlan::sweep_all`, worker-thread sole-owner `Chunk` trash
+  reaping, partial-only `WindowQueue::bricks`, and `FeedCaps::DEFAULT.gone = 8,192` /
+  `EVICT_MAX_PER_POLL = 8,192` / `DEFAULT_PULL_MAX = 16,384` cut combined `stream: take arrivals` +
+  `mirror sync: pull` p50 by **`-54.65%`** (`27.355 ms` [`15.615 + 11.740`] -> **`12.407 ms`**
+  [`11.622 + 0.785`]), cut `mirror sync: pull` p50 by **`-93.3%`** (`11.740 -> 0.785 ms`, `0`
+  `142,500`-chunk `HeldCheck` sorts, `unread_changes` `0/0`), cut `stream: request chunks` p50 by
+  **`-25.4%`** (`2.954 -> 2.205 ms`), raised post-frame-0 mirrored chunk throughput **`19.6x`**
+  (`2,366 -> 47,816` chunks), and cut flight `VmHWM` by **`-0.98 GB`** (`7.70 -> 6.73 GB`).
+- **Tester paths (`Floor` `1920x1080`, `exclusive`):** `--path outdoor` `update + poll + sync` p50
+  **`0.020 ms`**, `--path ruins` **`0.410 ms`**, settled `beach` **`0.018 ms`** (`<= 1.0 ms` met,
+  `unread_changes` `0/0`, `refused [0, 0, 0]`).

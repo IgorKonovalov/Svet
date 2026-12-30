@@ -658,6 +658,36 @@ impl World {
         write(&self.lods).remove(&c)
     }
 
+    /// Drops a batch of promoted and evicted LOD-only chunks under a single `lods.write()` lock,
+    /// appending `ChunkState::Gone` to `feed_ops` for evicted coordinates that were present and
+    /// dropping the removed `Arc<ChunkMips>` outside the write lock (ADR-0152).
+    pub(crate) fn drop_lods_batch(
+        &self,
+        promoted: &[ChunkCoord],
+        evicted: &[ChunkCoord],
+        feed_ops: &mut Vec<(ChunkCoord, ChunkState)>,
+    ) {
+        if promoted.is_empty() && evicted.is_empty() {
+            return;
+        }
+        let mut dropped = Vec::with_capacity(promoted.len() + evicted.len());
+        {
+            let mut lods = write(&self.lods);
+            for &c in promoted {
+                if let Some(m) = lods.remove(&c) {
+                    dropped.push(m);
+                }
+            }
+            for &c in evicted {
+                if let Some(m) = lods.remove(&c) {
+                    dropped.push(m);
+                    feed_ops.push((c, ChunkState::Gone));
+                }
+            }
+        }
+        drop(dropped);
+    }
+
     /// The changes past `cursor`, at most `max` entries in generation order, one per chunk at
     /// its latest state, and moves the cursor past them (ADR-0106). Each pull costs at most
     /// `max` index steps under the index's lock and one pass over the edit ring past the

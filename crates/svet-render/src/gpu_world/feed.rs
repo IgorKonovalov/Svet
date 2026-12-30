@@ -32,11 +32,13 @@ pub(super) struct FeedReader {
     pulled: Changes,
     /// Reusable scratch buffer for sorting pulled `Gone` coordinates.
     gone: Vec<ChunkCoord>,
+    /// Reusable scratch buffer for batched `note_changes` coordinates.
+    noted: Vec<ChunkCoord>,
     /// Resident chunks observed outside the mirror window (either pulled while outside the
     /// window or left behind when the window moved over a pre-populated or wider-residency
     /// world). Stays empty when the window encloses streamed residency so window moves pay O(1)
     /// entering work instead of sorting `W^3` empty coordinates (ADR-0143).
-    pub(super) outside_resident: HashSet<ChunkCoord>,
+    pub(super) outside_resident: HashSet<ChunkCoord, svet_world::hash::ChunkBuildHasher>,
     /// Resident chunks that crossed from `outside_resident` into the window and await lookup;
     /// nearest the focus last when `entering_sorted` is the focus.
     pub(super) entering: Vec<ChunkCoord>,
@@ -51,6 +53,9 @@ pub(super) struct FeedReader {
 pub(super) struct HeldCheck {
     /// Nearest first: a step pops from the end.
     list: Vec<ChunkCoord>,
+    /// Set when another `removals_lost` fires while `list` is still draining, so the active
+    /// sliced pass finishes instead of re-sorting `O(held)` chunks every sync (ADR-0152).
+    restart_owed: bool,
 }
 
 impl HeldCheck {
@@ -60,6 +65,26 @@ impl HeldCheck {
         list.sort_unstable_by_key(|c| (c.distance2(focus), c.0));
         list.dedup();
         self.list = list;
+        self.restart_owed = false;
+    }
+
+    /// Notes `removals_lost`: starts immediately when idle, or schedules one follow-up pass
+    /// once the active slice finishes.
+    pub(super) fn note_lost(
+        &mut self,
+        held: impl IntoIterator<Item = ChunkCoord>,
+        focus: ChunkCoord,
+    ) {
+        if self.list.is_empty() {
+            self.start(held, focus);
+        } else {
+            self.restart_owed = true;
+        }
+    }
+
+    /// Takes and clears `restart_owed` once the active pass has drained.
+    pub(super) fn take_restart_owed(&mut self) -> bool {
+        self.list.is_empty() && std::mem::replace(&mut self.restart_owed, false)
     }
 
     /// Checks at most `max` chunks, farthest first: those `holds` refuses come back, to be
@@ -103,21 +128,26 @@ impl GpuWorld {
             profiling::scope!("mirror sync: pull");
             let mut pulled = std::mem::take(&mut self.feed.pulled);
             let mut gone = std::mem::take(&mut self.feed.gone);
+            let mut noted = std::mem::take(&mut self.feed.noted);
+            noted.clear();
             let mut more = true;
             while more {
                 world.changes_into(&mut self.feed.cursor, max, &mut pulled);
                 st.pulled_changes += pulled.entries.len() as u64;
                 if pulled.removals_lost {
                     st.removals_lost += 1;
-                    let held = self
-                        .recs
-                        .mirrored
-                        .keys()
-                        .copied()
-                        .chain(self.window.pending.iter());
-                    self.feed
-                        .held
-                        .start(held.collect::<Vec<_>>(), self.window.focus);
+                    let focus = self.window.focus;
+                    if self.feed.held.left() == 0 {
+                        let held = self
+                            .recs
+                            .mirrored
+                            .keys()
+                            .copied()
+                            .chain(self.window.pending.iter());
+                        self.feed.held.note_lost(held.collect::<Vec<_>>(), focus);
+                    } else {
+                        self.feed.held.note_lost(std::iter::empty(), focus);
+                    }
                     if !self.feed.outside_resident.is_empty() {
                         self.feed
                             .outside_resident
@@ -126,28 +156,53 @@ impl GpuWorld {
                 }
                 // A pull's removals are dropped in coordinate order, not the feed's: the order of
                 // the freed slots and records, which later allocations follow, is then the same
-                // whichever order the stream's workers finished in.
+                // whichever order the stream's workers finished in. Evictions already dropped by
+                // `GpuWorld::apply_events` hold neither a record nor a pending entry and skip
+                // sorting/dropping completely.
                 gone.clear();
                 for e in &pulled.entries {
                     match e.state {
-                        ChunkState::Gone => gone.push(e.chunk),
-                        _ => self.take_change(e.chunk, e.state, e.bricks),
+                        ChunkState::Gone => {
+                            if !self.feed.outside_resident.is_empty() {
+                                self.feed.outside_resident.remove(&e.chunk);
+                            }
+                            if self.recs.mirrored.contains_key(&e.chunk)
+                                || self.window.pending.contains(e.chunk)
+                            {
+                                gone.push(e.chunk);
+                            }
+                        }
+                        _ => {
+                            if self.take_change_quiet(e.chunk, e.state, e.bricks) {
+                                noted.push(e.chunk);
+                            }
+                        }
                     }
                 }
-                gone.sort_unstable();
-                for &c in &gone {
-                    self.feed.outside_resident.remove(&c);
-                    self.drop_chunk(c);
+                if !gone.is_empty() {
+                    if !noted.is_empty() {
+                        self.note_changes(&noted);
+                        noted.clear();
+                    }
+                    gone.sort_unstable();
+                    for &c in &gone {
+                        self.drop_chunk(c);
+                    }
                 }
                 more = pulled.more;
                 if !drain {
                     break;
                 }
             }
+            if !noted.is_empty() {
+                self.note_changes(&noted);
+                noted.clear();
+            }
             pulled.entries.clear();
             gone.clear();
             self.feed.pulled = pulled;
             self.feed.gone = gone;
+            self.feed.noted = noted;
             st.unread_changes = if more {
                 world.unread(&self.feed.cursor) as u64
             } else {
@@ -166,26 +221,41 @@ impl GpuWorld {
             for c in gone {
                 self.drop_chunk(c);
             }
+            if self.feed.held.take_restart_owed() {
+                let held = self
+                    .recs
+                    .mirrored
+                    .keys()
+                    .copied()
+                    .chain(self.window.pending.iter());
+                self.feed
+                    .held
+                    .start(held.collect::<Vec<_>>(), self.window.focus);
+            }
         }
     }
 
-    /// One pulled `Full` or `Lod` entry: queued when inside the window, or tracked in
+    /// One pulled `Full` or `Lod` entry: queued when inside the window (returning `true` when it
+    /// newly entered `pending` so `pull_changes` batches `note_changes`), or tracked in
     /// `outside_resident` when outside so a later window move finds it in O(resident outside)
     /// instead of scanning `W^3` window slabs (ADR-0143).
-    fn take_change(&mut self, c: ChunkCoord, state: ChunkState, bricks: Changed) {
+    fn take_change_quiet(&mut self, c: ChunkCoord, state: ChunkState, bricks: Changed) -> bool {
         match state {
-            ChunkState::Gone => {}
+            ChunkState::Gone => false,
             ChunkState::Full | ChunkState::Lod if self.in_window(c) => {
-                self.feed.outside_resident.remove(&c);
+                if !self.feed.outside_resident.is_empty() {
+                    self.feed.outside_resident.remove(&c);
+                }
                 self.forget_size(c);
                 let mask = match bricks {
                     Changed::Union(u) => u,
                     Changed::WholeChunk => WHOLE,
                 };
-                self.enqueue_bricks(c, mask);
+                self.enqueue_bricks_quiet(c, mask)
             }
             ChunkState::Full | ChunkState::Lod => {
                 self.feed.outside_resident.insert(c);
+                false
             }
         }
     }
@@ -267,7 +337,9 @@ impl GpuWorld {
     pub fn apply_events(&mut self, events: &StreamEvents) {
         self.take_images(&events.prepared);
         for &c in &events.evicted {
-            self.feed.outside_resident.remove(&c);
+            if !self.feed.outside_resident.is_empty() {
+                self.feed.outside_resident.remove(&c);
+            }
             self.drop_chunk(c);
         }
         self.take_clip_events(events);
@@ -393,5 +465,48 @@ mod tests {
         let resident: HashSet<ChunkCoord> = world.store().coords().into_iter().collect();
         assert_eq!(held, resident);
         assert_eq!(resident.len(), 26);
+    }
+
+    /// Back-to-back `removals_lost` signals while a sliced `HeldCheck` is mid-pass do not
+    /// discard the in-progress slice; once the active slice finishes, `take_restart_owed`
+    /// triggers one follow-up pass that drops removals made during the first pass.
+    #[test]
+    fn repeated_lost_removals_coalesce_without_resetting_active_slice() {
+        let focus = ChunkCoord([0; 3]);
+        let initial: Vec<ChunkCoord> = (0..20).map(|x| ChunkCoord([x, 0, 0])).collect();
+        let mut live: HashSet<ChunkCoord> = initial.iter().copied().collect();
+        let mut held = live.clone();
+
+        let mut check = HeldCheck::default();
+        live.remove(&ChunkCoord([19, 0, 0]));
+        check.note_lost(held.iter().copied(), focus);
+        assert_eq!(check.left(), 20);
+
+        // Step 1 visits the 5 farthest (`15..=19`), dropping `19`.
+        for c in check.step(5, |c| live.contains(&c)) {
+            held.remove(&c);
+        }
+        assert_eq!(check.left(), 15);
+        assert!(!held.contains(&ChunkCoord([19, 0, 0])));
+
+        // Another removal (`18`, already visited in pass 1!) is lost while pass 1 is mid-flight.
+        live.remove(&ChunkCoord([18, 0, 0]));
+        check.note_lost(std::iter::empty(), focus);
+        assert_eq!(check.left(), 15, "active slice must not restart mid-pass");
+
+        while check.left() > 0 {
+            for c in check.step(5, |c| live.contains(&c)) {
+                held.remove(&c);
+            }
+        }
+        assert!(check.take_restart_owed(), "one follow-up pass is owed");
+        check.start(held.iter().copied(), focus);
+        while check.left() > 0 {
+            for c in check.step(5, |c| live.contains(&c)) {
+                held.remove(&c);
+            }
+        }
+        assert!(!check.take_restart_owed());
+        assert_eq!(held, live);
     }
 }

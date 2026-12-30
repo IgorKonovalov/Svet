@@ -202,6 +202,7 @@ fn main() {
     let mut surface = false;
     let mut showcase = false;
     let mut outdoor = false;
+    let mut notre_dame_mode = false;
     let mut far = far::FarArgs::default();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -228,6 +229,7 @@ fn main() {
                 "showcase" => showcase = true,
                 "level" => showcase = false,
                 "outdoor" => outdoor = true,
+                "notre-dame" => notre_dame_mode = true,
                 _ => usage(&v),
             },
             "--stream" => {
@@ -246,6 +248,10 @@ fn main() {
     }
     if outdoor {
         far::run(seed, &far);
+        return;
+    }
+    if notre_dame_mode {
+        notre_dame_clips(seed, stream);
         return;
     }
     match (veins, stream) {
@@ -976,9 +982,123 @@ fn mib(b: u64) -> f64 {
     b as f64 / (1024.0 * 1024.0)
 }
 
+fn notre_dame_clips(seed: u64, stream_override: Option<Residency>) {
+    use svet_world::VoxelCoord;
+    use svet_world::lod::{ClipChunk, ClipResidency};
+
+    let source = Arc::new(::notre_dame::NotreDameSource::standalone(seed));
+    let table = ::notre_dame::materials();
+    let eye = ::notre_dame::shot("parvis").map_or([-1240, -480, 124], |s| s.eye);
+    let base_r = stream_override.unwrap_or(Residency {
+        r_full: 32,
+        r_lod: 34,
+        hysteresis: 1,
+        clip: None,
+    });
+    let r = Residency {
+        clip: Some(ClipResidency::default()),
+        ..base_r
+    };
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    let (_, mut res) = World::new(&table).with_voxel_size(0.05).into_writer();
+    let world = Arc::clone(res.world());
+    let mut streamer = Streamer::new(
+        Arc::clone(&source),
+        StreamConfig {
+            residency: r,
+            workers,
+            persist: PersistConfig::default(),
+        },
+    );
+    let start = now();
+    streamer.update(&[VoxelCoord(eye)]);
+    streamer.wait_idle(&mut res);
+    let secs = (now() - start).as_secs_f64();
+
+    let st = streamer.stats();
+    let feed = world.feed_stats();
+    let coords = world.clip_coords();
+    let cells_before = world.clip_cells_count();
+    let clips_heap_before = world.clips_heap_bytes();
+    let arc_overhead = 2 * size_of::<usize>() + size_of::<ClipChunk>();
+    let cells_heap_before: usize = coords
+        .iter()
+        .filter_map(|&at| world.clip(at))
+        .filter(|c| matches!(c.as_ref(), ClipChunk::Cells(_)))
+        .map(|c| arc_overhead + c.heap_bytes())
+        .sum();
+    let census_before = world.clip_census();
+
+    let uploaded_all: Vec<_> = coords
+        .iter()
+        .filter_map(|&at| world.clip_with_generation(at).map(|(_, g)| (at, g)))
+        .collect();
+    let released = world.release_clean_clips(&uploaded_all);
+    let cells_after = world.clip_cells_count();
+    let clips_heap_after = world.clips_heap_bytes();
+    let cells_heap_after: usize = coords
+        .iter()
+        .filter_map(|&at| world.clip(at))
+        .filter(|c| matches!(c.as_ref(), ClipChunk::Cells(_)))
+        .map(|c| arc_overhead + c.heap_bytes())
+        .sum();
+
+    println!(
+        "notre-dame:        seed {seed}, spawn {eye:?}, r_full {}, r_lod {}, 5-level clipmap, {secs:.2} s on {workers} workers",
+        r.r_full, r.r_lod
+    );
+    println!(
+        "{:LABEL$}{} full, {} LOD-only, {} clips",
+        "residency:",
+        st.resident_full,
+        st.resident_lod,
+        coords.len()
+    );
+    println!(
+        "{:LABEL$}{} entries ({} gone), {} ring, {} bytes ({:.2} MiB, {:.1} B an entry)",
+        "feed:",
+        feed.entries,
+        feed.gone,
+        feed.ring,
+        feed.bytes,
+        mib(feed.bytes as u64),
+        feed.bytes as f64 / feed.entries.max(1) as f64
+    );
+    for (i, c) in census_before.iter().enumerate() {
+        println!(
+            "{:LABEL$}{} total (air {}, solid {}, cells {}), payload+slots {:.2} MiB",
+            format!("L{} before:", i + 1),
+            c.chunks(),
+            c.uniform_air,
+            c.uniform_solid,
+            c.cells,
+            mib(c.bricks.payload_ladder + c.bricks.slot_bytes())
+        );
+    }
+    println!(
+        "clips before:      {} total, {} Cells; World::clips heap {} B ({:.2} MiB), Cells payload {} B ({:.2} MiB)",
+        coords.len(),
+        cells_before,
+        clips_heap_before,
+        mib(clips_heap_before as u64),
+        cells_heap_before,
+        mib(cells_heap_before as u64)
+    );
+    println!(
+        "clips after:       released {released}, {} Cells; World::clips heap {} B ({:.2} MiB, -{:.2}%), Cells payload {} B ({:.2} MiB, -{:.2}%)",
+        cells_after,
+        clips_heap_after,
+        mib(clips_heap_after as u64),
+        100.0 * (1.0 - clips_heap_after as f64 / clips_heap_before.max(1) as f64),
+        cells_heap_after,
+        mib(cells_heap_after as u64),
+        100.0 * (1.0 - cells_heap_after as f64 / cells_heap_before.max(1) as f64)
+    );
+}
+
 fn usage(bad: &str) -> ! {
     eprintln!(
-        "bad argument {bad:?}; usage: world_budget [--chunks AxBxC | --source showcase|level|outdoor | --stream R_FULL,R_LOD | --veins N] [--seed N] [--census] [--surface] [--far LEVELS,R] [--trees none|sparse|forest] [--leaf-fill N] [--far-trees exact|sampled] [--spawn outside|inside|forest] [--eye X,Y[,LIFT]] [--threads N] [--flight SECONDS]"
+        "bad argument {bad:?}; usage: world_budget [--chunks AxBxC | --source showcase|level|outdoor|notre-dame | --stream R_FULL,R_LOD | --veins N] [--seed N] [--census] [--surface] [--far LEVELS,R] [--trees none|sparse|forest] [--leaf-fill N] [--far-trees exact|sampled] [--spawn outside|inside|forest] [--eye X,Y[,LIFT]] [--threads N] [--flight SECONDS]"
     );
     std::process::exit(2)
 }
