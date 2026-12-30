@@ -325,3 +325,135 @@ fn turbo_flight_120_step_sweep_matches_job_ids_and_evicts_active_ring() {
         "0 leaked words in Store pool"
     );
 }
+
+/// Plan 0110 Phase 1: `temporal` dispatches `STORE_FADING = false` (`P_TEMPORAL`) whenever
+/// `bake::Store` holds zero fading blocks, lazily switches to `P_TEMPORAL_FADING`
+/// (`STORE_FADING = true`) while a landing fade is active, switches back cleanly once the fade
+/// ends, and produces bit-identical output to `STORE_FADING = true` in steady state.
+#[test]
+fn temporal_specializes_store_fading_and_switches_during_active_fades() {
+    let Some((device, queue)) = software_device(64 << 20, wgpu::Features::empty()) else {
+        return;
+    };
+    let world = row(&[3]);
+    let cfg = GpuWorldConfig {
+        budget_bytes: 64 << 20,
+        light_radius: 2,
+        sync_budget_bytes: u64::MAX,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut frame = Frame::new(&device, &queue, 16, 12);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        lamp_bounce: false,
+        exposure: Exposure::Manual(8.0),
+        bake_pool_bytes: 16 << 20,
+        ..Lighting::default()
+    });
+    frame.set_dt(1.0 / 60.0);
+    let mut rig = WorldRig::on(device, queue, world, cfg, frame, camera_looking_x(ROW_EYE));
+    rig.camera.pitch = -0.35;
+    rig.gpu
+        .set_focus(VoxelCoord(ROW_EYE.map(|v| v.floor() as i32)));
+    rig.sync();
+    rig.frame.light_mut().start_bake_queue(
+        &rig.gpu,
+        BakeSettings {
+            round: 8,
+            brick_samples: 8,
+            ..BakeSettings::default()
+        },
+        svet_render::bake::Slice::DEFAULT,
+    );
+    rig.frame.light_mut().set_bake_coarse(4, 0);
+    let mut q = Q(rig);
+    let light = svet_render::LightSettings::default();
+
+    // 1. Before any block lands (`fading == 0`), warm the lazy `light (no entities)` and `bake`
+    //    pipelines, then verify steady-state frames run `P_TEMPORAL` (`STORE_FADING = false`)
+    //    without compiling `P_TEMPORAL_FADING`.
+    q.0.step(&light);
+    let first_st = q.step();
+    assert_eq!(
+        first_st.fading, 0,
+        "first step only opens jobs; none fading yet"
+    );
+    let c_steady = svet_render::debug::compute_pipelines_created();
+    q.0.step(&light);
+    assert_eq!(
+        svet_render::debug::compute_pipelines_created(),
+        c_steady,
+        "steady state with zero fading blocks must not compile temporal fading"
+    );
+
+    // 2. Step the live queue until chunk 2 lands fading (`stats.fading > 0`).
+    let mut saw_fading = false;
+    for _ in 0..MAX_STEPS {
+        let st = q.step();
+        if st.fading > 0 {
+            saw_fading = true;
+            break;
+        }
+        q.0.step(&light);
+    }
+    assert!(saw_fading, "live queue must produce an active landing fade");
+    let c_before_fade = svet_render::debug::compute_pipelines_created();
+    assert_eq!(
+        c_before_fade, c_steady,
+        "no extra temporal pipeline built before a fading block lands"
+    );
+
+    // 3. Rendering while `fading > 0` lazily compiles and dispatches `P_TEMPORAL_FADING` (+1).
+    q.0.step(&light);
+    let c_during_fade = svet_render::debug::compute_pipelines_created();
+    assert_eq!(
+        c_during_fade,
+        c_before_fade + 1,
+        "active landing fade must compile and dispatch temporal fading (+1)"
+    );
+
+    // 4. Advance frames until the fade finishes (`stats.fading == 0`).
+    let mut settled = false;
+    for _ in 0..64 {
+        q.0.step(&light);
+        let st = q.step();
+        if st.fading == 0 && q.q().empty() {
+            settled = true;
+            break;
+        }
+    }
+    assert!(
+        settled,
+        "landing fade must finish and return to steady state"
+    );
+    assert_eq!(
+        svet_render::debug::compute_pipelines_created(),
+        c_during_fade,
+        "finishing the fade switches back to steady-state P_TEMPORAL with 0 new pipelines"
+    );
+
+    // 5. Steady-state `STORE_FADING = false` output is non-black, still, and bit-identical to
+    //    `P_TEMPORAL_COUNTING` (`STORE_FADING = true`).
+    q.0.step(&light);
+    let img_steady_1 = q.0.read_rgba8(q.0.frame.target());
+    q.0.step(&light);
+    let img_steady_2 = q.0.read_rgba8(q.0.frame.target());
+    assert!(
+        img_steady_1
+            .chunks_exact(4)
+            .any(|px| px[0] > 0 || px[1] > 0 || px[2] > 0),
+        "settled baked scene must be non-black"
+    );
+    assert_eq!(
+        img_steady_1, img_steady_2,
+        "settled steady-state frames must match"
+    );
+
+    q.0.frame.light_mut().set_count_store(true);
+    q.0.step(&light);
+    let img_counting = q.0.read_rgba8(q.0.frame.target());
+    assert_eq!(
+        img_steady_2, img_counting,
+        "STORE_FADING = false must be bit-identical to STORE_FADING = true in steady state"
+    );
+}

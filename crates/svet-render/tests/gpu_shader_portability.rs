@@ -261,19 +261,19 @@ fn assign_metal_slots(
 
 /// Translates entry point `(stage, ep_name)` of `module` to MSL 2.4 after resolving pipeline
 /// overrides, asserts every Metal per-stage resource table limit and returns its slot usage.
-fn translate_entry_point_to_msl(
+fn translate_entry_point_to_msl_with(
     name: &str,
     module: &naga::Module,
     info: &naga::valid::ModuleInfo,
     stage: ShaderStage,
     ep_name: &str,
+    constants: &naga::back::PipelineConstants,
 ) -> MetalSlotUsage {
-    let constants = naga::back::PipelineConstants::default();
     let (resolved, resolved_info) = naga::back::pipeline_constants::process_overrides(
         module,
         info,
         Some((stage, ep_name)),
-        &constants,
+        constants,
     )
     .unwrap_or_else(|e| panic!("{name} ({stage:?} {ep_name}): override resolution failed: {e}"));
     let ep_index = resolved
@@ -373,13 +373,36 @@ fn every_shader_translates_to_msl_within_metal_limits() {
             if !seen.insert((source.clone(), ep.stage, ep.name.clone())) {
                 continue;
             }
-            let usage = translate_entry_point_to_msl(&name, &module, &info, ep.stage, &ep.name);
+            let defaults = naga::back::PipelineConstants::default();
+            let usage = translate_entry_point_to_msl_with(
+                &name, &module, &info, ep.stage, &ep.name, &defaults,
+            );
             max_buffers = max_buffers.max(usage.buffers);
             max_textures = max_textures.max(usage.textures);
             max_samplers = max_samplers.max(usage.samplers);
             max_write_storage_textures =
                 max_write_storage_textures.max(usage.write_storage_textures);
             translated += 1;
+
+            // Verify steady-state `STORE_FADING = false` specialization (Plan 0110 Phase 1).
+            if ep.name == "temporal" {
+                let mut steady = naga::back::PipelineConstants::default();
+                steady.insert("STORE_FADING".to_owned(), 0.0);
+                let usage_steady = translate_entry_point_to_msl_with(
+                    &format!("{name} [STORE_FADING=false]"),
+                    &module,
+                    &info,
+                    ep.stage,
+                    &ep.name,
+                    &steady,
+                );
+                max_buffers = max_buffers.max(usage_steady.buffers);
+                max_textures = max_textures.max(usage_steady.textures);
+                max_samplers = max_samplers.max(usage_steady.samplers);
+                max_write_storage_textures =
+                    max_write_storage_textures.max(usage_steady.write_storage_textures);
+                translated += 1;
+            }
         }
     }
 
@@ -508,60 +531,68 @@ fn every_shader_stays_within_call_graph_inlining_budget() {
             if !seen.insert((source.clone(), ep.stage, ep.name.clone())) {
                 continue;
             }
-            let (resolved, _) = naga::back::pipeline_constants::process_overrides(
-                &module,
-                &info,
-                Some((ep.stage, &ep.name)),
-                &constants,
-            )
-            .unwrap_or_else(|e| panic!("{name} ({}): overrides: {e}", ep.name));
-            let ep_resolved = resolved
-                .entry_points
-                .iter()
-                .find(|e| e.stage == ep.stage && e.name == ep.name)
-                .unwrap_or_else(|| panic!("{name} ({}): missing entry point", ep.name));
+            let mut variants: Vec<(String, naga::back::PipelineConstants)> =
+                vec![(format!("{name}::{}", ep.name), constants.clone())];
+            if ep.name == "temporal" {
+                let mut steady = naga::back::PipelineConstants::default();
+                steady.insert("STORE_FADING".to_owned(), 0.0);
+                variants.push((format!("{name}[STORE_FADING=false]::{}", ep.name), steady));
+            }
+            for (tag, var_constants) in variants {
+                let (resolved, _) = naga::back::pipeline_constants::process_overrides(
+                    &module,
+                    &info,
+                    Some((ep.stage, &ep.name)),
+                    &var_constants,
+                )
+                .unwrap_or_else(|e| panic!("{tag}: overrides: {e}"));
+                let ep_resolved = resolved
+                    .entry_points
+                    .iter()
+                    .find(|e| e.stage == ep.stage && e.name == ep.name)
+                    .unwrap_or_else(|| panic!("{tag}: missing entry point"));
 
-            let all: BTreeMap<_, _> = resolved
-                .functions
-                .iter()
-                .map(|(h, f)| (h, call_graph_func(f)))
-                .collect();
-            let ep_stats = call_graph_func(&ep_resolved.function);
-            let mut memo = BTreeMap::new();
-            let mut total = ExpandedOps {
-                loops: ep_stats.loops,
-                image_ops: ep_stats.image_ops,
-            };
-            for &callee in &ep_stats.calls {
-                let sub = expand_call_graph(callee, &all, &mut memo);
-                total.loops += sub.loops;
-                total.image_ops += sub.image_ops;
-            }
+                let all: BTreeMap<_, _> = resolved
+                    .functions
+                    .iter()
+                    .map(|(h, f)| (h, call_graph_func(f)))
+                    .collect();
+                let ep_stats = call_graph_func(&ep_resolved.function);
+                let mut memo = BTreeMap::new();
+                let mut total = ExpandedOps {
+                    loops: ep_stats.loops,
+                    image_ops: ep_stats.image_ops,
+                };
+                for &callee in &ep_stats.calls {
+                    let sub = expand_call_graph(callee, &all, &mut memo);
+                    total.loops += sub.loops;
+                    total.image_ops += sub.image_ops;
+                }
 
-            let tag = format!("{name}::{}", ep.name);
-            let combined = total.loops + total.image_ops;
-            if total.loops > max_loops.0 {
-                max_loops = (total.loops, tag.clone());
+                let combined = total.loops + total.image_ops;
+                if total.loops > max_loops.0 {
+                    max_loops = (total.loops, tag.clone());
+                }
+                if total.image_ops > max_image_ops.0 {
+                    max_image_ops = (total.image_ops, tag.clone());
+                }
+                if ep.name == "composite" {
+                    println!(
+                        "  {tag}: loops={}, image_ops={}, combined={combined}",
+                        total.loops, total.image_ops
+                    );
+                }
+                if total.loops > METAL_MAX_INLINED_LOOPS
+                    || total.image_ops > METAL_MAX_INLINED_IMAGE_OPS
+                    || combined > METAL_MAX_INLINED_COMBINED
+                {
+                    offenders.push(format!(
+                        "{tag}: loops={} (cap {METAL_MAX_INLINED_LOOPS}), image_ops={} (cap {METAL_MAX_INLINED_IMAGE_OPS}), combined={combined} (cap {METAL_MAX_INLINED_COMBINED})",
+                        total.loops, total.image_ops
+                    ));
+                }
+                checked += 1;
             }
-            if total.image_ops > max_image_ops.0 {
-                max_image_ops = (total.image_ops, tag.clone());
-            }
-            if ep.name == "composite" {
-                println!(
-                    "  {tag}: loops={}, image_ops={}, combined={combined}",
-                    total.loops, total.image_ops
-                );
-            }
-            if total.loops > METAL_MAX_INLINED_LOOPS
-                || total.image_ops > METAL_MAX_INLINED_IMAGE_OPS
-                || combined > METAL_MAX_INLINED_COMBINED
-            {
-                offenders.push(format!(
-                    "{tag}: loops={} (cap {METAL_MAX_INLINED_LOOPS}), image_ops={} (cap {METAL_MAX_INLINED_IMAGE_OPS}), combined={combined} (cap {METAL_MAX_INLINED_COMBINED})",
-                    total.loops, total.image_ops
-                ));
-            }
-            checked += 1;
         }
     }
 

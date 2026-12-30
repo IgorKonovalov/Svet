@@ -118,12 +118,11 @@ var<workgroup> meter_sum: array<vec4<f32>, 64>;
 // term where the ray was cast (`sky_pair_term`); with the indirect flag, the gathered indirect
 // rgb added. A texel that passed around the filter (its variance -1, atrous.wgsl) holds the
 // accumulation as it is and takes the same sum as with the filter off.
-fn irradiance_at(q: vec2<i32>, indirect_mul: vec3<f32>) -> vec3<f32> {
+fn irradiance_at(q: vec2<i32>, rec: HitRecord, indirect_mul: vec3<f32>) -> vec3<f32> {
     let v = textureLoad(irradiance_in, q, 0);
     var e = v.xyz;
     if ((params.lighting & LIGHTING_FILTER_OFF) != 0u || v.w < 0.0) {
         e += textureLoad(direct_acc_in, q, 0).xyz;
-        let rec = unpack_hit(textureLoad(hit_pos_in, q, 0), textureLoad(hit_info_in, q, 0));
         e += sky_pair_term_for(sky_e, textureLoad(pair_in, q, 0).x, textureLoad(vis_in, q, 0).a, rec.n, rec.entity) * light_ramp_far(rec);
     }
     if ((params.lighting & LIGHTING_INDIRECT) != 0u) {
@@ -169,8 +168,10 @@ fn composite(
 
 // The meter's term of radiance `c` before exposure: its clamped log2 luminance, a count, a
 // count of 1 when the pixel is sky (`sky`: a miss), and 0.
+const METER_MIN_LUM: f32 = 1.5258789e-5; // 2^-16
+
 fn meter_of(c: vec3<f32>, sky: bool) -> vec4<f32> {
-    let l = clamp(log2(max(luminance(c), exp2(-16.0))), -16.0, 16.0);
+    let l = clamp(log2(max(luminance(c), METER_MIN_LUM)), -16.0, 16.0);
     return vec4<f32>(l, 1.0, select(0.0, 1.0, sky), 0.0);
 }
 
@@ -277,11 +278,11 @@ fn resolve_weather_surface(rec: HitRecord, px: vec2<i32>, ray_d: vec3<f32>) -> W
 // The albedo of hit `rec` at pixel `px`: its material row's, times the colour layers
 // (color.wgsl) at the voxel behind the hit's entry face where `color_on` finds one, the grain
 // faded by the voxel's size on screen in output pixels. An entity hit keeps its row's albedo.
-fn hit_albedo(rec: HitRecord, px: vec2<i32>, ws: WeatherSurface) -> vec3<f32> {
+fn hit_albedo(rec: HitRecord, px: vec2<i32>, ray_d: vec3<f32>, ws: WeatherSurface) -> vec3<f32> {
     let base = materials[rec.material * 4u].xyz;
     var a = base;
     if (!rec.entity && color_on(rec.material)) {
-        let nf = shadow_normal_of(rec, pixel_ray(vec2<u32>(px)).d);
+        let nf = shadow_normal_of(rec, ray_d);
         let v_col = select(store_voxel(rec.p, nf), subvoxel_host_voxel(rec.p), rec.subvoxel != 0u);
         let p_col = select(rec.p, vec3<f32>(rec.p.x, rec.p.y, f32(v_col.z + 1)), rec.subvoxel != 0u);
         a = colored_albedo(base, rec.material, v_col, p_col, nf, voxel_output_px(vec2<u32>(px), rec.t), rec.t);
@@ -355,6 +356,8 @@ fn media(c: vec3<f32>, ap: vec4<f32>, h_m: f32, d: vec3<f32>, t_m: f32, ex: f32,
 const FROXEL_NEAR_M: f32 = 0.5;
 const FROXEL_FAR_M: f32 = 96.0;
 const FROXEL_LOG_RATIO: f32 = 5.2574954;
+const FROXEL_INV_LOG2_RATIO: f32 = 0.13183981; // 1 / log2(96 / 0.5)
+const FROXEL_BILAT_K_LOG2: f32 = -375.1007; // -260.0 * log2(e)
 
 fn froxel_voxel_size_m() -> f32 {
     return select(
@@ -364,18 +367,11 @@ fn froxel_voxel_size_m() -> f32 {
     );
 }
 
-fn froxel_tap_z(q_xy: vec2<i32>, s: f32, dim_z: i32) -> vec4<f32> {
-    if (s <= 0.0) {
-        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    }
-    if (s <= 1.0) {
+fn froxel_tap_z_pre(q_xy: vec2<i32>, s: f32, is_first: bool, z0: i32, z1: i32, fz: f32) -> vec4<f32> {
+    if (is_first) {
         let first = textureLoad(froxel_in, vec3<i32>(q_xy, 0), 0);
         return mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), first, s);
     }
-    let zf = min(s - 1.0, f32(dim_z - 1));
-    let z0 = min(i32(floor(zf)), dim_z - 1);
-    let z1 = min(z0 + 1, dim_z - 1);
-    let fz = zf - f32(z0);
     let a = textureLoad(froxel_in, vec3<i32>(q_xy, z0), 0);
     if (z1 == z0 || fz <= 0.0) {
         return a;
@@ -401,13 +397,19 @@ fn froxel_at(px: vec2<i32>, t_m: f32, solid_hit: bool) -> vec4<f32> {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
     let clamped_m = clamp(t_m, FROXEL_NEAR_M, FROXEL_FAR_M);
-    var s = log(clamped_m / FROXEL_NEAR_M) / FROXEL_LOG_RATIO * f32(dim.z);
+    var s = log2(clamped_m * (1.0 / FROXEL_NEAR_M)) * (FROXEL_INV_LOG2_RATIO * f32(dim.z));
     if (solid_hit && t_m < FROXEL_FAR_M) {
         s = max(s - 1.0, 0.0);
     }
     if (s <= 0.0) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
+    let is_first = s <= 1.0;
+    let zf = min(max(s - 1.0, 0.0), f32(dim.z - 1));
+    let z0 = min(i32(floor(zf)), dim.z - 1);
+    let z1 = min(z0 + 1, dim.z - 1);
+    let fz = zf - f32(z0);
+
     let v = params.views[0];
     let rect_sz = vec2<f32>(max(v.rect.zw, vec2<u32>(1u)));
     let uv = clamp(
@@ -416,45 +418,49 @@ fn froxel_at(px: vec2<i32>, t_m: f32, solid_hit: bool) -> vec4<f32> {
         vec2<f32>(1.0),
     );
     let dim_xy_f = vec2<f32>(f32(dim.x), f32(dim.y));
+    let step_px = rect_sz / dim_xy_f;
+    let origin_px = vec2<f32>(v.rect.xy) + 0.5 * step_px - v.jitter;
     let p = uv * dim_xy_f - 0.5;
     let base = vec2<i32>(floor(p));
     let f = p - vec2<f32>(base);
     let hi = vec2<i32>(dim.x - 1, dim.y - 1);
     let screen_hi = vec2<i32>(params.size) - vec2<i32>(1);
     let vox_m = froxel_voxel_size_m();
-    let denom_z = max(clamped_m, 0.1);
+    let inv_denom_z = 1.0 / max(clamped_m, 0.1);
     var acc = vec4<f32>(0.0);
     var w_sum = 0.0;
     var best_rel = 1.0e9;
-    var best_tap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    var best_q = clamp(base, vec2<i32>(0), hi);
     for (var dy = 0; dy < 2; dy++) {
         let wy = select(1.0 - f.y, f.y, dy == 1);
         for (var dx = 0; dx < 2; dx++) {
             let wx = select(1.0 - f.x, f.x, dx == 1);
             let q = clamp(base + vec2<i32>(dx, dy), vec2<i32>(0), hi);
-            let q_uv = (vec2<f32>(q) + 0.5) / dim_xy_f;
             let q_px = clamp(
-                vec2<i32>(floor(vec2<f32>(v.rect.xy) + q_uv * rect_sz - v.jitter)),
+                vec2<i32>(floor(origin_px + vec2<f32>(q) * step_px)),
                 vec2<i32>(0),
                 screen_hi,
             );
             let raw_qn = textureLoad(hit_pos_in, q_px, 0).w;
             let z_n = select(FROXEL_FAR_M, min(raw_qn * vox_m, FROXEL_FAR_M), raw_qn < BIG);
-            let rel_d = abs(z_n - clamped_m) / denom_z;
-            let w = (wx * wy) * exp(-rel_d * rel_d * 260.0);
-            let tap = froxel_tap_z(q, s, dim.z);
-            acc += w * tap;
-            w_sum += w;
+            let rel_d = abs(z_n - clamped_m) * inv_denom_z;
             if (rel_d < best_rel) {
                 best_rel = rel_d;
-                best_tap = tap;
+                best_q = q;
+            }
+            let base_w = wx * wy;
+            let arg = rel_d * rel_d * FROXEL_BILAT_K_LOG2;
+            if (base_w > 0.0 && arg > -24.0) {
+                let w = base_w * exp2(arg);
+                acc += w * froxel_tap_z_pre(q, s, is_first, z0, z1, fz);
+                w_sum += w;
             }
         }
     }
     if (w_sum > 1e-5) {
         return acc / w_sum;
     }
-    return best_tap;
+    return froxel_tap_z_pre(best_q, s, is_first, z0, z1, fz);
 }
 
 fn apply_froxel(px: vec2<i32>, t_m: f32, solid_hit: bool, c: vec3<f32>) -> vec3<f32> {
@@ -505,14 +511,12 @@ fn apply_froxel_and_weather(
         var covered_m = 0.0;
         if (dim_z > 1u && t_m > FROXEL_NEAR_M) {
             let clamped_m = clamp(t_m, FROXEL_NEAR_M, FROXEL_FAR_M);
-            var s = log(clamped_m / FROXEL_NEAR_M) / FROXEL_LOG_RATIO * f32(dim_z);
-            if (solid_hit && t_m < FROXEL_FAR_M) {
-                s = max(s - 1.0, 0.0);
-            }
-            if (s > 0.0) {
-                let t_cov = FROXEL_NEAR_M * exp((s / f32(dim_z)) * FROXEL_LOG_RATIO);
-                covered_m = max(min(t_cov, FROXEL_FAR_M) - FROXEL_NEAR_M, 0.0);
-            }
+            let t_cov = select(
+                clamped_m,
+                clamped_m * exp(-FROXEL_LOG_RATIO / f32(dim_z)),
+                solid_hit && t_m < FROXEL_FAR_M,
+            );
+            covered_m = max(min(t_cov, FROXEL_FAR_M) - FROXEL_NEAR_M, 0.0);
         }
         let rem_near_m = max(min(t_m, FROXEL_FAR_M) - covered_m, 0.0);
         if (rem_near_m > 0.0) {
@@ -701,10 +705,15 @@ fn composite_cumulus_over_scene(
     if (!clouds_cumulus_active() || !sky_on() || (sky.flags & SKY_UNIFORM) != 0u) {
         return c;
     }
+    let cam_alt_m = sky.camera_alt * 1000.0;
+    let base_m = clouds.shell.z;
+    if (cam_alt_m < base_m && t_scene_m <= (base_m - cam_alt_m) + 0.5) {
+        return c;
+    }
     let bounds = cloud_shell_bounds_m(
-        sky.camera_alt * 1000.0,
+        cam_alt_m,
         ray.d.z,
-        clouds.shell.z,
+        base_m,
         cloud_effective_top_m(),
         sky.bottom_radius,
     );
@@ -809,7 +818,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     var hit_alb = vec3<f32>(0.0);
     if (rec.found) {
         ws = resolve_weather_surface(rec, px, ray.d);
-        hit_alb = hit_albedo(rec, px, ws);
+        hit_alb = hit_albedo(rec, px, ray.d, ws);
     }
     if (view == VIEW_ALBEDO) {
         var a = hit_alb;
@@ -936,7 +945,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             clamp(l_mul.xyz, vec3<f32>(0.0), vec3<f32>(1.0)),
             is_liq && rec.under_liquid,
         );
-        let irr = irradiance_at(px, indirect_mul);
+        let irr = irradiance_at(px, rec, indirect_mul);
         if ((params.flags & FLAG_CUTAWAY) == 0u) {
             let roughness = material_roughness(rec.material);
             let metallic = material_metallic(rec.material);
@@ -1027,7 +1036,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         let need_aerial_open = do_aerial && sky_on() && (sky.flags & SKY_AERIAL) != 0u && media_rec.found;
         let need_haze_open = do_froxel && weather_haze_sigma_m() > 0.0 && media_rec.found;
         var hit_open = 1.0;
-        if (need_aerial_open || need_haze_open || (need_curt_open && media_rec.found)) {
+        if (cam_w < 1.0 && (need_aerial_open || need_haze_open || (need_curt_open && media_rec.found))) {
             hit_open = hit_open_weight(px, media_rec);
         }
         if (do_aerial) {

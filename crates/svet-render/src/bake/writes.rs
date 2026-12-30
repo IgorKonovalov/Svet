@@ -356,45 +356,132 @@ fn apply_list(
     calls
 }
 
-/// CPU mirror of the light store's 13-word header (`STORE_ORIGIN`, `STORE_SIZE`, `STORE_FLAGS`)
-/// as currently applied to `baked.pool`, so `Params` supplies `StoreHead` as a uniform instead of
-/// per-pixel SSBO reads (Plan 0149 Phase 2).
 #[derive(Default)]
+struct PoolHeadInner {
+    words: [u32; 13],
+    /// Chunk-table indices (`0..table_len`) whose GPU word currently carries [`super::TABLE_FADING`].
+    fading_slots: std::collections::HashSet<u32>,
+}
+
+/// CPU mirror of the light store's 13-word header (`STORE_ORIGIN`, `STORE_SIZE`, `STORE_FLAGS`)
+/// and active [`super::TABLE_FADING`] chunk-table entries as currently applied to `baked.pool`,
+/// so `Params` supplies `StoreHead` as a uniform (Plan 0149 Phase 2) and
+/// `Frame::temporal_pipeline` dispatches `STORE_FADING = false` whenever zero blocks are fading
+/// (Plan 0110 Phase 1).
 pub(crate) struct PoolHead {
-    words: std::sync::Mutex<[u32; 13]>,
+    inner: std::sync::Mutex<PoolHeadInner>,
+    /// Byte offset just past the chunk table (`(STORE_TABLE + table_len) * 4`); writes at or
+    /// past this offset touch only block payloads or parent summaries and skip the lock.
+    table_end_byte: std::sync::atomic::AtomicU64,
+    has_fading: std::sync::atomic::AtomicBool,
+}
+
+impl Default for PoolHead {
+    fn default() -> Self {
+        Self {
+            inner: std::sync::Mutex::new(PoolHeadInner::default()),
+            table_end_byte: std::sync::atomic::AtomicU64::new(super::STORE_TABLE * 4),
+            has_fading: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
 }
 
 impl PoolHead {
-    /// Resets the mirrored header to zeros when a fresh zeroed pool buffer is created.
-    pub(crate) fn clear(&self) {
-        *self
-            .words
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = [0; 13];
-    }
+    const HEAD_BYTES: u64 = 13 * 4;
+    const TABLE_START_BYTE: u64 = super::STORE_TABLE * 4;
 
-    /// Mirrors any bytes of a pool write overlapping the 13-word header (`0..52`).
-    pub(crate) fn mirror(&self, offset: u64, data: &[u8]) {
-        const HEAD_BYTES: u64 = 13 * 4;
-        if offset >= HEAD_BYTES || data.is_empty() {
-            return;
-        }
-        let end = (offset + data.len() as u64).min(HEAD_BYTES);
-        let mut w = self
-            .words
+    /// Resets the mirrored header and fading set when a fresh zeroed pool buffer is created.
+    pub(crate) fn clear(&self) {
+        let mut inner = self
+            .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let dst = bytemuck::cast_slice_mut::<u32, u8>(&mut *w);
-        dst[offset as usize..end as usize].copy_from_slice(&data[..(end - offset) as usize]);
+        inner.words = [0; 13];
+        inner.fading_slots.clear();
+        self.table_end_byte
+            .store(Self::TABLE_START_BYTE, std::sync::atomic::Ordering::Release);
+        self.has_fading
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Whether any chunk-table word currently in `baked.pool` carries [`super::TABLE_FADING`].
+    pub(crate) fn has_fading(&self) -> bool {
+        self.has_fading.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Mirrors any bytes of a pool write overlapping the 13-word header (`0..52`) or the chunk
+    /// table (`STORE_TABLE * 4 .. table_end_byte`).
+    pub(crate) fn mirror(&self, offset: u64, data: &[u8]) {
+        if data.is_empty() {
+            return;
+        }
+        let table_end = self
+            .table_end_byte
+            .load(std::sync::atomic::Ordering::Acquire);
+        if offset >= table_end {
+            return;
+        }
+        let end = offset + data.len() as u64;
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if offset < Self::HEAD_BYTES {
+            let head_end = end.min(Self::HEAD_BYTES);
+            let dst = bytemuck::cast_slice_mut::<u32, u8>(&mut inner.words);
+            dst[offset as usize..head_end as usize]
+                .copy_from_slice(&data[..(head_end - offset) as usize]);
+        }
+        let table_words = u64::from(inner.words[8])
+            .saturating_mul(u64::from(inner.words[9]))
+            .saturating_mul(u64::from(inner.words[10]));
+        let new_table_end = Self::TABLE_START_BYTE.saturating_add(table_words.saturating_mul(4));
+        self.table_end_byte
+            .store(new_table_end, std::sync::atomic::Ordering::Release);
+
+        let lo = offset.max(Self::TABLE_START_BYTE);
+        let hi = end.min(new_table_end);
+        if lo < hi {
+            if offset <= Self::TABLE_START_BYTE && end >= new_table_end {
+                inner.fading_slots.clear();
+            }
+            // Round to aligned 4-byte chunk-table words inside `[lo, hi)`.
+            let first_word_byte =
+                (lo - Self::TABLE_START_BYTE).div_ceil(4) * 4 + Self::TABLE_START_BYTE;
+            let last_word_byte = ((hi - Self::TABLE_START_BYTE) / 4) * 4 + Self::TABLE_START_BYTE;
+            if first_word_byte < last_word_byte {
+                let start_idx = ((first_word_byte - Self::TABLE_START_BYTE) / 4) as u32;
+                let bytes =
+                    &data[(first_word_byte - offset) as usize..(last_word_byte - offset) as usize];
+                for (i, chunk) in bytes.chunks_exact(4).enumerate() {
+                    let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                    let idx = start_idx + i as u32;
+                    if word & super::TABLE_FADING != 0 {
+                        inner.fading_slots.insert(idx);
+                    } else {
+                        inner.fading_slots.remove(&idx);
+                    }
+                }
+            }
+        } else if new_table_end < table_end {
+            inner
+                .fading_slots
+                .retain(|&idx| u64::from(idx) < table_words);
+        }
+        self.has_fading.store(
+            !inner.fading_slots.is_empty(),
+            std::sync::atomic::Ordering::Release,
+        );
     }
 
     /// `(store_origin, store_size)` for `Params`: `origin` in `xyz` with cell shift (`2` or `3`)
     /// in `w`, and `size` in `xyz` (`w = 0`).
     pub(crate) fn params_words(&self) -> ([i32; 4], [i32; 4]) {
-        let w = *self
-            .words
+        let w = self
+            .inner
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .words;
         let shift = if (w[super::STORE_FLAGS as usize] & 2) != 0 {
             2
         } else {
@@ -450,11 +537,54 @@ mod tests {
         let flags = 2u32;
         head.mirror(crate::bake::STORE_FLAGS * 4, bytemuck::bytes_of(&flags));
         assert_eq!(head.params_words(), ([10, 3, -1, 2], [5, 6, 7, 0]));
-        // Write past header is ignored; clear resets to zero / shift 3.
+        // Write past header is ignored for params_words; clear resets to zero / shift 3.
         head.mirror(52, &[0xFF; 16]);
         assert_eq!(head.params_words(), ([10, 3, -1, 2], [5, 6, 7, 0]));
         head.clear();
         assert_eq!(head.params_words(), ([0, 0, 0, 3], [0, 0, 0, 0]));
+        assert!(!head.has_fading());
+    }
+
+    /// `PoolHead::has_fading` mirrors `TABLE_FADING` bits across reset, single-slot table writes,
+    /// `end_fade`, rewindow and clear (Plan 0110 Phase 1).
+    #[test]
+    fn pool_head_tracks_table_fading_writes() {
+        let head = PoolHead::default();
+        assert!(!head.has_fading());
+        let table_start = crate::bake::STORE_TABLE as usize;
+        let mut reset_hdr = vec![0u32; table_start + 8];
+        reset_hdr[8] = 2;
+        reset_hdr[9] = 2;
+        reset_hdr[10] = 2;
+        head.mirror(0, bytemuck::cast_slice(&reset_hdr));
+        assert!(!head.has_fading());
+
+        // Single-word table writes set and clear `TABLE_FADING`.
+        let fading_w = 1024u32 | crate::bake::TABLE_FADING;
+        let steady_w = 1024u32;
+        head.mirror((table_start as u64 + 2) * 4, bytemuck::bytes_of(&fading_w));
+        assert!(head.has_fading());
+        head.mirror((table_start as u64 + 5) * 4, bytemuck::bytes_of(&fading_w));
+        assert!(head.has_fading());
+        // Clearing one slot leaves the other active.
+        head.mirror((table_start as u64 + 2) * 4, bytemuck::bytes_of(&steady_w));
+        assert!(head.has_fading());
+        // Block payload write past the chunk table does not alter fading state.
+        head.mirror((table_start as u64 + 16) * 4, bytemuck::bytes_of(&fading_w));
+        assert!(head.has_fading());
+        // Clearing the last fading slot returns to steady state.
+        head.mirror((table_start as u64 + 5) * 4, bytemuck::bytes_of(&0u32));
+        assert!(!head.has_fading());
+
+        // Rewindow write at offset 12 carrying a fading block enables `has_fading`, and a
+        // subsequent clean rewindow clears it.
+        let mut rewin = reset_hdr.clone();
+        rewin[table_start + 3] = fading_w;
+        head.mirror(12, bytemuck::cast_slice(&rewin[3..]));
+        assert!(head.has_fading());
+        rewin[table_start + 3] = steady_w;
+        head.mirror(12, bytemuck::cast_slice(&rewin[3..]));
+        assert!(!head.has_fading());
     }
 
     /// Records every write with the frame it was applied in.

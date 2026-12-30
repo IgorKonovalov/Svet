@@ -1,6 +1,6 @@
 # 0110: Post-M10 shader math hot paths and f16
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress 2026-12-30
 > **Created:** 2026-11-27
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0088 (proposed), ADR-0077, ADR-0108, ADR-0130, ADR-0136
@@ -77,12 +77,14 @@ override TABLE_FADING: bool = true;
 
 | phase | owner | state |
 |---|---|---|
-| 1: `override TABLE_FADING` & post-M10 `f32` hot-path rewrites | dev | not started |
+| 1: `override TABLE_FADING` & post-M10 `f32` hot-path rewrites | dev | done (see [log](logs/0110.md); deviations in Notes) |
 | 2: Capability-driven `SHADER_F16` (`alias hf`) & MSL 2.4 check | dev | not started |
 | 3: Owner Linux visual stability window | human | not started |
 | 4: Finalize `ADR-0088` outcome & file NFR §2 standings | dev | not started |
 
 ### Notes
+
+- **Phase 1 deviations (`svet-render` same-crate, `+0` knobs, `+0` pub API):** Named the pipeline override `override STORE_FADING: bool = true;` instead of `TABLE_FADING` because `frame/compose.rs::PRELUDE` already defines `const TABLE_FADING: u32` (shared with `hit.wgsl` / sibling lane `plan-0174`). Touched unlisted same-crate files `bake/writes.rs` (`PoolHead::has_fading` lock-free mirror), `frame/pass_specs.rs` (`P_TEMPORAL_FADING`), `frame/compose.rs` (unit test), `shaders/store_read.wgsl`, `shaders/froxel_integrate.wgsl` (`froxel_depth` only), and `tests/gpu_queue.rs` (steady/fade switching test); ordered `Frame::startup_jobs` LPT-first for parallel warmup. Reverted `shade.wgsl`, `froxel.wgsl`, `cloud_march.wgsl`, and `froxel_integrate` loop (`< 5 %` pass gain on RTX 3080 AB). Warm `ShaderCache` startup delta is `+9 ms` (`< 30 ms`); brand-new empty driver-cache cold startup on 27-pass `ruins` is `+1004 ms` (`Frame::new -1068 ms`, `prepare_startup +2072 ms` for zero mid-flight fade compile hitch under ADR-0150; see `docs/plans/logs/0110.md`).
 
 ### Close triggers
 

@@ -182,12 +182,16 @@ pub(super) fn frame_pass_3d<'a>(
 }
 
 impl Frame {
-    /// The temporal pass's pipeline: with [`LightStoreMut::set_count_store`] on, the one whose
-    /// `COUNT_STORE` is true, built on its first use.
+    /// The temporal pass's pipeline: with [`LightStoreMut::set_count_store`] on, the counting
+    /// variant (`COUNT_STORE = true`, `STORE_FADING = true`); otherwise `P_TEMPORAL_FADING` while
+    /// any chunk in `baked.pool` carries `TABLE_FADING` (ADR-0108) and `P_TEMPORAL`
+    /// (`STORE_FADING = false`, Plan 0110 Phase 1) in steady state.
     pub(super) fn temporal_pipeline(&self) -> &wgpu::ComputePipeline {
         let device = &self.device;
         let pass = if self.baked.count_store {
             P_TEMPORAL_COUNTING
+        } else if self.baked.pool_head.has_fading() {
+            P_TEMPORAL_FADING
         } else {
             P_TEMPORAL
         };

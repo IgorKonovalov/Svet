@@ -630,13 +630,9 @@ impl Frame {
             }
         };
 
-        if warmup.entities && !self.pipes.hit.entities_built() {
-            jobs.push(StartupJob::HitEntities);
-        }
-        if warmup.steps_view && !self.pipes.hit.counting_built() {
-            jobs.push(StartupJob::HitCounting);
-        }
-
+        // Schedule the heaviest cold-compile passes first (longest-processing-time order) across
+        // the parallel startup workers so `temporal fading` overlaps with `light`/`liquid`/`hit`
+        // instead of extending the tail (Plan 0110 Phase 1, ADR-0150).
         let rich = self.state.water_reflection == settings::WaterReflection::FullTrace;
         let arms = self.light_arms();
         let (light_ent, light_bare) = match (rich, arms) {
@@ -645,9 +641,22 @@ impl Frame {
             (false, true) => (P_LIGHT_ARMS, P_LIGHT_BARE_ARMS),
             (true, true) => (P_LIGHT_RICH_ARMS, P_LIGHT_RICH_BARE_ARMS),
         };
-        push_pass(&mut jobs, light_bare);
         if warmup.entities {
             push_pass(&mut jobs, light_ent);
+        }
+        push_pass(&mut jobs, light_bare);
+        if warmup.has_liquid {
+            push_pass(&mut jobs, P_LIQUID);
+        }
+        if warmup.entities && !self.pipes.hit.entities_built() {
+            jobs.push(StartupJob::HitEntities);
+        }
+        push_pass(&mut jobs, P_TEMPORAL_FADING);
+        if warmup.froxels && self.media.quality != crate::VolumetricQuality::Off {
+            push_pass(&mut jobs, P_FROXEL_SCATTER);
+        }
+        if warmup.steps_view && !self.pipes.hit.counting_built() {
+            jobs.push(StartupJob::HitCounting);
         }
         if warmup.steps_view {
             push_pass(&mut jobs, P_LIGHT_STEPS);
@@ -714,12 +723,12 @@ impl Frame {
             push_pass(&mut jobs, P_FAR_SKIRT);
         }
         if warmup.has_liquid {
-            for p in [P_LIQUID, P_WATER_BATHY, P_WATER_WAVE] {
+            for p in [P_WATER_BATHY, P_WATER_WAVE] {
                 push_pass(&mut jobs, p);
             }
         }
         if warmup.froxels && self.media.quality != crate::VolumetricQuality::Off {
-            for p in [P_FROXEL_DEPTH, P_FROXEL_SCATTER, P_FROXEL_INTEGRATE] {
+            for p in [P_FROXEL_DEPTH, P_FROXEL_INTEGRATE] {
                 push_pass(&mut jobs, p);
             }
         }

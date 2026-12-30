@@ -1012,11 +1012,28 @@ mod tests {
     }
 
     /// The temporal passes link neither `walk.wgsl` (`var<private> walk: Walk`) nor `entity.wgsl`
-    /// (Plan 0143 Phase 3).
+    /// (Plan 0143 Phase 3), and steady-state `P_TEMPORAL` specializes `STORE_FADING = 0.0` while
+    /// `P_TEMPORAL_FADING` and `P_TEMPORAL_COUNTING` keep `STORE_FADING` enabled (Plan 0110 Phase 1).
     #[test]
     fn temporal_links_neither_walk_nor_entity() {
-        use super::super::pass_specs::{P_TEMPORAL, P_TEMPORAL_COUNTING};
-        for p in [P_TEMPORAL, P_TEMPORAL_COUNTING] {
+        use super::super::pass_specs::{P_TEMPORAL, P_TEMPORAL_COUNTING, P_TEMPORAL_FADING};
+        assert!(TEMPORAL_WGSL.contains("override STORE_FADING: bool = true;"));
+        assert!(
+            PASSES[P_TEMPORAL]
+                .constants
+                .contains(&("STORE_FADING", 0.0))
+        );
+        for p in [P_TEMPORAL_FADING, P_TEMPORAL_COUNTING] {
+            assert!(
+                !PASSES[p]
+                    .constants
+                    .iter()
+                    .any(|(k, _)| *k == "STORE_FADING"),
+                "{} must leave STORE_FADING true",
+                PASSES[p].label
+            );
+        }
+        for p in [P_TEMPORAL, P_TEMPORAL_FADING, P_TEMPORAL_COUNTING] {
             assert!(
                 !PASSES[p].modules.contains(&WALK_WGSL),
                 "{} links WALK_WGSL",
