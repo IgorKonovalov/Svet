@@ -22,7 +22,7 @@ use crate::crush::{WorldCrushOutcome, evaluate_world_crushes};
 use crate::fracture::{ContactEvent, MAX_CONTACT_EVENTS, evaluate_contacts_and_fracture};
 use crate::hydro::{HydroBodyState, WaterImpulse, WavePacketRing, step_body_hydro};
 use crate::island::{evaluate_islands_active, wake_connected_aabbs};
-use crate::manifold::world_boxes::generate_world_manifolds;
+use crate::manifold::world_boxes::generate_world_manifolds_in_store;
 use crate::manifold::{Manifold, generate_body_body_manifolds, warm_start_manifolds};
 use crate::paging::{PagedProps, page_in_chunk_in_world, page_out_chunk_in_world};
 use crate::raycast::raycast_bodies;
@@ -584,6 +584,7 @@ impl BodyWorld {
                 return (SolverStats::default(), WorldCrushOutcome::default());
             }
         }
+        self.ensure_step_capacity();
 
         // 1. Decrement fracture cooldowns, apply gravity/damping/hydrodynamics and refresh AABBs.
         self.apply_forces_and_cooldowns(world, has_liquid);
@@ -719,11 +720,12 @@ impl BodyWorld {
         }
 
         {
+            let store = world.store();
             let materials = world.materials();
             for &i in &self.awake_indices {
                 let b = &self.bodies[i];
-                generate_world_manifolds(
-                    world,
+                generate_world_manifolds_in_store(
+                    store,
                     &materials,
                     b,
                     &b.rot_mat,
@@ -736,7 +738,7 @@ impl BodyWorld {
 
         self.scratch
             .next_manifolds
-            .sort_by_key(|m| (m.body_a.map_or(0, |id| id.0), m.body_b.0, m.normal));
+            .sort_unstable_by_key(|m| (m.body_a.map_or(0, |id| id.0), m.body_b.0, m.normal));
         warm_start_manifolds(&self.manifolds, &mut self.scratch.next_manifolds);
 
         self.scratch.active_pairs.clear();
@@ -792,6 +794,7 @@ impl BodyWorld {
     /// Emits `ContactEvent`s and runs capped impact fracture plus mid-topple flexural shaft
     /// buckling and bridging/overburden comminution (ADR-0137, ADR-0144); returns
     /// `Some(SolverStats)` to finish the tick early when at least one body split.
+    #[inline(never)]
     fn run_post_solve_fracture(
         &mut self,
         world: &World,
@@ -829,6 +832,7 @@ impl BodyWorld {
     /// Transitively wakes sleeping stacks hit by awake bodies via `sleep_x`, applies gravity
     /// (and hydrodynamics on liquid worlds) to newly woken bodies, and appends body-body
     /// manifolds incrementally for newly woken pairs (`W x W` and `W x S_1`).
+    #[inline(never)]
     fn wake_and_regenerate_body_manifolds(&mut self, world: &World, has_liquid: bool) -> usize {
         self.scratch.last_wake_candidates = self.run_indexed_wake();
         for wi in 0..self.scratch.woken_indices.len() {
@@ -887,6 +891,7 @@ impl BodyWorld {
 
     /// Pushes newly slept `Debris` bodies onto the bounded 128-body LRU ring and queues excess
     /// entries for `Settle`.
+    #[inline(never)]
     fn record_newly_slept_debris(&mut self) {
         for i in 0..self.scratch.island.newly_slept.len() {
             let id = self.scratch.island.newly_slept[i];

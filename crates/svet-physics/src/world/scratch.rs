@@ -247,6 +247,63 @@ impl BodyWorld {
         self.scratch.last_wake_candidates
     }
 
+    /// Pre-sizes `PhysicsScratch` and ping-pong manifold storage proportionally to `awake` on
+    /// warm-up so subsequent colliding ticks never cross power-of-two capacity boundaries.
+    pub(crate) fn ensure_step_capacity(&mut self) {
+        fn reserve_to<T>(v: &mut Vec<T>, min_cap: usize) {
+            if v.capacity() < min_cap {
+                v.reserve_exact(min_cap - v.len());
+            }
+        }
+        let n_awake = self.awake_indices.len();
+        if n_awake == 0 {
+            return;
+        }
+        let has_compound = self
+            .awake_indices
+            .iter()
+            .any(|&i| self.bodies[i].boxes.len() > 1);
+        let manifold_cap = if has_compound {
+            (n_awake * 29 / 8).max(24)
+        } else {
+            (n_awake * 2).max(24)
+        };
+        let pair_cap = if has_compound {
+            (n_awake * 9 / 2).max(32)
+        } else {
+            (n_awake * 3).max(32)
+        };
+        let point_cap = if has_compound {
+            (n_awake * 47 / 4).max(48)
+        } else {
+            (n_awake * 6).max(48)
+        };
+
+        reserve_to(&mut self.manifolds, manifold_cap);
+        reserve_to(&mut self.scratch.next_manifolds, manifold_cap);
+        reserve_to(&mut self.scratch.active_pairs, manifold_cap);
+        reserve_to(&mut self.scratch.bp_pairs, pair_cap);
+        reserve_to(&mut self.scratch.awake_order, n_awake);
+        self.scratch
+            .solver
+            .ensure_capacity(n_awake, manifold_cap, point_cap);
+
+        let ns = &mut self.scratch.narrow;
+        reserve_to(&mut ns.world_boxes, 8);
+        reserve_to(&mut ns.raw_world, 16);
+        reserve_to(&mut ns.local_boxes, 8);
+        reserve_to(&mut ns.obbs_a, 8);
+        reserve_to(&mut ns.obbs_b, 8);
+        reserve_to(&mut ns.groups, 8);
+        reserve_to(&mut ns.tagged_pts, 16);
+        reserve_to(&mut ns.group_pts, 16);
+        reserve_to(&mut ns.unique_pts, 16);
+
+        let cs = &mut self.scratch.constitutive;
+        reserve_to(&mut cs.buckle_contacts, 8);
+        reserve_to(&mut cs.buckle_projs, 64);
+    }
+
     /// Rebuilds the cached awake index list and sleeping X-interval table whenever sleep state
     /// or body membership changed.
     pub(crate) fn rebuild_active_cache(&mut self) {

@@ -112,6 +112,7 @@ impl WorldCrushOutcome {
 /// `writer`, refunds excess post-fracture momentum `(J_stop - J_break)` onto the impacting body,
 /// clears crushed manifolds so the body does not falsely self-shatter or warm-start off broken
 /// voxels, and emits conserved [`RubbleBurst`]s.
+#[inline(never)]
 pub(crate) fn evaluate_world_crushes(
     bw: &mut BodyWorld,
     writer: &mut WorldWriter,

@@ -206,3 +206,32 @@ perf lock, 1-min load `7.93 -> 7.37` loaded: indicative, Plan 0205 Phase 5 over 
 - **Deterministic replay & DST pins (`crates/svet-physics/tests/replay.rs`, `crates/svet-dst/tests/physics.rs`):**
   `replay.rs` shear/crush cascade pin `0x10f5_a496_5fb5_5b35`, `svet-dst::physics` pin
   `0x9235_a9eb_86ba_eff7`, `svet-script-wasm` `33/33` (`0` native/Wasm desyncs).
+
+## Zero-alloc narrowphase, `sleep_x`-indexed wake and compact fixed-point solver (Plan 0219, 2026-12-30)
+
+Interleaved ABBA `cargo bench -p svet-physics --bench step` comparing baseline `7134fe107` (`A`)
+against Plan 0219 Phase 3 (`B`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped
+`3822 -> 3423 MHz`, CPU `91 -> 86 C`, exclusive perf lock `perf-lock.sh exclusive`, 1-min load
+`7.17 -> 3.97`; `docs/plans/logs/0219.md`):
+
+- `step_64_active_colliding` (`4x4x4 = 64` active colliding `8^3` bodies):
+  - `A1` (`7134fe107`): median **`1.4892 ms`** (`[1.4848, 1.4941] ms`)
+  - `B1` (Plan 0219): median **`1.0885 ms`** (`[1.0866, 1.0904] ms`)
+  - `B2` (Plan 0219): median **`1.0943 ms`** (`[1.0920, 1.0967] ms`)
+  - `A2` (`7134fe107`): median **`1.4989 ms`** (`[1.4911, 1.5076] ms`)
+  - Interleaved mean: **`1.4941 ms -> 1.0914 ms`** (**`-0.4027 ms` / `-26.95 %`**, `-26.77 %` vs
+    Plan 0205's `1.4904 ms`, **met** `<= 1.50 ms` with `0.409 ms` / `27.2 %` margin).
+- Control & wake benches (same exclusive lock hold, load `22.71 -> 8.21`, CPU `96 -> 89 C`):
+  - `step_64_active_buoyant`: median **`1.0077 ms`** (`[1.0047, 1.0107] ms`, **met** `<= 1.75 ms`,
+    down from `1.1227 ms`).
+  - `step_1_wake_512_sleeping` (`wake_body` + `step` amid `512` sleeping `Prop`s via `sleep_x`
+    X-interval queries + incremental woken-pair manifolds): median **`34.842 µs`**
+    (`[33.061, 36.411] µs`, **met** `< 50 µs`).
+  - `step_2_awake_300_sleeping`: median **`8.2844 µs`** (`[7.7496, 8.7913] µs`, **met** `< 25 µs`).
+  - `step_128_sleeping` / `step_128_sleeping_floating`: **`11.090 ns`** / **`11.051 ns`** (**met**).
+- **Zero-heap steady-state proof (`crates/svet-physics/tests/zero_alloc.rs`):** `try_with`-safe
+  TLS `#[global_allocator]` records **`0` allocations / `0 B`** across `60` consecutive active
+  colliding `BodyWorld::step` ticks of a mixed 32-compound + 32-single-box pile after 2 warm-up
+  ticks, with `PhysicsScratch` retaining **`256,384 B` (`250.38 KiB < 256 KiB`)** high-water
+  capacity and bit-identical replay hashes (`0x7f72_7588_c27f_38e0`, `0x10f5_a496_5fb5_5b35`,
+  `13_733_797_925_974_319_432`).

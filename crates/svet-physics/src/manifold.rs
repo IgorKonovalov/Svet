@@ -12,6 +12,7 @@ use crate::shape::{
     LocalBox, Mat3Q30, Q30_ONE, Q30_SHIFT, cross64, div_round, dot64, normalize_vec_q30,
     rotate_q30, shr_round,
 };
+use crate::solver::shr_round_fast;
 
 /// Oriented bounding box in world `Fixed3` coordinates with `Q30` orthonormal axes.
 #[derive(Clone, Copy, Debug)]
@@ -76,10 +77,10 @@ impl Obb {
     fn project_radius(&self, axis: [i64; 3]) -> i64 {
         let mut acc = 0i128;
         for k in 0..3 {
-            let d = shr_round(dot64(self.axes[k], axis).abs(), Q30_SHIFT);
+            let d = shr_round_fast::<Q30_SHIFT>(dot64(self.axes[k], axis).abs());
             acc += d * i128::from(self.half[k]);
         }
-        shr_round(acc, Q30_SHIFT) as i64
+        shr_round_fast::<Q30_SHIFT>(acc) as i64
     }
 }
 
@@ -165,7 +166,7 @@ pub(crate) fn sat_obb_obb(a: &Obb, b: &Obb, tag: u64) -> Option<RawContact> {
     let mut abs_r = [[0i128; 3]; 3];
     for (row, &axis_a) in abs_r.iter_mut().zip(a.axes.iter()) {
         for (cell, &axis_b) in row.iter_mut().zip(b.axes.iter()) {
-            *cell = shr_round(dot64(axis_a, axis_b).abs(), Q30_SHIFT);
+            *cell = shr_round_fast::<Q30_SHIFT>(dot64(axis_a, axis_b).abs());
         }
     }
 
@@ -174,12 +175,11 @@ pub(crate) fn sat_obb_obb(a: &Obb, b: &Obb, tag: u64) -> Option<RawContact> {
     let mut best_face_n = [0i64; 3];
 
     for (i, (&axis, row)) in a.axes.iter().zip(abs_r.iter()).enumerate() {
-        let proj = shr_round(dot64(d, axis), Q30_SHIFT) as i64;
-        let rb = shr_round(
+        let proj = shr_round_fast::<Q30_SHIFT>(dot64(d, axis)) as i64;
+        let rb = shr_round_fast::<Q30_SHIFT>(
             row[0] * i128::from(b.half[0])
                 + row[1] * i128::from(b.half[1])
                 + row[2] * i128::from(b.half[2]),
-            Q30_SHIFT,
         ) as i64;
         let pen = a.half[i] + rb - proj.abs();
         if pen < 0 {
@@ -193,12 +193,11 @@ pub(crate) fn sat_obb_obb(a: &Obb, b: &Obb, tag: u64) -> Option<RawContact> {
     }
 
     for (j, &axis) in b.axes.iter().enumerate() {
-        let proj = shr_round(dot64(d, axis), Q30_SHIFT) as i64;
-        let ra = shr_round(
+        let proj = shr_round_fast::<Q30_SHIFT>(dot64(d, axis)) as i64;
+        let ra = shr_round_fast::<Q30_SHIFT>(
             abs_r[0][j] * i128::from(a.half[0])
                 + abs_r[1][j] * i128::from(a.half[1])
                 + abs_r[2][j] * i128::from(a.half[2]),
-            Q30_SHIFT,
         ) as i64;
         let pen = ra + b.half[j] - proj.abs();
         if pen < 0 {
@@ -271,7 +270,7 @@ fn sat_edge_axes(
     };
     for i in 0..3usize {
         for j in 0..3usize {
-            let raw = cross64(a.axes[i], b.axes[j]).map(|c| shr_round(c, Q30_SHIFT));
+            let raw = cross64(a.axes[i], b.axes[j]).map(shr_round_fast::<Q30_SHIFT>);
             let len2 = raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2];
             if len2 < min_cross2 {
                 continue;
@@ -281,12 +280,12 @@ fn sat_edge_axes(
             let mut rb_u = 0i128;
             for k in 0..3 {
                 if k != i {
-                    ra_u +=
-                        shr_round(dot_u(a.axes[k], raw).abs(), Q30_SHIFT) * i128::from(a.half[k]);
+                    ra_u += shr_round_fast::<Q30_SHIFT>(dot_u(a.axes[k], raw).abs())
+                        * i128::from(a.half[k]);
                 }
                 if k != j {
-                    rb_u +=
-                        shr_round(dot_u(b.axes[k], raw).abs(), Q30_SHIFT) * i128::from(b.half[k]);
+                    rb_u += shr_round_fast::<Q30_SHIFT>(dot_u(b.axes[k], raw).abs())
+                        * i128::from(b.half[k]);
                 }
             }
             if dist_u > ra_u + rb_u + i128::from(Q30_ONE) {
@@ -301,7 +300,7 @@ fn sat_edge_axes(
             let Some(axis) = normalize_vec_q30(raw) else {
                 continue;
             };
-            let proj = shr_round(dot64(d, axis), Q30_SHIFT) as i64;
+            let proj = shr_round_fast::<Q30_SHIFT>(dot64(d, axis)) as i64;
             let pen = a.project_radius(axis) + b.project_radius(axis) - proj.abs();
             if pen < 0 {
                 return None;
@@ -522,7 +521,7 @@ fn clip_polygon_plane(
     }
     let dist_of = |p: [i64; 3]| -> i64 {
         let rel = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
-        shr_round(dot64(rel, plane_n), Q30_SHIFT) as i64 - plane_d
+        shr_round_fast::<Q30_SHIFT>(dot64(rel, plane_n)) as i64 - plane_d
     };
     let mut a = input[n - 1];
     let mut da = dist_of(a.p);

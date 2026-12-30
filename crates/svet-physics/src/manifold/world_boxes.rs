@@ -2,7 +2,7 @@
 //! contact manifold generation backed by reusable [`NarrowphaseScratch`] storage
 //! (ADR-0127, Plan 0219 Phase 1).
 
-use svet_world::layout::{Brick, brick_slot};
+use svet_world::layout::{Brick, ChunkStore, brick_slot};
 use svet_world::{
     AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, FIXED_ONE, MaterialId, MaterialTable, World,
 };
@@ -11,8 +11,8 @@ use crate::manifold::{
     ContactPoint, Manifold, Obb, combine_friction, combine_restitution, combine_yield,
     effective_hardness, reduce_contacts_with_scratch, sat_obb_obb,
 };
-use crate::shape::{Mat3Q30, Q30_ONE, Q30_SHIFT, dot64, greedy_merge_mask_8, shr_round};
-use crate::solver::RigidBody;
+use crate::shape::{Mat3Q30, Q30_ONE, Q30_SHIFT, dot64, greedy_merge_mask_8};
+use crate::solver::{RigidBody, shr_round_fast};
 
 /// Surface material properties carried by merged static world boxes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -108,10 +108,10 @@ impl NarrowphaseScratch {
     }
 }
 
-/// Extracts greedy-merged solid boxes from `world` overlapping `[lo, hi]` (`Fixed3`), merged
+/// Extracts greedy-merged solid boxes from `store` overlapping `[lo, hi]` (`Fixed3`), merged
 /// across brick boundaries for smooth face sliding, into `scratch.world_boxes`.
-pub(crate) fn collect_world_boxes(
-    world: &World,
+pub(crate) fn collect_world_boxes_in_store(
+    store: &ChunkStore,
     materials: &MaterialTable,
     lo: [i64; 3],
     hi: [i64; 3],
@@ -122,7 +122,6 @@ pub(crate) fn collect_world_boxes(
     if (0..3).any(|k| lo[k] >= hi[k]) {
         return;
     }
-    let store = world.store();
     let resident = store.len();
     if resident == 0 {
         return;
@@ -298,6 +297,35 @@ fn merge_world_boxes_i32(boxes: &mut Vec<RawWorldBox>) {
     if boxes.len() <= 1 {
         return;
     }
+    // Exact O(N) uniform-slab fast path: disjoint integer boxes with identical SurfaceProps
+    // whose summed volume equals their union bounding box's volume form a single solid cuboid.
+    let s0 = boxes[0].2;
+    let mut umin = boxes[0].0;
+    let mut umax = boxes[0].1;
+    let mut vol_sum = 0i64;
+    let mut same_surface = true;
+    for &(lo, hi, sp) in boxes.iter() {
+        if sp != s0 {
+            same_surface = false;
+            break;
+        }
+        for k in 0..3 {
+            umin[k] = umin[k].min(lo[k]);
+            umax[k] = umax[k].max(hi[k]);
+        }
+        vol_sum += i64::from(hi[0] - lo[0]) * i64::from(hi[1] - lo[1]) * i64::from(hi[2] - lo[2]);
+    }
+    if same_surface {
+        let uvol = i64::from(umax[0] - umin[0])
+            * i64::from(umax[1] - umin[1])
+            * i64::from(umax[2] - umin[2]);
+        if vol_sum == uvol {
+            boxes[0] = (umin, umax, s0);
+            boxes.truncate(1);
+            return;
+        }
+    }
+
     let mut changed = true;
     while changed && boxes.len() > 1 {
         changed = false;
@@ -343,6 +371,20 @@ pub(crate) fn generate_world_manifolds(
     scratch: &mut NarrowphaseScratch,
     out: &mut Vec<Manifold>,
 ) {
+    let store = world.store();
+    generate_world_manifolds_in_store(store, materials, body, rot, cached_aabb, scratch, out);
+}
+
+/// Same as [`generate_world_manifolds`] using a caller-hoisted [`ChunkStore`] read guard.
+pub(crate) fn generate_world_manifolds_in_store(
+    store: &ChunkStore,
+    materials: &MaterialTable,
+    body: &RigidBody,
+    rot: &Mat3Q30,
+    cached_aabb: Option<([i64; 3], [i64; 3])>,
+    scratch: &mut NarrowphaseScratch,
+    out: &mut Vec<Manifold>,
+) {
     if body.boxes.is_empty() {
         return;
     }
@@ -350,7 +392,7 @@ pub(crate) fn generate_world_manifolds(
     if single_box {
         let (olo, ohi) = cached_aabb
             .unwrap_or_else(|| Obb::from_local(body.pos, rot, body.boxes[0]).world_aabb());
-        collect_world_boxes(world, materials, olo, ohi, scratch);
+        collect_world_boxes_in_store(store, materials, olo, ohi, scratch);
         if scratch.world_boxes.is_empty() {
             return;
         }
@@ -407,7 +449,7 @@ pub(crate) fn generate_world_manifolds(
         }
         scratch.obbs_a.push((obb, lo, hi));
     }
-    collect_world_boxes(world, materials, total_min, total_max, scratch);
+    collect_world_boxes_in_store(store, materials, total_min, total_max, scratch);
     if scratch.world_boxes.is_empty() {
         return;
     }
@@ -455,29 +497,28 @@ fn accumulate_world_box_hits(
         let Some(raw) = sat_obb_obb(&wobb, obb, tag) else {
             continue;
         };
-        let gi = if let Some(pos) = scratch
-            .groups
-            .iter()
-            .position(|g| shr_round(dot64(g.normal, raw.normal), Q30_SHIFT) >= cos_thresh)
-        {
-            pos
-        } else {
-            let sp = wb.surface;
-            let idx = scratch.groups.len();
-            scratch.groups.push(GroupMeta {
-                normal: raw.normal,
-                friction: combine_friction(sp.friction, body.friction),
-                restitution: combine_restitution(
-                    sp.restitution,
-                    sp.hardness,
-                    body.restitution,
-                    body.hardness,
-                ),
-                eff_hardness: effective_hardness(sp.hardness, body.hardness),
-                yield_strength: combine_yield(sp.yield_strength, body.fracture_strength),
-            });
-            idx
-        };
+        let gi =
+            if let Some(pos) = scratch.groups.iter().position(|g| {
+                shr_round_fast::<Q30_SHIFT>(dot64(g.normal, raw.normal)) >= cos_thresh
+            }) {
+                pos
+            } else {
+                let sp = wb.surface;
+                let idx = scratch.groups.len();
+                scratch.groups.push(GroupMeta {
+                    normal: raw.normal,
+                    friction: combine_friction(sp.friction, body.friction),
+                    restitution: combine_restitution(
+                        sp.restitution,
+                        sp.hardness,
+                        body.restitution,
+                        body.hardness,
+                    ),
+                    eff_hardness: effective_hardness(sp.hardness, body.hardness),
+                    yield_strength: combine_yield(sp.yield_strength, body.fracture_strength),
+                });
+                idx
+            };
         for &pt in &raw.points[..raw.len] {
             scratch.tagged_pts.push((gi as u32, pt));
         }

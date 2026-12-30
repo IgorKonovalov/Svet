@@ -19,7 +19,7 @@ use crate::shape::{
     ANG_SHIFT, BodyShape, IMPULSE_SHIFT, Mat3Q30, Q30_ONE, Q30_SHIFT, cross64, div_round, dot64,
     normalize_vec_q30, shr_round, shr_round_i64,
 };
-use crate::solver::RigidBody;
+use crate::solver::{RigidBody, shr_round_fast};
 use crate::world::BodyWorld;
 use crate::world::scratch::FractureCandidate;
 use crate::{BodyId, BodyKind};
@@ -126,9 +126,26 @@ pub(crate) fn evaluate_contacts_and_fracture(
                 *sum_k += i128::from(c.point.0[k]);
             }
         }
-        let n_pts = m.len as i128;
-        let pos = Fixed3(pos_sum.map(|s| div_round(s, n_pts) as i64));
-        let jn_i64 = shr_round(sum_jn, IMPULSE_SHIFT).clamp(0, i128::from(i64::MAX)) as i64;
+        let pos = Fixed3(match m.len {
+            1 => pos_sum.map(|s| s as i64),
+            2 => pos_sum.map(|s| shr_round_fast::<1>(s) as i64),
+            4 => pos_sum.map(|s| shr_round_fast::<2>(s) as i64),
+            _ => {
+                let n_pts = m.len as i128;
+                pos_sum.map(|s| {
+                    if let Ok(s64) = i64::try_from(s)
+                        && m.len == 3
+                    {
+                        let u = s64.unsigned_abs();
+                        let rq = u / 3 + u64::from(u % 3 >= 2);
+                        if s64 < 0 { -(rq as i64) } else { rq as i64 }
+                    } else {
+                        div_round(s, n_pts) as i64
+                    }
+                })
+            }
+        });
+        let jn_i64 = shr_round_fast::<IMPULSE_SHIFT>(sum_jn).clamp(0, i128::from(i64::MAX)) as i64;
 
         let Some(idx_b) = bw.index_of(m.body_b) else {
             continue;
@@ -169,20 +186,28 @@ pub(crate) fn evaluate_contacts_and_fracture(
             continue;
         }
 
-        let patch_area_b = contact_patch_area_voxels(m, cs_b);
-        consider_fracture_candidate(
-            bw,
-            idx_b,
-            m.body_b,
-            event_idx,
-            pos,
-            m.normal,
-            jn_i64,
-            patch_area_b,
-        );
-        if let (Some(ia), Some(id_a)) = (idx_a, m.body_a) {
+        if bw.bodies[idx_b].fracture_strength > 0 && bw.fracture_cooldown[idx_b] == 0 {
+            let patch_area_b = contact_patch_area_voxels(m, cs_b);
+            consider_fracture_candidate(
+                bw,
+                idx_b,
+                m.body_b,
+                event_idx,
+                pos,
+                m.normal,
+                jn_i64,
+                patch_area_b,
+            );
+        }
+        if let (Some(ia), Some(id_a)) = (idx_a, m.body_a)
+            && bw.bodies[ia].fracture_strength > 0
+            && bw.fracture_cooldown[ia] == 0
+        {
             let neg_n = m.normal.map(|v| -v);
-            let patch_area_a = cs_a.map_or(patch_area_b, |cs| contact_patch_area_voxels(m, cs));
+            let patch_area_a = cs_a.map_or_else(
+                || contact_patch_area_voxels(m, cs_b),
+                |cs| contact_patch_area_voxels(m, cs),
+            );
             consider_fracture_candidate(bw, ia, id_a, event_idx, pos, neg_n, jn_i64, patch_area_a);
         }
     }

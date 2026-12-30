@@ -91,7 +91,7 @@ pub(crate) struct PhysicsScratch {
 |---|---|---|
 | 1: Zero-alloc `PhysicsScratch` narrowphase, 1-box fast path, and `.unwrap()` removal | dev | done |
 | 2: Reusable constitutive scratch (`crush`, `fracture`, `buckle`) and `sleep_x`-indexed incremental wake | dev | done |
-| 3: Counting-allocator zero-heap proof and exclusive `64`-body step `docs/nfr.md` §8 verification | dev | not started |
+| 3: Counting-allocator zero-heap proof and exclusive `64`-body step `docs/nfr.md` §8 verification | dev | done |
 
 ### Notes
 
@@ -100,6 +100,15 @@ pub(crate) struct PhysicsScratch {
   (+ `world.rs:664` `.expect()`) so every source file under `crates/svet-physics/src/` sits
   `< 950` lines (`max = 948`) and `crates/svet-physics/src/` holds `0` non-test `.unwrap()` or
   `.expect()` calls.
+- Phase 3: Also updated crate-internal `world.rs` (`sort_unstable_by_key` on unique manifold keys
+  to eliminate a `71 KiB` stdlib mergesort allocation per tick, hoisted `world.store()`,
+  `#[inline(never)]` on cold fracture/wake/LRU helpers), `world/scratch.rs`, `solver.rs` &
+  `solver/body.rs` (compact `72 B` `PreparedManifold` / `128 B` `PreparedPoint` keeping
+  `PhysicsScratch` at `250.4 KiB < 256 KiB`, plus bit-identical branchless `shr_round_fast` and
+  64-bit `point_vel_hi_i32` / `dot_axis_q30`), `manifold.rs` & `manifold/world_boxes.rs` (`O(N)`
+  volume-conserving uniform-slab merge), `fracture.rs` (`1..=4`-point centroid shift/64-bit
+  divide avoiding `__udivti3`), `crush.rs` and `scripts/test-changed.test.mjs` (`zero_alloc`
+  target row); ABBA `step_64_active_colliding` dropped `1.494 ms -> 1.091 ms` (`-26.95%`).
 
 ### Close triggers
 

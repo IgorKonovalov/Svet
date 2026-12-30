@@ -4,7 +4,12 @@
 
 mod body;
 
+use body::{
+    ANG_JACOBIAN_SHIFT, BodyWork, NO_BODY_SLOT, PreparedManifold, PreparedPoint, VEL_SUB_SHIFT,
+    pack_ang, pack_eff_m,
+};
 pub use body::{RigidBody, SolverSettings, SolverStats};
+pub(crate) use body::{SolverScratch, shr_round_fast, shr_round_i64_fast};
 
 use svet_world::fixed::isqrt;
 use svet_world::{FIXED_ONE, Fixed3, World};
@@ -12,137 +17,15 @@ use svet_world::{FIXED_ONE, Fixed3, World};
 use crate::manifold::world_boxes::{NarrowphaseScratch, generate_world_manifolds};
 use crate::manifold::{Manifold, warm_start_manifolds};
 use crate::shape::{
-    ANG_ONE, ANG_SHIFT, IMPULSE_SHIFT, INERTIA_TO_MASS_SHIFT, INV_INERTIA_SHIFT, INV_MASS_SHIFT,
-    Q30_ONE, Q30_SHIFT, Tensor3, cross64, cross128, div_round, dot64, integrate_quat_q30,
-    mul_pow2_div_round, normalize_vec_q30, quat_q30_matrix, shr_round, tensor_mul_vec,
-    world_inv_inertia,
+    ANG_ONE, ANG_SHIFT, IMPULSE_SHIFT, INERTIA_TO_MASS_SHIFT, INV_MASS_SHIFT, Q30_ONE, Q30_SHIFT,
+    Tensor3, cross64, cross128, div_round, dot64, integrate_quat_q30, mul_pow2_div_round,
+    normalize_vec_q30, quat_q30_matrix, shr_round, tensor_mul_vec, world_inv_inertia,
 };
 
 /// Maximum effective solver mass ratio between two colliding dynamic bodies (Plan 0172).
 const MAX_MASS_RATIO: i64 = 16;
-/// Sub-unit velocity precision inside one solver step (`Fixed3 << 8` = `1/65536` voxel/tick),
-/// eliminating corner-impulse quantization deadbands on multi-point manifolds.
-const VEL_SUB_SHIFT: u32 = 8;
 /// Fractional precision shift for precomputed effective mass `m_eff = 2^(56 + EFF_MASS_SHIFT) / K`.
 const EFF_MASS_SHIFT: u32 = 16;
-
-/// Precomputed solver state for one active body during a tick.
-#[derive(Clone, Debug)]
-pub(crate) struct BodyWork {
-    pub inv_i_world: Tensor3,
-    pub lin_hi: [i64; 3],
-    pub ang: [i32; 3],
-    pub pseudo_lin_hi: [i64; 3],
-    pub pseudo_ang: [i32; 3],
-}
-
-/// Reusable `O(active)` scratch buffers for [`solve_manifolds_active`].
-#[derive(Debug, Default)]
-pub(crate) struct SolverScratch {
-    work: Vec<BodyWork>,
-    prepared: Vec<PreparedManifold>,
-}
-
-impl Clone for SolverScratch {
-    fn clone(&self) -> Self {
-        Self {
-            work: Vec::with_capacity(self.work.capacity()),
-            prepared: Vec::with_capacity(self.prepared.capacity()),
-        }
-    }
-}
-
-impl SolverScratch {
-    pub(crate) fn allocated_bytes(&self) -> usize {
-        self.work.capacity() * size_of::<BodyWork>()
-            + self.prepared.capacity() * size_of::<PreparedManifold>()
-    }
-}
-
-/// Shift reducing `inv_I * (r x dir)` from `2^72` to `2^48` so precomputed angular impulse
-/// factors fit in `i64` and multiply cleanly with `delta_j` in `i128`.
-const ANG_JACOBIAN_SHIFT: u32 = 24;
-
-/// Precomputed per-contact-point constraint row for velocity and split-impulse solves.
-#[derive(Clone, Copy, Debug, Default)]
-struct PreparedPoint {
-    r_a: [i64; 3],
-    r_b: [i64; 3],
-    /// Precomputed `inv_i_a * (r_a x axis) >> 24` for `[normal, t1, t2]`.
-    ang_a: [[i64; 3]; 3],
-    /// Precomputed `inv_i_b * (r_b x axis) >> 24` for `[normal, t1, t2]`.
-    ang_b: [[i64; 3]; 3],
-    /// Precomputed effective mass `round(2^(56 + 16) / k)` for `[normal, t1, t2]`.
-    eff_m: [i128; 3],
-    restitution_bias: i64,
-    pos_bias: i64,
-    pos_impulse: i128,
-}
-
-/// Precomputed constraint data for one manifold.
-#[derive(Clone, Debug)]
-struct PreparedManifold {
-    manifold_idx: usize,
-    idx_a: Option<usize>,
-    idx_b: usize,
-    /// Unit `[normal, t1, t2]` in `Q30`.
-    axes: [[i64; 3]; 3],
-    /// Precomputed `(inv_m_a * axis) >> 30` for `[normal, t1, t2]`.
-    lin_a: [[i64; 3]; 3],
-    /// Precomputed `(inv_m_b * axis) >> 30` for `[normal, t1, t2]`.
-    lin_b: [[i64; 3]; 3],
-    has_a: bool,
-    has_b: bool,
-    friction: u8,
-    points: [PreparedPoint; 4],
-    len: usize,
-}
-
-impl PreparedManifold {
-    /// Applies scalar impulse `j` along `axis` (`0 = normal, 1 = t1, 2 = t2`) to real or
-    /// split-impulse pseudo velocities using precomputed Jacobians.
-    #[inline]
-    fn apply_axis(&self, work: &mut [BodyWork], pi: usize, axis: usize, j: i128, pseudo: bool) {
-        let lin_shift = INV_MASS_SHIFT + IMPULSE_SHIFT - VEL_SUB_SHIFT;
-        let ang_shift = INV_INERTIA_SHIFT - ANG_JACOBIAN_SHIFT;
-        let ang_cap = 2 * i128::from(ANG_ONE);
-        let p = &self.points[pi];
-        if let Some(ia) = self.idx_a
-            && self.has_a
-        {
-            let w = &mut work[ia];
-            let (lin, ang) = if pseudo {
-                (&mut w.pseudo_lin_hi, &mut w.pseudo_ang)
-            } else {
-                (&mut w.lin_hi, &mut w.ang)
-            };
-            let la = self.lin_a[axis];
-            let aa = p.ang_a[axis];
-            for k in 0..3 {
-                let dv = shr_round(j * i128::from(la[k]), lin_shift) as i64;
-                lin[k] = lin[k].saturating_sub(dv);
-                let dw = shr_round(j * i128::from(aa[k]), ang_shift);
-                ang[k] = (i128::from(ang[k]) - dw).clamp(-ang_cap, ang_cap) as i32;
-            }
-        }
-        if self.has_b {
-            let w = &mut work[self.idx_b];
-            let (lin, ang) = if pseudo {
-                (&mut w.pseudo_lin_hi, &mut w.pseudo_ang)
-            } else {
-                (&mut w.lin_hi, &mut w.ang)
-            };
-            let lb = self.lin_b[axis];
-            let ab = p.ang_b[axis];
-            for k in 0..3 {
-                let dv = shr_round(j * i128::from(lb[k]), lin_shift) as i64;
-                lin[k] = lin[k].saturating_add(dv);
-                let dw = shr_round(j * i128::from(ab[k]), ang_shift);
-                ang[k] = (i128::from(ang[k]) + dw).clamp(-ang_cap, ang_cap) as i32;
-            }
-        }
-    }
-}
 
 /// Steps a slice of independent bodies against `world` only (Phase 1 entry point).
 pub fn step_world_bodies(
@@ -277,9 +160,13 @@ pub(crate) fn solve_manifolds_active(
     scratch: &mut SolverScratch,
 ) -> usize {
     scratch.work.clear();
+    scratch.inv_i.clear();
     scratch
         .work
         .reserve(active.len().saturating_sub(scratch.work.capacity()));
+    scratch
+        .inv_i
+        .reserve(active.len().saturating_sub(scratch.inv_i.capacity()));
     for &bi in active {
         let b = &bodies[bi];
         let inv_i_world = if b.sleeping || b.inv_mass == 0 {
@@ -287,16 +174,38 @@ pub(crate) fn solve_manifolds_active(
         } else {
             world_inv_inertia(&b.rot_mat, &b.inv_inertia_local)
         };
+        scratch.inv_i.push(inv_i_world);
         scratch.work.push(BodyWork {
-            inv_i_world,
             lin_hi: b.lin_vel.0.map(|v| v << VEL_SUB_SHIFT),
-            ang: b.ang_vel,
             pseudo_lin_hi: [0; 3],
+            ang: b.ang_vel,
             pseudo_ang: [0; 3],
         });
     }
 
     scratch.prepared.clear();
+    scratch.points.clear();
+    scratch.ang_overflow.clear();
+    scratch.eff_overflow.clear();
+    let mut need_pms = 0usize;
+    let mut need_pts = 0usize;
+    for m in manifolds.iter() {
+        if m.len > 0 {
+            need_pms += 1;
+            need_pts += m.len;
+        }
+    }
+    let grow_pms = if need_pms > scratch.prepared.capacity() {
+        need_pms + 8
+    } else {
+        need_pms
+    };
+    let grow_pts = if need_pts > scratch.points.capacity() {
+        need_pts + 16
+    } else {
+        need_pts
+    };
+    scratch.ensure_capacity(active.len(), grow_pms, grow_pts);
     let mut contacts_solved = 0usize;
     for (manifold_idx, (m, &(slot_a, slot_b))) in
         manifolds.iter().zip(active_pairs.iter()).enumerate()
@@ -305,77 +214,54 @@ pub(crate) fn solve_manifolds_active(
             continue;
         }
         contacts_solved += m.len;
-        scratch.prepared.push(prepare_manifold(
+        let pm = prepare_manifold(
             manifold_idx,
             bodies,
             active,
-            &scratch.work,
             m,
             slot_a,
             slot_b,
             settings,
-        ));
+            scratch,
+        );
+        scratch.prepared.push(pm);
     }
 
     // 1. Warm start from cached normal & tangent impulses.
-    for pm in &scratch.prepared {
-        let m = &manifolds[pm.manifold_idx];
-        for pi in 0..pm.len {
-            let c = &m.points[pi];
-            if c.normal_impulse != 0 {
-                pm.apply_axis(&mut scratch.work, pi, 0, c.normal_impulse, false);
-            }
-            if c.tangent_impulse[0] != 0 {
-                pm.apply_axis(&mut scratch.work, pi, 1, c.tangent_impulse[0], false);
-            }
-            if c.tangent_impulse[1] != 0 {
-                pm.apply_axis(&mut scratch.work, pi, 2, c.tangent_impulse[1], false);
-            }
-        }
-    }
+    apply_warm_start_impulses(manifolds, scratch);
 
-    // 2. Velocity Sequential Impulses iterations.
+    // 2. Velocity Sequential Impulses iterations + inelastic LCP convergence.
     for _ in 0..settings.velocity_iterations {
         for pm in &scratch.prepared {
-            solve_velocity_manifold(&mut scratch.work, pm, &mut manifolds[pm.manifold_idx]);
+            let ps = pm.pt_start as usize;
+            let pts = &scratch.points[ps..ps + usize::from(pm.len)];
+            solve_velocity_manifold(
+                &mut scratch.work,
+                &scratch.ang_overflow,
+                &scratch.eff_overflow,
+                pts,
+                pm,
+                &mut manifolds[pm.manifold_idx as usize],
+            );
         }
     }
-    // 2b. LCP complementarity convergence for inelastic multi-point impacts (ADR-0144): when
-    // `restitution_bias == 0`, multi-corner Gauss-Seidel can leave a tiny `+v_n` overshoot on
-    // high-speed flat impacts (`j_n > 0 && v_n > 0`). Converge normal impulses cleanly to zero.
-    for pm in &scratch.prepared {
-        if pm.len <= 1 || (0..pm.len).any(|pi| pm.points[pi].restitution_bias > 0) {
-            continue;
-        }
-        let m = &mut manifolds[pm.manifold_idx];
-        for _ in 0..16 {
-            let mut overshoot = false;
-            for pi in 0..pm.len {
-                let p = &pm.points[pi];
-                let c = &mut m.points[pi];
-                let v_rel = rel_vel_work(&scratch.work, pm.idx_a, pm.idx_b, p.r_a, p.r_b);
-                let v_n = shr_round(dot64(v_rel, pm.axes[0]), Q30_SHIFT) as i64;
-                if c.normal_impulse > 0 && v_n > (1 << (VEL_SUB_SHIFT - 2)) {
-                    overshoot = true;
-                }
-                let dj = shr_round(i128::from(-v_n) * p.eff_m[0], EFF_MASS_SHIFT);
-                let new_jn = (c.normal_impulse + dj).max(0);
-                let delta_jn = new_jn - c.normal_impulse;
-                c.normal_impulse = new_jn;
-                if delta_jn != 0 {
-                    pm.apply_axis(&mut scratch.work, pi, 0, delta_jn, false);
-                }
-            }
-            if !overshoot {
-                break;
-            }
-        }
-    }
+    converge_inelastic_lcp(manifolds, scratch);
 
     // 3. Split-impulse position stabilization iterations (zero energy injection into lin/ang vel).
+    for p in &mut scratch.points {
+        p.set_pos_impulse(0);
+    }
     for _ in 0..settings.position_iterations {
-        for pm in &mut scratch.prepared {
-            solve_position_manifold(&mut scratch.work, pm);
+        for pm in &scratch.prepared {
+            let ps = pm.pt_start as usize;
+            let pts = &mut scratch.points[ps..ps + usize::from(pm.len)];
+            solve_position_manifold(
+                &mut scratch.work,
+                &scratch.ang_overflow,
+                &scratch.eff_overflow,
+                pts,
+                pm,
+            );
         }
     }
 
@@ -406,48 +292,128 @@ pub(crate) fn solve_manifolds_active(
     contacts_solved
 }
 
+/// Applies cached normal and tangent warm-start impulses onto active body velocities.
+fn apply_warm_start_impulses(manifolds: &[Manifold], scratch: &mut SolverScratch) {
+    for pm in &scratch.prepared {
+        let m = &manifolds[pm.manifold_idx as usize];
+        let ps = pm.pt_start as usize;
+        let pts = &scratch.points[ps..ps + usize::from(pm.len)];
+        for (pi, p) in pts.iter().enumerate() {
+            let c = &m.points[pi];
+            if c.normal_impulse != 0 {
+                pm.apply_axis(
+                    &mut scratch.work,
+                    &scratch.ang_overflow,
+                    p,
+                    0,
+                    c.normal_impulse,
+                    false,
+                );
+            }
+            if c.tangent_impulse[0] != 0 {
+                pm.apply_axis(
+                    &mut scratch.work,
+                    &scratch.ang_overflow,
+                    p,
+                    1,
+                    c.tangent_impulse[0],
+                    false,
+                );
+            }
+            if c.tangent_impulse[1] != 0 {
+                pm.apply_axis(
+                    &mut scratch.work,
+                    &scratch.ang_overflow,
+                    p,
+                    2,
+                    c.tangent_impulse[1],
+                    false,
+                );
+            }
+        }
+    }
+}
+
+/// LCP complementarity convergence for inelastic multi-point impacts (ADR-0144): eliminates
+/// tiny `+v_n` Gauss-Seidel overshoot (`j_n > 0 && v_n > 0`) when `restitution_bias == 0`.
+fn converge_inelastic_lcp(manifolds: &mut [Manifold], scratch: &mut SolverScratch) {
+    for pm in &scratch.prepared {
+        let ps = pm.pt_start as usize;
+        let pts = &scratch.points[ps..ps + usize::from(pm.len)];
+        if pm.len <= 1 || pts.iter().any(|p| p.restitution_bias > 0) {
+            continue;
+        }
+        let m = &mut manifolds[pm.manifold_idx as usize];
+        let normal = pm.axes[0];
+        let slot_a = pm.slot_a();
+        let slot_b = pm.idx_b as usize;
+        for _ in 0..16 {
+            let mut overshoot = false;
+            for (pi, p) in pts.iter().enumerate() {
+                let c = &mut m.points[pi];
+                let v_rel = rel_vel_work_i32(&scratch.work, slot_a, slot_b, p.r_a, p.r_b);
+                let v_n = dot_axis_q30(v_rel, normal);
+                if c.normal_impulse > 0 && v_n > (1 << (VEL_SUB_SHIFT - 2)) {
+                    overshoot = true;
+                }
+                let dj = shr_round_fast::<EFF_MASS_SHIFT>(
+                    i128::from(-v_n) * p.eff_mass(&scratch.eff_overflow, 0),
+                );
+                let new_jn = (c.normal_impulse + dj).max(0);
+                let delta_jn = new_jn - c.normal_impulse;
+                c.normal_impulse = new_jn;
+                if delta_jn != 0 {
+                    pm.apply_axis(
+                        &mut scratch.work,
+                        &scratch.ang_overflow,
+                        p,
+                        0,
+                        delta_jn,
+                        false,
+                    );
+                }
+            }
+            if !overshoot {
+                break;
+            }
+        }
+    }
+}
+
 /// Precomputes tangent basis, effective masses (with `<= 16:1` mass ratio clamp), and biases.
 #[allow(
     clippy::too_many_arguments,
-    reason = "manifold setup borrows active body slices, inertia work and solver settings apart"
+    reason = "manifold setup borrows active body slices, solver settings and scratch apart"
 )]
 fn prepare_manifold(
     manifold_idx: usize,
     bodies: &[RigidBody],
     active: &[usize],
-    work: &[BodyWork],
     m: &Manifold,
     slot_a: Option<usize>,
     slot_b: usize,
     settings: &SolverSettings,
+    scratch: &mut SolverScratch,
 ) -> PreparedManifold {
     let (t1, t2) = tangent_basis(m.normal);
     let body_a = slot_a.map(|sa| &bodies[active[sa]]);
     let body_b = &bodies[active[slot_b]];
     let (raw_im_a, raw_ii_a) = match (slot_a, body_a) {
-        (Some(sa), Some(ba)) if !ba.sleeping => (ba.inv_mass, work[sa].inv_i_world),
+        (Some(sa), Some(ba)) if !ba.sleeping => (ba.inv_mass, scratch.inv_i[sa]),
         _ => (0, [[0; 3]; 3]),
     };
     let (raw_im_b, raw_ii_b) = if !body_b.sleeping {
-        (body_b.inv_mass, work[slot_b].inv_i_world)
+        (body_b.inv_mass, scratch.inv_i[slot_b])
     } else {
         (0, [[0; 3]; 3])
     };
     let (inv_m_a, inv_i_a, inv_m_b, inv_i_b) =
         clamp_mass_ratio(raw_im_a, raw_ii_a, raw_im_b, raw_ii_b);
     let axes = [m.normal, t1, t2];
-    let lin_vec = |inv_m: i64, dir: [i64; 3]| -> [i64; 3] {
-        if inv_m == 0 {
-            return [0; 3];
-        }
-        [0, 1, 2].map(|k| shr_round(i128::from(inv_m) * i128::from(dir[k]), Q30_SHIFT) as i64)
-    };
-    let lin_a = axes.map(|d| lin_vec(inv_m_a, d));
-    let lin_b = axes.map(|d| lin_vec(inv_m_b, d));
     let eff_shift = (INV_MASS_SHIFT + IMPULSE_SHIFT - VEL_SUB_SHIFT + EFF_MASS_SHIFT) as i32;
 
-    let mut points = [PreparedPoint::default(); 4];
-    for (pt_slot, c) in points.iter_mut().zip(m.points.iter()).take(m.len) {
+    let pt_start = scratch.points.len();
+    for c in m.points.iter().take(m.len) {
         let r_a = match body_a {
             Some(ba) => [0, 1, 2].map(|k| c.point.0[k] - ba.pos.0[k]),
             None => [0; 3],
@@ -464,7 +430,7 @@ fn prepare_manifold(
             eff_m[axis_i] = mul_pow2_div_round(1, eff_shift, k_val);
         }
 
-        let v_rel = rel_vel_work(work, slot_a, slot_b, r_a, r_b);
+        let v_rel = rel_vel_work(&scratch.work, slot_a, slot_b, r_a, r_b);
         let v_n = shr_round(dot64(v_rel, m.normal), Q30_SHIFT) as i64;
         let rest_thresh_hi = settings.restitution_threshold << VEL_SUB_SHIFT;
         // Clamp elastic restitution to zero when Hertzian normal impact stress reaches
@@ -503,30 +469,32 @@ fn prepare_manifold(
         ) as i64)
             .min((FIXED_ONE / 2) << VEL_SUB_SHIFT);
 
-        *pt_slot = PreparedPoint {
-            r_a,
-            r_b,
-            ang_a,
-            ang_b,
-            eff_m,
-            restitution_bias,
-            pos_bias,
-            pos_impulse: 0,
-        };
+        let clamp_i32 = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        scratch.points.push(PreparedPoint {
+            eff_m: pack_eff_m(eff_m, &mut scratch.eff_overflow),
+            r_a: r_a.map(clamp_i32),
+            r_b: r_b.map(clamp_i32),
+            ang_a: pack_ang(ang_a, &mut scratch.ang_overflow),
+            ang_b: pack_ang(ang_b, &mut scratch.ang_overflow),
+            restitution_bias: clamp_i32(restitution_bias),
+            pos_bias: clamp_i32(pos_bias),
+        });
     }
 
+    let clamp_axis =
+        |d: [i64; 3]| d.map(|c| c.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
     PreparedManifold {
-        manifold_idx,
-        idx_a: slot_a,
-        idx_b: slot_b,
-        axes,
-        lin_a,
-        lin_b,
+        axes: axes.map(clamp_axis),
+        inv_m_a,
+        inv_m_b,
+        manifold_idx: manifold_idx as u32,
+        idx_a: slot_a.map_or(NO_BODY_SLOT, |s| s as u32),
+        idx_b: slot_b as u32,
+        pt_start: pt_start as u32,
+        len: m.len as u8,
         has_a: inv_m_a > 0,
         has_b: inv_m_b > 0,
         friction: m.friction,
-        points,
-        len: m.len,
     }
 }
 
@@ -661,36 +629,98 @@ fn point_vel_hi(lin_hi: [i64; 3], ang: [i32; 3], r: [i64; 3]) -> [i64; 3] {
     ]
 }
 
+/// Fast 64-bit relative velocity `v_b(r_b) - v_a(r_a)` for `i32` lever arms.
+#[inline(always)]
+fn rel_vel_work_i32(
+    work: &[BodyWork],
+    idx_a: Option<usize>,
+    idx_b: usize,
+    r_a: [i32; 3],
+    r_b: [i32; 3],
+) -> [i64; 3] {
+    let vb = point_vel_hi_i32(work[idx_b].lin_hi, work[idx_b].ang, r_b);
+    match idx_a {
+        Some(ia) => {
+            let va = point_vel_hi_i32(work[ia].lin_hi, work[ia].ang, r_a);
+            [vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]]
+        }
+        None => vb,
+    }
+}
+
+/// Pure 64-bit point velocity when `|ang| < 2^29` (`2 * ANG_ONE = 2^17`), falling back to `i128`.
+#[inline(always)]
+fn point_vel_hi_i32(lin_hi: [i64; 3], ang: [i32; 3], r: [i32; 3]) -> [i64; 3] {
+    const WR_SHIFT: u32 = ANG_SHIFT - VEL_SUB_SHIFT;
+    if (ang[0].unsigned_abs() | ang[1].unsigned_abs() | ang[2].unsigned_abs()) < (1 << 29) {
+        let [wx, wy, wz] = ang.map(i64::from);
+        let [rx, ry, rz] = r.map(i64::from);
+        [
+            lin_hi[0] + shr_round_i64_fast::<WR_SHIFT>(wy * rz - wz * ry),
+            lin_hi[1] + shr_round_i64_fast::<WR_SHIFT>(wz * rx - wx * rz),
+            lin_hi[2] + shr_round_i64_fast::<WR_SHIFT>(wx * ry - wy * rx),
+        ]
+    } else {
+        point_vel_hi(lin_hi, ang, r.map(i64::from))
+    }
+}
+
+/// Pure 64-bit `shr_round(dot(v_rel, axis_q30), 30)` when `|v_rel| < 2^30`, falling back to `i128`.
+#[inline(always)]
+fn dot_axis_q30(v_rel: [i64; 3], axis: [i32; 3]) -> i64 {
+    if (v_rel[0].unsigned_abs() | v_rel[1].unsigned_abs() | v_rel[2].unsigned_abs()) < (1 << 30) {
+        let d = v_rel[0] * i64::from(axis[0])
+            + v_rel[1] * i64::from(axis[1])
+            + v_rel[2] * i64::from(axis[2]);
+        shr_round_i64_fast::<Q30_SHIFT>(d)
+    } else {
+        shr_round_fast::<Q30_SHIFT>(dot64(v_rel, axis.map(i64::from))) as i64
+    }
+}
+
 /// One Sequential Impulses velocity iteration over a prepared manifold.
-fn solve_velocity_manifold(work: &mut [BodyWork], pm: &PreparedManifold, m: &mut Manifold) {
-    for pi in 0..pm.len {
-        let p = &pm.points[pi];
+fn solve_velocity_manifold(
+    work: &mut [BodyWork],
+    ang_ovf: &[[[i64; 3]; 3]],
+    eff_ovf: &[[i128; 3]],
+    pts: &[PreparedPoint],
+    pm: &PreparedManifold,
+    m: &mut Manifold,
+) {
+    let normal = pm.axes[0];
+    let t1 = pm.axes[1];
+    let t2 = pm.axes[2];
+    let slot_a = pm.slot_a();
+    let slot_b = pm.idx_b as usize;
+    for (pi, p) in pts.iter().enumerate() {
         let c = &mut m.points[pi];
 
         // Normal constraint.
-        let v_rel = rel_vel_work(work, pm.idx_a, pm.idx_b, p.r_a, p.r_b);
-        let v_n = shr_round(dot64(v_rel, pm.axes[0]), Q30_SHIFT) as i64;
-        let dj = shr_round(
-            i128::from(p.restitution_bias - v_n) * p.eff_m[0],
-            EFF_MASS_SHIFT,
+        let v_rel = rel_vel_work_i32(work, slot_a, slot_b, p.r_a, p.r_b);
+        let v_n = dot_axis_q30(v_rel, normal);
+        let dj = shr_round_fast::<EFF_MASS_SHIFT>(
+            i128::from(i64::from(p.restitution_bias) - v_n) * p.eff_mass(eff_ovf, 0),
         );
         let new_jn = (c.normal_impulse + dj).max(0);
         let delta_jn = new_jn - c.normal_impulse;
         c.normal_impulse = new_jn;
         if delta_jn != 0 {
-            pm.apply_axis(work, pi, 0, delta_jn, false);
+            pm.apply_axis(work, ang_ovf, p, 0, delta_jn, false);
         }
 
         // Isotropic Coulomb friction cone across (t1, t2).
-        let max_f = shr_round(c.normal_impulse * i128::from(pm.friction), 8);
+        if c.normal_impulse <= 0 || pm.friction == 0 {
+            continue;
+        }
+        let max_f = shr_round_fast::<8>(c.normal_impulse * i128::from(pm.friction));
         if max_f <= 0 {
             continue;
         }
-        let v_rel = rel_vel_work(work, pm.idx_a, pm.idx_b, p.r_a, p.r_b);
-        let vt1 = shr_round(dot64(v_rel, pm.axes[1]), Q30_SHIFT) as i64;
-        let vt2 = shr_round(dot64(v_rel, pm.axes[2]), Q30_SHIFT) as i64;
-        let dj1 = shr_round((-i128::from(vt1)) * p.eff_m[1], EFF_MASS_SHIFT);
-        let dj2 = shr_round((-i128::from(vt2)) * p.eff_m[2], EFF_MASS_SHIFT);
+        let v_rel = rel_vel_work_i32(work, slot_a, slot_b, p.r_a, p.r_b);
+        let vt1 = dot_axis_q30(v_rel, t1);
+        let vt2 = dot_axis_q30(v_rel, t2);
+        let dj1 = shr_round_fast::<EFF_MASS_SHIFT>((-i128::from(vt1)) * p.eff_mass(eff_ovf, 1));
+        let dj2 = shr_round_fast::<EFF_MASS_SHIFT>((-i128::from(vt2)) * p.eff_mass(eff_ovf, 2));
         let (new_t1, new_t2) = clamp_friction_cone(
             c.tangent_impulse[0] + dj1,
             c.tangent_impulse[1] + dj2,
@@ -700,10 +730,10 @@ fn solve_velocity_manifold(work: &mut [BodyWork], pm: &PreparedManifold, m: &mut
         let dt2 = new_t2 - c.tangent_impulse[1];
         c.tangent_impulse = [new_t1, new_t2];
         if dt1 != 0 {
-            pm.apply_axis(work, pi, 1, dt1, false);
+            pm.apply_axis(work, ang_ovf, p, 1, dt1, false);
         }
         if dt2 != 0 {
-            pm.apply_axis(work, pi, 2, dt2, false);
+            pm.apply_axis(work, ang_ovf, p, 2, dt2, false);
         }
     }
 }
@@ -754,29 +784,38 @@ fn clamp_friction_cone(tx: i128, ty: i128, max_f: i128) -> (i128, i128) {
 }
 
 /// One split-impulse pseudo-velocity iteration over a prepared manifold.
-fn solve_position_manifold(work: &mut [BodyWork], pm: &mut PreparedManifold) {
-    for pi in 0..pm.len {
-        let p = &pm.points[pi];
+fn solve_position_manifold(
+    work: &mut [BodyWork],
+    ang_ovf: &[[[i64; 3]; 3]],
+    eff_ovf: &[[i128; 3]],
+    pts: &mut [PreparedPoint],
+    pm: &PreparedManifold,
+) {
+    let slot_a = pm.slot_a();
+    let slot_b = pm.idx_b as usize;
+    let normal = pm.axes[0];
+    for p in pts.iter_mut() {
         if p.pos_bias <= 0 {
             continue;
         }
-        let vb = point_vel_hi(
-            work[pm.idx_b].pseudo_lin_hi,
-            work[pm.idx_b].pseudo_ang,
-            p.r_b,
-        );
-        let va = match pm.idx_a {
-            Some(ia) => point_vel_hi(work[ia].pseudo_lin_hi, work[ia].pseudo_ang, p.r_a),
-            None => [0; 3],
+        let vb = point_vel_hi_i32(work[slot_b].pseudo_lin_hi, work[slot_b].pseudo_ang, p.r_b);
+        let rel = match slot_a {
+            Some(ia) => {
+                let va = point_vel_hi_i32(work[ia].pseudo_lin_hi, work[ia].pseudo_ang, p.r_a);
+                [vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]]
+            }
+            None => vb,
         };
-        let rel = [vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]];
-        let pv_n = shr_round(dot64(rel, pm.axes[0]), Q30_SHIFT) as i64;
-        let dj = shr_round(i128::from(p.pos_bias - pv_n) * p.eff_m[0], EFF_MASS_SHIFT);
-        let new_p = (p.pos_impulse + dj).max(0);
-        let delta = new_p - p.pos_impulse;
-        pm.points[pi].pos_impulse = new_p;
+        let pv_n = dot_axis_q30(rel, normal);
+        let dj = shr_round_fast::<EFF_MASS_SHIFT>(
+            i128::from(i64::from(p.pos_bias) - pv_n) * p.eff_mass(eff_ovf, 0),
+        );
+        let cur_p = p.pos_impulse();
+        let new_p = (i128::from(cur_p) + dj).clamp(0, i128::from(i64::MAX)) as i64;
+        let delta = i128::from(new_p) - i128::from(cur_p);
+        p.set_pos_impulse(new_p);
         if delta != 0 {
-            pm.apply_axis(work, pi, 0, delta, true);
+            pm.apply_axis(work, ang_ovf, &*p, 0, delta, true);
         }
     }
 }
