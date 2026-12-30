@@ -25,6 +25,10 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **Diegetic spatial audio, submerged hydrophone filter, portal/surf/bioacoustic emitters, material footsteps, `ContactEvent`/`EditResult` foley and CC0 sample-based thunder ([ADR-0151](adrs/0151-diegetic-spatial-audio-submerged-hydrophone-filter-and-consumer-thunder-samples.md))**: [Plan 0215](plans/0215-diegetic-spatial-audio-foley-and-cc0-thunder.md).
 - **Read-only `ChunkHandle` on `ChunkStore::get`, `96 m/s` `r_full = 32` monotonic `ChangeFeed` pull batching and post-upload CPU `ClipChunk` drop ([ADR-0152](adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md))**: [Plan 0216](plans/0216-read-only-chunk-handle-and-streaming-clip-retention.md).
 - **Clouds 2: `skirt_rings`-coupled orographic valley cloud seas and ridge uplift, `cloud_bsm` + `> 4 km` `far_skirt` cloud-shadow tail, `sky_aerial` cloud haze, climate regimes and fibrous wind-sheared cirrus**: [Plan 0217](plans/0217-orographic-cloud-seas-skirt-shadows-and-cirrus.md).
+- **`v0.104.0` GPU frame-path & rest stability: race-free `subvoxel_fill` pool slot reclaim, `Frame::new` `VolumetricQuality::Off` + local edit-box froxel decay + frozen `still > 7.5` strata (soak #4 & #7), 2-timestamp `PassTimer` coalescing, and slimmed WGSL passes**: [Plan 0218](plans/0218-subvoxel-pool-race-froxel-rest-and-coalesced-passes.md).
+- **Zero-alloc `svet-physics` `PhysicsScratch` narrowphase/constitutive buffers, 1-box fast path, `.unwrap()` removal and `sleep_x`-indexed incremental island wake (`64`-body step `< 1.500 ms`)**: [Plan 0219](plans/0219-zero-alloc-physics-narrowphase-and-indexed-wake.md).
+- **Small-residency `r_full`-clamped pre-roll/settle + active-ring `BakeQueue` pool sync (soak #6 & #9), `wgpu` device-lost/uncaptured-error & fallible readback recovery, `LightHooks`/`mark_colors`/CLI pruning, `svet-script-wasm` test-guest decoupling, and `docs/backlog.md <= 3,000` word gate**: [Plan 0220](plans/0220-small-residency-settle-device-lost-and-knob-cleanup.md).
+- **Lavapipe `gate < 1,140 s` shared-`Frame` `gpu_*` consolidation, `< 10 s` gate trims, residual `2026-12-30` soak clear (`177/177`), `heavy-cpu` refresh, and quiet post-`v0.104.0` RTX/Ryzen NFR sweep**: [Plan 0221](plans/0221-lavapipe-gate-consolidation-and-post-v0104-nfr-sweep.md).
 
 ## Standing close-review lists
 
@@ -62,7 +66,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Performance and the frame
 
 - [300+ rigid-body / entity scaling: partitioned SAH BVH, `WorldBox` cache & off-thread tick](backlog/performance-and-frame.md#300-rigid-body--entity-scaling-partitioned-sah-bvh-per-brick-worldbox-cache-and-off-thread-solver-owner-2026-12-21-updated-2026-12-27) (12-21, updated 12-27) — partitioned binned SAH entity BVH, brick-DDA `carve_body` raycasts, physics catch-up cap, swept sun-shadow caster culling, cached brick `WorldBox` extraction & off-render-thread tick
-- [GPU device-lost and uncaptured-error handling](backlog/performance-and-frame.md#gpu-device-lost-and-uncaptured-error-handling-owner-2026-12-20) (12-20) — `wgpu` callbacks and typed error recovery in `svet-render` / `svet-app`
 - [Shader VGPR and subgroup occupancy register-pressure audit](backlog/performance-and-frame.md#shader-vgpr-and-subgroup-occupancy-register-pressure-audit-owner-2026-12-25) (12-25) — RADV `shaderstats` / Nsight VGPR & wave-occupancy pass alongside Plan 0110
 - [Open-air low-sun far-slice froxel shadow amortization](backlog/performance-and-frame.md#open-air-low-sun-far-slice-froxel-shadow-amortization-plan-0180-2026-12-26) (12-26) — cut open-air canyon/canopy `froxel_scatter` (`1.19 / 2.27 ms`) under `0.85 / 1.65 ms` via temporal half-rate or coarser far-slice DDA in `[24 m, 96 m]`
 - [Release `overflow-checks` reading in headless crates](backlog/performance-and-frame.md#release-overflow-checks-in-the-headless-crates-one-reading-of-its-cost-owner-2026-12-15) (12-15) — next exclusive timed batch
@@ -71,7 +74,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Bake thread feed vs frame on RTX](backlog/performance-and-frame.md#the-bake-threads-feed-on-the-rtx-the-step-against-the-frame-2026-11-26) (11-26) — next `BakeQueue` throughput pass
 - [Work off the render thread](backlog/performance-and-frame.md#work-off-the-render-thread-2026-11-26) (11-26) — background acoustics worker & async `--source` switch
 - [Warm cave pre-roll and loading-screen bake-step stutter](backlog/performance-and-frame.md#start-up-cold-first-start-warm-cave-pre-roll-and-loading-stutter-2026-11-16-to-2026-12-19) (11-16) — warm `cave` `4.5 s` pre-roll & `70–140 ms` loading bake intervals (`wgpu::PipelineCache` & Frame-0 warm-up taken by [Plan 0212](plans/done/0212-pipeline-cache-frame-0-warm-up-and-clip-priority.md))
-- [Small residencies (`3,4` hang, `2,3` settle)](backlog/performance-and-frame.md#small-residencies---residency-34-hang-and-23--46-pre-roll-cap-2026-11-20) (11-20) — clamp pre-roll wait radius before `r_full < 6` use
 - [Unpicked arms expiry ledger](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15) (12-15) — checked every close
 
 ## World, streaming and structures
@@ -101,7 +103,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Tooling, tests and process
 
 - [Post-roster codebase-wide deep architectural, lean and end-to-end performance audit](backlog/tooling-and-process.md#post-roster-codebase-wide-deep-architectural-lean-and-end-to-end-performance-audit-owner-2026-12-27) (12-27) — full lean/anti-pattern codebase review + end-to-end RTX/VRAM/RSS/startup benchmark sweep once all active plans close
-- [Residual CLI topic split and `svet-script-wasm` test-guest decoupling](backlog/tooling-and-process.md#residual-cli-topic-split-and-svet-script-wasm-test-guest-decoupling-2026-12-02-updated-2026-12-25) (12-02, updated 12-25) — split `flythrough` CLI by topic & standalone `svet-script-wasm` guest fixture
 - [CI `llvmpipe` Mesa 26.2.6 tarball note](backlog/tooling-and-process.md#llvmpipe-on-ci-is-built-from-the-pinned-mesa-2626-tarball-2026-11-08) (11-08) — drop when runner ships Mesa >= 26.2.6
 - [Windows draws 2–3x darker than Linux](backlog/tooling-and-process.md#windows-draws-23x-darker-than-linux-on-the-laptop-display-2026-11-15) (11-15) — next Windows boot check
 - [Gamepad support in window](backlog/tooling-and-process.md#the-menu-with-a-gamepad-in-a-window-2026-11-16) (11-16) — next gamepad session
