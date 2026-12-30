@@ -3128,12 +3128,12 @@ warmup, 1-min load `6.90–13.99` loaded: indicative; [`docs/plans/logs/0110.md`
   lazy pipelines) while holding warm `ShaderCache` `building the pipelines` at **`105.9 ms`**
   (`cave` Floor), **`100.4 ms`** (`cave` Rich) and **`192.9 ms`** (`ruins` Floor, 32 passes).
 
-## Near-camera sub-voxel hanging vines, opt-in still canopy fringes and `Rich` shadow dapple ([Plan 0174](../plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md), 2026-12-30)
+## Near-camera sub-voxel hanging vines, opt-in still canopy fringes and `Rich` shadow dapple ([Plan 0174](../plans/done/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md), 2026-12-30)
 
 Release build (`--features profiler`, commit `53ddb56a8`), ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce
 RTX 3080 Laptop GPU 8 GB, `1920x1080` output from `960x540` internal FSR 2 scale 2, `--wind 3`,
 `180` frames, `batch-lib.sh` unbroken `exclusive` perf lock + 30-frame P0 warmup, 1-min load
-`4.93–9.59` loaded: indicative; `live/p5-rtx/`, [`docs/plans/logs/0174.md`](../plans/logs/0174.md)).
+`4.93–9.59` loaded: indicative; `live/p5-rtx/`, [`docs/plans/logs/0174.md`](../plans/done/logs/0174.md)).
 Phase 4 locked defaults: `Portable`/`Performance` = `Off`, `Floor`/`High` = `Vines` (ceiling-pinned
 overhang vines & weeping willow tendrils, clean `10 cm` trees), `Rich` = `RichVines` (`Vines` +
 `4^3` macro-mask sun dapple), opt-in `Fringes`/`RichDapple` (strictly still `0`-wind 6-face leaf

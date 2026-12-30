@@ -1,6 +1,6 @@
 # 0174: Sub-voxel foliage fringes, hanging vines and crown wind
 
-> **Status:** in-progress, 2026-12-30
+> **Status:** done 2026-12-30 (shipped ceiling-pinned `2.5 cm` overhang vines & willow tendrils by default `Vines`/`RichVines`, opt-in still 6-face leaf fringes `Fringes`/`RichDapple`, `Rich` `4^3` macro-mask sun dapple, race-free `clear`-before-`fill` sphere-shell pool management at `+0 B` VRAM / `overflow = 0`; deleted all tree-crown wind shear and retired Plan 0115 Phase 6's world `Leaf`/`Hang` carryover)
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0129, ADR-0076, ADR-0090, ADR-0101, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Extend [Plan 0127](done/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)'s toroidal GPU sub-voxel ring and `settings::Wind` field ([ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)) from top-face ground cover to 3D tree crowns, cliff lips and overgrown ruins: populate 6-face sub-voxel leaf clusters around [Plan 0159](done/0159-one-forest-grown-trees-and-foliage-normals.md) foliage bricks and downward hanging vine/moss strands under overhangs without `svet-world` halo generation cost, animate crowns and hanging strands with coherent gust wind and FSR 2 motion vectors, and add `Profile::Rich` sub-brick macro-mask sun dapple shadows. The first thing seen is swaying, fine-leaved grown woods and hanging canyon vines in `flythrough --source outdoor --trees forest` and `--source ruins`.
+Extend [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)'s toroidal GPU sub-voxel ring and `settings::Wind` field ([ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)) from top-face ground cover to 3D tree crowns, cliff lips and overgrown ruins: populate 6-face sub-voxel leaf clusters around [Plan 0159](0159-one-forest-grown-trees-and-foliage-normals.md) foliage bricks and downward hanging vine/moss strands under overhangs without `svet-world` halo generation cost, animate crowns and hanging strands with coherent gust wind and FSR 2 motion vectors, and add `Profile::Rich` sub-brick macro-mask sun dapple shadows. The first thing seen is swaying, fine-leaved grown woods and hanging canyon vines in `flythrough --source outdoor --trees forest` and `--source ruins`.
 
 ## Context & decision
 
-World-voxel vines (`--vines`, `Plan 0115`) stayed off by default because anchor searches multiplied CPU chunk generation `4.4x–6.5x`, while `10 cm` tree crowns (`Plan 0159`) stand rigid in wind and lose leaf-scale silhouette delicacy at close range. Reusing [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)'s GPU sub-brick directory and `Wind` field gives near-camera trees, bushes and ruin lips volumetric sub-voxel leaf fringes and swaying strands at `0.00 ms` CPU chunk-generation cost.
+World-voxel vines (`--vines`, `Plan 0115`) stayed off by default because anchor searches multiplied CPU chunk generation `4.4x–6.5x`, while `10 cm` tree crowns (`Plan 0159`) stand rigid in wind and lose leaf-scale silhouette delicacy at close range. Reusing [ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)'s GPU sub-brick directory and `Wind` field gives near-camera trees, bushes and ruin lips volumetric sub-voxel leaf fringes and swaying strands at `0.00 ms` CPU chunk-generation cost.
 
 ## Implementation phases
 
