@@ -120,9 +120,9 @@ Readings log: [`docs/plans/logs/0218.md`](logs/0218.md)
 
 ### Close triggers
 
-- **Public API changed:** `Frame::new` starts at `VolumetricQuality::Off` (unchanged `Medium` when `RenderSettings::default()` or discrete profiles are applied); `PassTimer::set_whole_frame` / `whole_frame` added
-- **Budget readings:** `docs/nfr.md` §§2, 3, 7 (RTX 3080 Laptop ABBA coalesced `ComputePass` + submerged `beach --shot reef` `gpu:light`, sub-voxel pool `<= 26.00 MiB`) in `docs/plans/logs/0218.md`
-- **Tip check:** pending
+- **Public API changed:** `Frame::new` starts at `VolumetricQuality::Off` (unchanged `Medium` when `RenderSettings::default()` or discrete profiles are applied); `PassTimer::set_whole_frame` / `whole_frame` / `copy_was_whole_frame` and `InspectApp::set_want_pass_timings` added
+- **Budget readings:** `docs/nfr.md` §§2, 3, 7 (RTX 3080 Laptop ABBA coalesced `ComputePass` + submerged `beach --shot reef`, `ruins --shot lake`, `outdoor --spawn meadow`, and `ruins --path ruins` timings; sub-voxel pool `<= 26.00 MiB`; `+0 B` steady VRAM) in `docs/plans/logs/0218.md`
+- **Tip check:** exit 0 at `ea134bbe3`
 - **Outstanding `human` phases:** none
 
 ## Followups
