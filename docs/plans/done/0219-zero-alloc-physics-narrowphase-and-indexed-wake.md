@@ -1,6 +1,6 @@
 # 0219: Zero-alloc physics narrowphase and indexed wake
 
-> **Status:** in-progress 2026-12-30
+> **Status:** done 2026-12-30 (shipped zero-alloc `PhysicsScratch` narrowphase & constitutive buffers, inline 1-box fast paths, `0` non-test `.unwrap()`/`.expect()` in `svet-physics`, `sleep_x`-indexed incremental island wake at `34.84 µs` / `512` sleeping props, and `-26.95%` `64`-body colliding step `1.494 -> 1.091 ms` at `250.4 KiB < 256 KiB` scratch on Ryzen 9 5900HS)
 > **Created:** 2026-12-30
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0127, ADR-0135, ADR-0137, ADR-0139, ADR-0144
@@ -12,7 +12,7 @@ We eliminate all steady-state per-tick heap `Vec` and `BTreeMap` allocations acr
 
 ## Context & decision
 
-Following [Plans 0172](done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)–[0205](done/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md) ([ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md)), `docs/nfr.md` §8's `64`-body active colliding step climbed from `1.245 ms` to `1.490 ms` (`10 µs` below the `1.500 ms` ceiling). Static audit ([`2026-12-30-v0104-deep-audit.md`](../reviews/2026-12-30-v0104-deep-audit.md) §1.2 #2, §2.2) pinpointed the cause:
+Following [Plans 0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)–[0205](0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md) ([ADR-0127](../../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0144](../../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md)), `docs/nfr.md` §8's `64`-body active colliding step climbed from `1.245 ms` to `1.490 ms` (`10 µs` below the `1.500 ms` ceiling). Static audit ([`2026-12-30-v0104-deep-audit.md`](../../reviews/2026-12-30-v0104-deep-audit.md) §1.2 #2, §2.2) pinpointed the cause:
 1. `generate_world_manifolds` and `generate_body_body_manifolds` (`manifold.rs:194, 325, 1001–1166`) allocate fresh `obbs`, `raw: Vec<RawWorldBox>`, per-brick `local_boxes` and nested `groups` / `Vec<ContactPoint>` on every active body and pair every tick, even for 1-box `Debris` chips.
 2. `wake_and_regenerate_body_manifolds` (`world.rs:816–845`) allocates `was_sleeping: Vec<bool>` over all bodies, runs `wake_connected_aabbs` (`island.rs:53–77`) via `O(W * N_total)` brute-force `0..bodies.len()` scans ignoring `sleep_x` / `sleep_prefix_max_x`, and discards/rebuilds every `bp_pairs` manifold when a single body wakes; active contact ticks also allocate temporary `BTreeMap`s and `Vec`s in `crush.rs`, `fracture.rs` and `buckle.rs`.
 3. `solver.rs:355` and `manifold.rs:831,841,862,884` hold 5 of the workspace's 6 non-test library `.unwrap()` calls, and `manifold.rs` sits at `1,190 / 1,200` lines.
@@ -72,7 +72,7 @@ pub(crate) struct PhysicsScratch {
 
 - Does not add a 2-level brick-DDA dynamic-body raycast or off-render-thread `Server::tick` for `300+`-body mega-demolitions (tracked in `docs/backlog/performance-and-frame.md`).
 - Does not cache `collect_world_boxes` across frames per `(ChunkCoord, slot, gen)` or alter `SolverSettings`, contact physics or constitutive fracture thresholds.
-- Does not touch `ChunkStore::get` (`ChunkHandle` is drafted separately in [`Plan 0216`](0216-read-only-chunk-handle-and-streaming-clip-retention.md)).
+- Does not touch `ChunkStore::get` (`ChunkHandle` is drafted separately in [`Plan 0216`](../0216-read-only-chunk-handle-and-streaming-clip-retention.md)).
 
 ## What this removes
 

@@ -207,17 +207,17 @@ perf lock, 1-min load `7.93 -> 7.37` loaded: indicative, Plan 0205 Phase 5 over 
   `replay.rs` shear/crush cascade pin `0x10f5_a496_5fb5_5b35`, `svet-dst::physics` pin
   `0x9235_a9eb_86ba_eff7`, `svet-script-wasm` `33/33` (`0` native/Wasm desyncs).
 
-## Zero-alloc narrowphase, `sleep_x`-indexed wake and compact fixed-point solver (Plan 0219, 2026-12-30)
+## Zero-alloc narrowphase, `sleep_x`-indexed wake and compact fixed-point solver ([Plan 0219](../plans/done/0219-zero-alloc-physics-narrowphase-and-indexed-wake.md), 2026-12-30)
 
 Interleaved ABBA `cargo bench -p svet-physics --bench step` comparing baseline `7134fe107` (`A`)
-against Plan 0219 Phase 3 (`B`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped
+against Plan 0219 Phase 3 `ab41b09ca` (`B`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped
 `3822 -> 3423 MHz`, CPU `91 -> 86 C`, exclusive perf lock `perf-lock.sh exclusive`, 1-min load
-`7.17 -> 3.97`; `docs/plans/logs/0219.md`):
+`7.17 -> 3.97`; [`docs/plans/done/logs/0219.md`](../plans/done/logs/0219.md)):
 
 - `step_64_active_colliding` (`4x4x4 = 64` active colliding `8^3` bodies):
   - `A1` (`7134fe107`): median **`1.4892 ms`** (`[1.4848, 1.4941] ms`)
-  - `B1` (Plan 0219): median **`1.0885 ms`** (`[1.0866, 1.0904] ms`)
-  - `B2` (Plan 0219): median **`1.0943 ms`** (`[1.0920, 1.0967] ms`)
+  - `B1` (`ab41b09ca`): median **`1.0885 ms`** (`[1.0866, 1.0904] ms`)
+  - `B2` (`ab41b09ca`): median **`1.0943 ms`** (`[1.0920, 1.0967] ms`)
   - `A2` (`7134fe107`): median **`1.4989 ms`** (`[1.4911, 1.5076] ms`)
   - Interleaved mean: **`1.4941 ms -> 1.0914 ms`** (**`-0.4027 ms` / `-26.95 %`**, `-26.77 %` vs
     Plan 0205's `1.4904 ms`, **met** `<= 1.50 ms` with `0.409 ms` / `27.2 %` margin).
