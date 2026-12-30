@@ -112,9 +112,9 @@ pub(crate) struct PhysicsScratch {
 
 ### Close triggers
 
-- **Public API changed:** none (`PhysicsScratch` is crate-private on `svet_physics::BodyWorld`)
-- **Budget readings:** `docs/nfr.md` §8 (`64` active colliding rigid-body step ABBA p50/p99 on AMD Ryzen 9 5900HS under `perf-lock.sh exclusive`, plus `0`-alloc steady-step verification) in `docs/plans/logs/0219.md`
-- **Tip check:** pending
+- **Public API changed:** none (`PhysicsScratch` is crate-private on `svet_physics::BodyWorld`; `#[doc(hidden)]` test/diagnostic hooks only)
+- **Budget readings:** `docs/nfr.md` §8 (`64` active colliding rigid-body step ABBA p50 `1.494 ms -> 1.091 ms`, `-26.95%` on AMD Ryzen 9 5900HS under `perf-lock.sh exclusive`, `1 wake + 512 sleeping` `34.84 µs`, plus `0`-alloc steady-step verification at `250.4 KiB < 256 KiB` scratch) in `docs/plans/logs/0219.md`
+- **Tip check:** passed — `scripts/lane.sh tip` exit 0 at `14e3f748b`
 - **Outstanding `human` phases:** none
 
 ## Followups
