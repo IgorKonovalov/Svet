@@ -126,7 +126,7 @@ pub enum ClipChunk {
 
 - **Public API changed:** `svet_world::ChunkHandle` added; `svet_world::ChunkStore::get` returns `Option<ChunkHandle>`; `svet_world::FeedCaps::DEFAULT.gone` raised `4096 -> 8192`; `svet_render::GpuWorldConfig::DEFAULT_PULL_MAX` raised `2048 -> 16384`; `svet_world::World::{changes_into, put_lod, set_coarse_clip_source, with_coarse_clip_source, can_regenerate_clips, clip_with_generation, materialize_clip, release_clean_clips, clip_cells_count, clips_heap_bytes}` added; `svet_world::ClipChunk::{Uploaded, heap_bytes}` & `svet_world::ClipCensus::uploaded` added
 - **Budget readings:** `docs/nfr.md` §§2, 3, 5 (`96 m/s` `r_full = 32` `--glide 1920` `take arrivals + pull` ABBA `27.355 -> 12.407 ms`, `-54.65%`, `pull` `11.740 -> 0.785 ms`, `-93.3%`, flight `VmHWM` `7.70 -> 6.73 GB`, `-0.98 GB`; `notre-dame` `World::clips` heap `211.63 -> 12.33 MiB`, `-94.18%`, `0` clean `Cells`, static settled `VmHWM` `3.51 GB <= 4.0 GB`; `ChangeFeed` `5.98 MiB`) on RTX 3080 Laptop + Ryzen 9 5900HS
-- **Tip check:** pending
+- **Tip check:** tip check exit 0 at `1a4516c8c`
 - **Outstanding `human` phases:** none
 
 ## Followups
