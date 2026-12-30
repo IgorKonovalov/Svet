@@ -78,7 +78,7 @@ override TABLE_FADING: bool = true;
 | phase | owner | state |
 |---|---|---|
 | 1: `override TABLE_FADING` & post-M10 `f32` hot-path rewrites | dev | done (see [log](logs/0110.md); deviations in Notes) |
-| 2: Capability-driven `SHADER_F16` (`alias hf`) & MSL 2.4 check | dev | not started |
+| 2: Capability-driven `SHADER_F16` (`alias hf`) & MSL 2.4 check | dev | done (see [log](logs/0110.md); deviations in Notes) |
 | 3: Owner Linux visual stability window | human | not started |
 | 4: Finalize `ADR-0088` outcome & file NFR §2 standings | dev | not started |
 
@@ -86,11 +86,13 @@ override TABLE_FADING: bool = true;
 
 - **Phase 1 deviations (`svet-render` same-crate, `+0` knobs, `+0` pub API):** Named the pipeline override `override STORE_FADING: bool = true;` instead of `TABLE_FADING` because `frame/compose.rs::PRELUDE` already defines `const TABLE_FADING: u32` (shared with `hit.wgsl` / sibling lane `plan-0174`). Touched unlisted same-crate files `bake/writes.rs` (`PoolHead::has_fading` lock-free mirror), `frame/pass_specs.rs` (`P_TEMPORAL_FADING`), `frame/compose.rs` (unit test), `shaders/store_read.wgsl`, `shaders/froxel_integrate.wgsl` (`froxel_depth` only), and `tests/gpu_queue.rs` (steady/fade switching test); ordered `Frame::startup_jobs` LPT-first for parallel warmup. Reverted `shade.wgsl`, `froxel.wgsl`, `cloud_march.wgsl`, and `froxel_integrate` loop (`< 5 %` pass gain on RTX 3080 AB). Warm `ShaderCache` startup delta is `+9 ms` (`< 30 ms`); brand-new empty driver-cache cold startup on 27-pass `ruins` is `+1004 ms` (`Frame::new -1068 ms`, `prepare_startup +2072 ms` for zero mid-flight fade compile hitch under ADR-0150; see `docs/plans/logs/0110.md`).
 
+- **Phase 2 deviations (`svet-render` same-crate, `+0` knobs, `+0` pub API beyond `SHADER_F16` device request):** Wired `device_has_f16` / `*_for(shader_f16)` through all unlisted same-crate pipeline builders (`cache.rs`, `exposure.rs`, `lib.rs`, `lightning.rs`, `precip.rs`, `rubble.rs`, `bake/pipeline.rs`, `frame/{bloom,far_field,far_sun,marcher,pass_specs,pipelines,sky,thermal,upscale}.rs`, `fsr2/{mod,pipelines}.rs`) so every composed shader receives the `hf` header and `ShaderCache` (`ADR-0150`) separates `f32`/`f16` blobs cleanly. Added `test_support::{device_on_with_f16, pipeline_cache_file_for}` so `gpu_shader_f16` tests both precisions on one adapter. Probed 10 disjoint hot shaders on RTX 3080 AB; kept `bloom.wgsl` (`-21%` to `-32%` across all 3 bloom scopes; `-18%` to `-28%` pure `f16` vs `f32` attribution) and reverted the other 9 (`< 5 %`). Phase 3 (`human` visual stability window) is required.
+
 ### Close triggers
 
 - **Public API changed:** optional `wgpu::Features::SHADER_F16` device request in `svet-app` / `svet-render` when adapter supports it (`+0` knobs)
 - **Budget readings:** RTX 3080 Laptop 1080p `Floor` & `Rich` ABBA pass timings (`docs/nfr.md` §2) and cold startup (`§7`)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 3 (if `hf = f16` kept in any pass)
+- **Outstanding `human` phases:** Phase 3 required (`bloom.wgsl` `hf = f16` cleared `>= 5 %` on RTX 3080 ABBA)
 
 ## Followups

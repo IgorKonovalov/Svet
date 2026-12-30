@@ -105,23 +105,48 @@ pub fn software_adapter() -> Option<wgpu::Adapter> {
 }
 
 /// A device on `adapter` with the frame's limits for a brick pool of `pool_bytes`
-/// ([`crate::GpuWorldConfig::limits`] of a config whose `budget_bytes` is `pool_bytes`) and the features of `features` the adapter has; the adapter's name
-/// and driver are printed. On any adapter (hardware or CPU) whose backend supports
-/// `PIPELINE_CACHE`, every pipeline the renderer builds on the device goes through the file cache
-/// of [`pipeline_cache_file`] (opened here, keyed per device, written back when the calling
-/// thread ends or on [`write_back_pipeline_cache`]).
+/// ([`crate::GpuWorldConfig::limits`] of a config whose `budget_bytes` is `pool_bytes`), the
+/// features of `features` the adapter has, and `wgpu::Features::SHADER_F16` whenever `adapter`
+/// offers it (ADR-0088); the adapter's name and driver are printed. On any adapter (hardware
+/// or CPU) whose backend supports `PIPELINE_CACHE`, every pipeline the renderer builds on the
+/// device goes through the file cache of [`pipeline_cache_file`] (opened here, keyed per
+/// device, written back when the calling thread ends or on [`write_back_pipeline_cache`]).
 pub fn device_on(
     adapter: &wgpu::Adapter,
     pool_bytes: u64,
     features: wgpu::Features,
 ) -> (wgpu::Device, wgpu::Queue) {
-    let file = pipeline_cache_file(adapter);
+    device_on_with_f16(
+        adapter,
+        pool_bytes,
+        features,
+        adapter.features().contains(wgpu::Features::SHADER_F16),
+    )
+}
+
+/// [`device_on`] with explicit control over `wgpu::Features::SHADER_F16` (ADR-0088): `true`
+/// requests `SHADER_F16` when `adapter` offers it, while `false` omits `SHADER_F16` even if
+/// `features` or `adapter` offers it, using a distinct pipeline cache file so `f32` and `f16`
+/// devices on the same adapter never collide on cached pipeline blobs.
+pub fn device_on_with_f16(
+    adapter: &wgpu::Adapter,
+    pool_bytes: u64,
+    features: wgpu::Features,
+    shader_f16: bool,
+) -> (wgpu::Device, wgpu::Queue) {
+    let use_f16 = shader_f16 && adapter.features().contains(wgpu::Features::SHADER_F16);
+    let requested = if use_f16 {
+        features | wgpu::Features::SHADER_F16
+    } else {
+        features - wgpu::Features::SHADER_F16
+    };
+    let file = pipeline_cache_file_for(adapter, use_f16);
     let extra = if file.is_some() {
         wgpu::Features::PIPELINE_CACHE
     } else {
         wgpu::Features::empty()
     };
-    let (device, queue) = device_on_uncached(adapter, pool_bytes, features | extra);
+    let (device, queue) = device_on_uncached(adapter, pool_bytes, requested | extra);
     if let Some(file) = file {
         open_pipeline_cache(&device, file);
     }
@@ -153,12 +178,15 @@ pub fn device_on_uncached(
     pollster::block_on(adapter.request_device(&desc)).expect("a device on the adapter")
 }
 
-/// The pipeline cache file [`device_on`] uses for `adapter`:
-/// `<target>/svet-pipeline-cache/<wgpu's key for the adapter>/<hash of the renderer's composed
+/// The pipeline cache file [`device_on_with_f16`] uses for `adapter` and `shader_f16`:
+/// `<target>/svet-pipeline-cache/<wgpu's key for the adapter>/<hash of shader_f16, composed
 /// shader sources and driver_info>.bin`, or `None` for a backend without `PIPELINE_CACHE` or a
-/// test binary outside a cargo target directory. A changed shader or driver names a new file, so
-/// a stale cache is a cold start, never a load of old pipelines.
-pub fn pipeline_cache_file(adapter: &wgpu::Adapter) -> Option<std::path::PathBuf> {
+/// test binary outside a cargo target directory. A changed shader, precision mode or driver
+/// names a new file, so a stale cache is a cold start, never a load of old pipelines.
+pub fn pipeline_cache_file_for(
+    adapter: &wgpu::Adapter,
+    shader_f16: bool,
+) -> Option<std::path::PathBuf> {
     use std::hash::{Hash, Hasher};
     let info = adapter.get_info();
     if !adapter.features().contains(wgpu::Features::PIPELINE_CACHE) {
@@ -166,7 +194,8 @@ pub fn pipeline_cache_file(adapter: &wgpu::Adapter) -> Option<std::path::PathBuf
     }
     let key = wgpu::util::pipeline_cache_key(&info)?;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for s in crate::frame::shader_sources() {
+    shader_f16.hash(&mut hasher);
+    for s in crate::frame::shader_sources_for(shader_f16) {
         s.label.hash(&mut hasher);
         s.source.hash(&mut hasher);
         s.entry.hash(&mut hasher);
@@ -176,6 +205,15 @@ pub fn pipeline_cache_file(adapter: &wgpu::Adapter) -> Option<std::path::PathBuf
         pipeline_cache_root()?
             .join(key)
             .join(format!("{:016x}.bin", hasher.finish())),
+    )
+}
+
+/// The pipeline cache file [`device_on`] uses for `adapter` (using `SHADER_F16` when `adapter`
+/// offers it, ADR-0088).
+pub fn pipeline_cache_file(adapter: &wgpu::Adapter) -> Option<std::path::PathBuf> {
+    pipeline_cache_file_for(
+        adapter,
+        adapter.features().contains(wgpu::Features::SHADER_F16),
     )
 }
 

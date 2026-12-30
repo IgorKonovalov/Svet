@@ -13,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::frame::{
     FLAG_SHADOWS, LIGHTING_AUTO_EXPOSURE, LIGHTING_IDENTITY_TONE_MAP, LIGHTING_LAMP,
-    ModuleOverrides, NO_OVERRIDES, Params, TONE_MAP_WGSL, compose_over, joins, locate_message,
+    ModuleOverrides, NO_OVERRIDES, Params, TONE_MAP_WGSL, compose_over_for, joins, locate_message,
     touches,
 };
 use crate::gpu_util::{BindCache, Res};
@@ -25,8 +25,13 @@ pub(crate) const RUBBLE_STEP_WGSL: &str = include_str!("shaders/rubble_step.wgsl
 pub(crate) const RUBBLE_DRAW_WGSL: &str = include_str!("shaders/rubble_draw.wgsl");
 
 /// Composed WGSL source (`prelude` + `tone_map.wgsl` + `rubble_draw.wgsl`) for `shader_sources()` and portability.
-pub(crate) fn rubble_draw_source() -> String {
-    compose_over(&[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL], &NO_OVERRIDES).source
+pub(crate) fn rubble_draw_source_for(shader_f16: bool) -> String {
+    compose_over_for(
+        &[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL],
+        &NO_OVERRIDES,
+        shader_f16,
+    )
+    .source
 }
 
 /// Chip flag bit 0: slot holds a live chip.
@@ -383,7 +388,12 @@ fn build_rubble_draw_pipelines(
 
 /// Builds the `"rubble draw"` render pipeline (`examples/pipeline_times.rs`).
 pub(crate) fn rubble_draw_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
-    build_rubble_draw_pipelines(device, &rubble_draw_layout(device), &rubble_draw_source()).1
+    build_rubble_draw_pipelines(
+        device,
+        &rubble_draw_layout(device),
+        &rubble_draw_source_for(crate::frame::device_has_f16(device)),
+    )
+    .1
 }
 
 /// Evaluates Hillaire 2020 atmospheric transmittance along zenith cosine `mu` from `alt_km`
@@ -451,10 +461,11 @@ impl RubbleState {
         device: &wgpu::Device,
     ) -> &(wgpu::RenderPipeline, wgpu::RenderPipeline) {
         self.draw_pipelines.get_or_init(|| {
+            let f16 = crate::frame::device_has_f16(device);
             let src = if touches(&[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL], &self.overrides) {
-                compose_over(&[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL], &self.overrides).source
+                compose_over_for(&[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL], &self.overrides, f16).source
             } else {
-                rubble_draw_source()
+                rubble_draw_source_for(f16)
             };
             build_rubble_draw_pipelines(device, &self.draw_layout, &src)
         })
@@ -472,7 +483,11 @@ impl RubbleState {
         {
             return Ok(None);
         }
-        let composed = compose_over(&[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL], overrides);
+        let composed = compose_over_for(
+            &[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL],
+            overrides,
+            crate::frame::device_has_f16(device),
+        );
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let pipes = build_rubble_draw_pipelines(device, &self.draw_layout, &composed.source);
         match pollster::block_on(scope.pop()) {

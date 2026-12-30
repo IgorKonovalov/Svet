@@ -5,7 +5,7 @@
 //! never triggers dispatches when the sun moves.
 
 use super::compose::{
-    COMMON_WGSL, HITREC_WGSL, LOD_ORIGIN_CAMERA_WGSL, MIRROR_WGSL, SUN_TERM_WGSL, compose,
+    COMMON_WGSL, HITREC_WGSL, LOD_ORIGIN_CAMERA_WGSL, MIRROR_WGSL, SUN_TERM_WGSL, compose_for,
 };
 use super::*;
 use crate::gpu_world::sun_term::{FAR_SUN_TILES, SunTile};
@@ -26,9 +26,9 @@ pub(super) const FAR_SUN_MODULES: &[&str] = &[
 /// x and y.
 const GROUPS_PER_TILE: u32 = 32 / 8;
 
-/// The pass's source as its pipeline composes it.
-pub(super) fn far_sun_source() -> String {
-    compose(FAR_SUN_MODULES)
+/// The pass's source as its pipeline composes it for `shader_f16`.
+pub(super) fn far_sun_source_for(shader_f16: bool) -> String {
+    compose_for(FAR_SUN_MODULES, shader_f16)
 }
 
 /// What the static far-normal pass wrote in the last frame that ran it, or in a drain.
@@ -212,7 +212,7 @@ impl FarSun {
         if !joins(FAR_SUN_MODULES, changed) {
             return Ok((None, None));
         }
-        let composed = compose_over(FAR_SUN_MODULES, overrides);
+        let composed = compose_over_for(FAR_SUN_MODULES, overrides, device_has_f16(device));
         let main = if self.pipeline.get().is_some() {
             Some(checked_pipeline(
                 device,

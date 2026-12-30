@@ -512,7 +512,7 @@ fn try_build_pass(
     checked_pipeline(
         device,
         spec.label,
-        &compose_over(spec.modules, overrides),
+        &compose_over_for(spec.modules, overrides, device_has_f16(device)),
         groups,
         spec.entry,
         spec.constants,
@@ -532,13 +532,14 @@ pub(super) fn pipeline_over(
     entry: &str,
     constants: &[(&str, f64)],
 ) -> wgpu::ComputePipeline {
+    let f16 = device_has_f16(device);
     if touches(modules, overrides) {
-        let composed = compose_over(modules, overrides);
+        let composed = compose_over_for(modules, overrides, f16);
         if let Ok(pipe) = checked_pipeline(device, label, &composed, layouts, entry, constants) {
             return pipe;
         }
     }
-    let source = compose_over(modules, &NO_OVERRIDES).source;
+    let source = compose_over_for(modules, &NO_OVERRIDES, f16).source;
     compute_pipeline_with(device, label, source, layouts, entry, constants)
 }
 

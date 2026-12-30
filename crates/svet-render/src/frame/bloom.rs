@@ -8,8 +8,13 @@
 
 use super::*;
 
-/// The bloom passes' source: four entry points, no prelude.
+/// The bloom passes' raw source: four entry points, no constant prelude.
 pub(crate) const BLOOM_WGSL: &str = include_str!("../shaders/bloom.wgsl");
+
+/// The bloom passes' source prefixed with the precision header (`hf_header`, ADR-0088).
+pub(crate) fn bloom_source_for(shader_f16: bool) -> String {
+    format!("{}{BLOOM_WGSL}", hf_header(shader_f16))
+}
 
 /// The chain's deepest level count; level `i` is `ceil(output / 2^i)`.
 pub const MAX_BLOOM_LEVELS: u32 = 5;
@@ -145,15 +150,10 @@ impl Bloom {
         );
         let built: [std::sync::OnceLock<wgpu::ComputePipeline>; 4] =
             std::array::from_fn(|_| std::sync::OnceLock::new());
+        let source = bloom_source_for(device_has_f16(device));
         run_jobs(threads.clamp(1, MAX_BUILD_THREADS), ENTRIES.len(), |i| {
             let entry = ENTRIES[i];
-            let pipe = compute_pipeline(
-                device,
-                entry,
-                BLOOM_WGSL.to_string(),
-                &[Some(&layout)],
-                entry,
-            );
+            let pipe = compute_pipeline(device, entry, source.clone(), &[Some(&layout)], entry);
             let _ = built[i].set(pipe);
         });
         let pipes = built.map(|cell| cell.into_inner().expect("every bloom job ran"));

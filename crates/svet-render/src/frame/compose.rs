@@ -296,18 +296,45 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("SUBVOXEL_MAX_BLADE_VOX", SUBVOXEL_MAX_BLADE_VOX),
 ];
 
-/// [`PRELUDE`] as WGSL, one `const` a line.
-pub(crate) fn prelude() -> String {
-    let mut s = String::from("// The constants Rust defines (frame/compose.rs).\n");
+/// Precision header emitted at the top of every composed WGSL source (ADR-0088).
+/// WGSL `enable` directives must precede all module declarations.
+pub(crate) fn hf_header(shader_f16: bool) -> &'static str {
+    if shader_f16 {
+        "enable f16;\nalias hf = f16;\nalias hf2 = vec2<f16>;\nalias hf3 = vec3<f16>;\nalias hf4 = vec4<f16>;\n"
+    } else {
+        "alias hf = f32;\nalias hf2 = vec2<f32>;\nalias hf3 = vec3<f32>;\nalias hf4 = vec4<f32>;\n"
+    }
+}
+
+/// Whether `device` enables `wgpu::Features::SHADER_F16` (ADR-0088).
+pub(crate) fn device_has_f16(device: &wgpu::Device) -> bool {
+    device.features().contains(wgpu::Features::SHADER_F16)
+}
+
+/// [`PRELUDE`] as WGSL with the [`hf_header`] precision aliases, one `const` a line.
+pub(crate) fn prelude_for(shader_f16: bool) -> String {
+    let mut s = String::from(hf_header(shader_f16));
+    s.push_str("// The constants Rust defines (frame/compose.rs).\n");
     for (name, value) in PRELUDE {
         let _ = writeln!(s, "const {name}: u32 = {value}u;");
     }
     s
 }
 
+/// [`PRELUDE`] as WGSL (`alias hf = f32;`).
+#[cfg(test)]
+pub(crate) fn prelude() -> String {
+    prelude_for(false)
+}
+
+/// A pass's source: [`prelude_for`] then `modules`, joined by newlines.
+pub(crate) fn compose_for(modules: &[&str], shader_f16: bool) -> String {
+    join_with_header(prelude_for(shader_f16), modules, &NO_OVERRIDES).source
+}
+
 /// A pass's source: [`prelude`] then `modules`, joined by newlines.
 pub(crate) fn compose(modules: &[&str]) -> String {
-    join_with_header(prelude(), modules, &NO_OVERRIDES).source
+    compose_for(modules, false)
 }
 
 /// A module's text read from disk, keyed by its file name under `src/shaders/`
@@ -539,10 +566,21 @@ impl Composed {
     }
 }
 
+/// [`compose_for`] taking each module [`SHADER_MODULES`] names from `overrides` where it holds
+/// one, the built-in text otherwise.
+pub(crate) fn compose_over_for(
+    modules: &[&str],
+    overrides: &ModuleOverrides,
+    shader_f16: bool,
+) -> Composed {
+    join_with_header(prelude_for(shader_f16), modules, overrides)
+}
+
 /// [`compose`] taking each module [`SHADER_MODULES`] names from `overrides` where it holds one,
 /// the built-in text otherwise.
+#[cfg(test)]
 pub(crate) fn compose_over(modules: &[&str], overrides: &ModuleOverrides) -> Composed {
-    join_with_header(prelude(), modules, overrides)
+    compose_over_for(modules, overrides, false)
 }
 
 /// Joins `header` and `modules` by newlines, taking each module [`SHADER_MODULES`] names from
@@ -616,69 +654,99 @@ pub struct ShaderSource {
     pub entry: &'static str,
 }
 
-/// Every compute source the renderer compiles: the hit pass, each of
-/// `PASSES`, the composite's FSR 2 variant, FSR 2's passes (the accumulate pass in both its
-/// variants), the bloom's four entry points, the bake and the exposure pass, each composed as
-/// its pipeline composes it; last, the far raster pass's render source (`far_raster_pipeline`
-/// builds it). The HUD's and the present pass's render sources join no module and are not
-/// listed.
-pub fn shader_sources() -> Vec<ShaderSource> {
+/// Every composed source the renderer compiles (`alias hf = f32;` when `shader_f16` is false,
+/// `enable f16; alias hf = f16;` when true, ADR-0088): the hit pass, each of `PASSES`, the
+/// composite's FSR 2 variant, FSR 2's passes (the accumulate pass in both its variants), the
+/// bloom's four entry points, the bake and the exposure pass, each composed as its pipeline
+/// composes it; last, the far raster and overlay render sources. The HUD's, the loading
+/// screen's and the present pass's render sources join no module and are not listed.
+pub fn shader_sources_for(shader_f16: bool) -> Vec<ShaderSource> {
     let s = |label, source, entry| ShaderSource {
         label,
         source,
         entry,
     };
-    let mut out = vec![s("hit", compose(HIT_MODULES), "main")];
-    out.extend(PASSES.iter().map(|p| s(p.label, p.source(), p.entry)));
-    out.push(s("composite hdr", composite_hdr_compose(), "composite"));
+    let mut out = vec![s("hit", compose_for(HIT_MODULES, shader_f16), "main")];
+    out.extend(
+        PASSES
+            .iter()
+            .map(|p| s(p.label, p.source_for(shader_f16), p.entry)),
+    );
+    out.push(s(
+        "composite hdr",
+        composite_hdr_compose_for(shader_f16),
+        "composite",
+    ));
     out.extend(
         SKY_PASSES
             .iter()
-            .map(|(label, modules, entry)| s(label, compose(modules), entry)),
+            .map(|(label, modules, entry)| s(label, compose_for(modules, shader_f16), entry)),
     );
     out.extend(
         crate::fsr2::FSR2_PIPES
             .iter()
-            .map(|p| s(p.label, p.composed(), p.entry)),
+            .map(|p| s(p.label, p.composed_for(shader_f16), p.entry)),
     );
     out.push(s(
         "fsr2 accumulate (LDR)",
-        crate::fsr2::fsr2_source(crate::fsr2::FSR2_ACCUMULATE_WGSL, false),
+        crate::fsr2::fsr2_source_for(crate::fsr2::FSR2_ACCUMULATE_WGSL, false, shader_f16),
         "accumulate",
     ));
+    let bloom = bloom_source_for(shader_f16);
     for entry in ["bloom_threshold", "bloom_down", "bloom_up", "bloom_add"] {
-        out.push(s(entry, BLOOM_WGSL.to_string(), entry));
+        out.push(s(entry, bloom.clone(), entry));
     }
-    out.push(s("bake", crate::bake::bake_source(), "bake_round"));
-    out.push(s("far sun", super::far_sun::far_sun_source(), "far_sun"));
+    out.push(s(
+        "bake",
+        crate::bake::bake_source_for(shader_f16),
+        "bake_round",
+    ));
+    out.push(s(
+        "far sun",
+        super::far_sun::far_sun_source_for(shader_f16),
+        "far_sun",
+    ));
     out.push(s(
         "far sun mips",
-        super::far_sun::far_sun_source(),
+        super::far_sun::far_sun_source_for(shader_f16),
         "far_sun_mips",
     ));
     out.push(s(
         "exposure",
-        crate::exposure::exposure_source(),
+        crate::exposure::exposure_source_for(shader_f16),
         "exposure",
     ));
-    out.push(s("far raster", super::far_field::raster_source(), "fs"));
+    out.push(s(
+        "far raster",
+        super::far_field::raster_source_for(shader_f16),
+        "fs",
+    ));
     out.push(s(
         "lightning",
-        crate::lightning::lightning_source(),
+        crate::lightning::lightning_source_for(shader_f16),
         "fs_lightning",
     ));
-    out.push(s("precip", crate::precip::precip_source(), "fs_precip"));
+    out.push(s(
+        "precip",
+        crate::precip::precip_source_for(shader_f16),
+        "fs_precip",
+    ));
     out.push(s(
         "rubble draw",
-        crate::rubble::rubble_draw_source(),
+        crate::rubble::rubble_draw_source_for(shader_f16),
         "fs_rubble",
     ));
     out.push(s(
         "thermal draw",
-        super::thermal::thermal_draw_source(),
+        super::thermal::thermal_draw_source_for(shader_f16),
         "fs_thermal",
     ));
     out
+}
+
+/// Every composed source the renderer compiles under `alias hf = f32;`.
+pub fn shader_sources() -> Vec<ShaderSource> {
+    shader_sources_for(false)
 }
 
 #[cfg(test)]
@@ -736,25 +804,32 @@ mod tests {
         source.lines().filter(|l| l.starts_with(needle)).count()
     }
 
-    /// Every composed source parses and validates under naga.
+    /// Every composed source parses and validates under naga for both `alias hf = f32;`
+    /// (`Capabilities::default()`) and `enable f16; alias hf = f16;` (`SHADER_FLOAT16`, ADR-0088).
     #[test]
     fn every_composed_source_validates() {
         let mut failed = Vec::new();
-        for ShaderSource { label, source, .. } in shader_sources() {
-            let module = match wgpu::naga::front::wgsl::parse_str(&source) {
-                Ok(m) => m,
-                Err(e) => {
-                    failed.push(format!("{label}: {}", e.emit_to_string(&source)));
-                    continue;
+        for (shader_f16, caps) in [
+            (false, wgpu::naga::valid::Capabilities::default()),
+            (true, wgpu::naga::valid::Capabilities::SHADER_FLOAT16),
+        ] {
+            let tag = if shader_f16 { "f16" } else { "f32" };
+            for ShaderSource { label, source, .. } in shader_sources_for(shader_f16) {
+                let module = match wgpu::naga::front::wgsl::parse_str(&source) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        failed.push(format!("{label} [{tag}]: {}", e.emit_to_string(&source)));
+                        continue;
+                    }
+                };
+                if let Err(e) = wgpu::naga::valid::Validator::new(
+                    wgpu::naga::valid::ValidationFlags::all(),
+                    caps,
+                )
+                .validate(&module)
+                {
+                    failed.push(format!("{label} [{tag}]: {e:?}"));
                 }
-            };
-            if let Err(e) = wgpu::naga::valid::Validator::new(
-                wgpu::naga::valid::ValidationFlags::all(),
-                wgpu::naga::valid::Capabilities::default(),
-            )
-            .validate(&module)
-            {
-                failed.push(format!("{label}: {e:?}"));
             }
         }
         assert!(failed.is_empty(), "{}", failed.join("\n"));

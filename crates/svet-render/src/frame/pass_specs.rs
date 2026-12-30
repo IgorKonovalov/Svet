@@ -39,9 +39,15 @@ pub(crate) struct PassSpec {
 }
 
 impl PassSpec {
-    /// The pass's source: the prelude and its modules ([`compose`]).
+    /// The pass's source: the precision prelude and its modules ([`compose_for`]).
+    pub(crate) fn source_for(&self, shader_f16: bool) -> String {
+        compose_for(self.modules, shader_f16)
+    }
+
+    /// The pass's source under `alias hf = f32;` ([`compose`]).
+    #[cfg(test)]
     pub(crate) fn source(&self) -> String {
-        compose(self.modules)
+        self.source_for(false)
     }
 }
 

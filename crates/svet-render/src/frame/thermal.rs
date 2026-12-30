@@ -26,10 +26,15 @@ const THERMAL_NEAR_Z: f32 = 0.25;
 /// Maximum draw distance in voxels (`96 m` at `0.10 m`, matching `FROXEL_FAR_M`).
 const THERMAL_MAX_DRAW_DIST: f32 = 960.0;
 
-/// Composed WGSL source (`prelude` + `tone_map.wgsl` + `thermal_draw.wgsl`) for `shader_sources()`
+/// Composed WGSL source (`prelude` + `tone_map.wgsl` + `thermal_draw.wgsl`) for `shader_sources_for`
 /// and portability.
-pub(crate) fn thermal_draw_source() -> String {
-    compose_over(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], &NO_OVERRIDES).source
+pub(crate) fn thermal_draw_source_for(shader_f16: bool) -> String {
+    compose_over_for(
+        &[TONE_MAP_WGSL, THERMAL_DRAW_WGSL],
+        &NO_OVERRIDES,
+        shader_f16,
+    )
+    .source
 }
 
 /// One active `SHAPE_PLUME | THERMAL_BLACKBODY` emitter packed for `thermal_draw.wgsl` (`48 B`).
@@ -191,7 +196,12 @@ fn build_thermal_draw_pipelines(
 
 /// Builds the standalone `"thermal draw"` render pipeline (`internals::render_pipeline`).
 pub(crate) fn thermal_draw_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
-    build_thermal_draw_pipelines(device, &thermal_draw_layout(device), &thermal_draw_source()).1
+    build_thermal_draw_pipelines(
+        device,
+        &thermal_draw_layout(device),
+        &thermal_draw_source_for(device_has_f16(device)),
+    )
+    .1
 }
 
 fn hash_u32(mut x: u32) -> u32 {
@@ -236,10 +246,11 @@ impl ThermalState {
 
     fn pipelines(&self, device: &wgpu::Device) -> &(wgpu::RenderPipeline, wgpu::RenderPipeline) {
         self.pipelines.get_or_init(|| {
+            let f16 = device_has_f16(device);
             let src = if touches(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], &self.overrides) {
-                compose_over(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], &self.overrides).source
+                compose_over_for(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], &self.overrides, f16).source
             } else {
-                thermal_draw_source()
+                thermal_draw_source_for(f16)
             };
             build_thermal_draw_pipelines(device, &self.layout, &src)
         })
@@ -265,7 +276,11 @@ impl ThermalState {
         if self.pipelines.get().is_none() || !joins(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], changed) {
             return Ok(None);
         }
-        let composed = compose_over(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], overrides);
+        let composed = compose_over_for(
+            &[TONE_MAP_WGSL, THERMAL_DRAW_WGSL],
+            overrides,
+            device_has_f16(device),
+        );
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let pipes = build_thermal_draw_pipelines(device, &self.layout, &composed.source);
         match pollster::block_on(scope.pop()) {

@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use crate::fall_map::{FALL_CELL_M, FALL_MAP_RES, FALL_SPAN_M, FallMapPlan};
 use crate::frame::{
-    ModuleOverrides, NO_OVERRIDES, Params, TONE_MAP_WGSL, compose_over, joins, locate_message,
+    ModuleOverrides, NO_OVERRIDES, Params, TONE_MAP_WGSL, compose_over_for, joins, locate_message,
     touches,
 };
 use crate::gpu_util::{BindCache, Res};
@@ -30,8 +30,8 @@ pub(crate) const PRECIP_FLAG_IDENTITY_TONE: u32 = 1 << 1;
 pub(crate) const PRECIP_FLAG_FALL_MAP: u32 = 1 << 2;
 
 /// Composed WGSL source (`prelude` + `tone_map.wgsl` + `precip.wgsl`) for `shader_sources()` and portability checks.
-pub(crate) fn precip_source() -> String {
-    compose_over(&[TONE_MAP_WGSL, PRECIP_WGSL], &NO_OVERRIDES).source
+pub(crate) fn precip_source_for(shader_f16: bool) -> String {
+    compose_over_for(&[TONE_MAP_WGSL, PRECIP_WGSL], &NO_OVERRIDES, shader_f16).source
 }
 
 /// Uniform block uploaded to `precip.wgsl` (`@group(0) @binding(0)`).
@@ -223,7 +223,11 @@ fn build_precip_pipeline(
 /// The precipitation pass's render pipeline as the renderer builds it (its layout, targets and
 /// no depth), for a pipeline-creation reading outside the frame.
 pub(crate) fn precip_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
-    build_precip_pipeline(device, &precip_layout(device), &precip_source())
+    build_precip_pipeline(
+        device,
+        &precip_layout(device),
+        &precip_source_for(crate::frame::device_has_f16(device)),
+    )
 }
 
 /// Peak intensities for active `(Drip, Snow, Spores)` weather zones.
@@ -298,10 +302,11 @@ impl PrecipState {
 
     pub(crate) fn pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.pipeline.get_or_init(|| {
+            let f16 = crate::frame::device_has_f16(device);
             let src = if touches(&[TONE_MAP_WGSL, PRECIP_WGSL], &self.overrides) {
-                compose_over(&[TONE_MAP_WGSL, PRECIP_WGSL], &self.overrides).source
+                compose_over_for(&[TONE_MAP_WGSL, PRECIP_WGSL], &self.overrides, f16).source
             } else {
-                precip_source()
+                precip_source_for(f16)
             };
             build_precip_pipeline(device, &self.layout, &src)
         })
@@ -317,7 +322,11 @@ impl PrecipState {
         if self.pipeline.get().is_none() || !joins(&[TONE_MAP_WGSL, PRECIP_WGSL], changed) {
             return Ok(None);
         }
-        let composed = compose_over(&[TONE_MAP_WGSL, PRECIP_WGSL], overrides);
+        let composed = compose_over_for(
+            &[TONE_MAP_WGSL, PRECIP_WGSL],
+            overrides,
+            crate::frame::device_has_f16(device),
+        );
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let pipe = build_precip_pipeline(device, &self.layout, &composed.source);
         match pollster::block_on(scope.pop()) {

@@ -78,11 +78,12 @@ fn backend_tag(backend: wgpu::Backend) -> u8 {
     }
 }
 
-fn all_shader_sources() -> Vec<(&'static str, &'static str, String)> {
-    let mut out: Vec<(&'static str, &'static str, String)> = crate::frame::shader_sources()
-        .into_iter()
-        .map(|s| (s.label, s.entry, s.source))
-        .collect();
+fn all_shader_sources(shader_f16: bool) -> Vec<(&'static str, &'static str, String)> {
+    let mut out: Vec<(&'static str, &'static str, String)> =
+        crate::frame::shader_sources_for(shader_f16)
+            .into_iter()
+            .map(|s| (s.label, s.entry, s.source))
+            .collect();
     out.push(("hud", "fs_main", crate::hud::HUD_WGSL.to_owned()));
     out.push((
         "present",
@@ -123,6 +124,7 @@ fn key_hash_from_parts(
     wgpu_key: &str,
     id: AdapterIdentity<'_>,
     crate_version: &str,
+    shader_f16: bool,
     shaders: &[(&str, &str, &str)],
 ) -> u64 {
     let mut h = Fnv1a64::new();
@@ -131,7 +133,7 @@ fn key_hash_from_parts(
     h.write_slice(wgpu_key.as_bytes());
     h.write(&id.vendor.to_le_bytes());
     h.write(&id.device.to_le_bytes());
-    h.write(&[backend_tag(id.backend)]);
+    h.write(&[backend_tag(id.backend), u8::from(shader_f16)]);
     h.write_slice(id.driver.as_bytes());
     h.write_slice(id.driver_info.as_bytes());
     h.write_slice(crate_version.as_bytes());
@@ -153,22 +155,24 @@ fn file_key_from_parts(
     wgpu_key: &str,
     id: AdapterIdentity<'_>,
     crate_version: &str,
+    shader_f16: bool,
     shaders: &[(&str, &str, &str)],
 ) -> String {
     format_file_key(
         wgpu_key,
-        key_hash_from_parts(wgpu_key, id, crate_version, shaders),
+        key_hash_from_parts(wgpu_key, id, crate_version, shader_f16, shaders),
     )
 }
 
-fn adapter_key_hash(wgpu_key: &str, info: &wgpu::AdapterInfo) -> u64 {
-    let owned = all_shader_sources();
+fn adapter_key_hash(wgpu_key: &str, info: &wgpu::AdapterInfo, shader_f16: bool) -> u64 {
+    let owned = all_shader_sources(shader_f16);
     let refs: Vec<(&str, &str, &str)> =
         owned.iter().map(|(l, e, s)| (*l, *e, s.as_str())).collect();
     key_hash_from_parts(
         wgpu_key,
         AdapterIdentity::of(info),
         env!("CARGO_PKG_VERSION"),
+        shader_f16,
         &refs,
     )
 }
@@ -231,21 +235,27 @@ impl ShaderCache {
         adapter.features() & wgpu::Features::PIPELINE_CACHE
     }
 
-    /// Deterministic filename stem identifying this adapter, driver, crate version and WGSL
-    /// sources, or `None` when `adapter` does not support `PIPELINE_CACHE` or has no cache key.
+    /// Deterministic filename stem identifying this adapter, driver, crate version,
+    /// `SHADER_F16` capability (ADR-0088) and WGSL sources, or `None` when `adapter` does not
+    /// support `PIPELINE_CACHE` or has no cache key.
     pub fn file_key(adapter: &wgpu::Adapter) -> Option<String> {
         if !adapter.features().contains(wgpu::Features::PIPELINE_CACHE) {
             return None;
         }
         let info = adapter.get_info();
         let wgpu_key = wgpu::util::pipeline_cache_key(&info)?;
-        let hash = adapter_key_hash(&wgpu_key, &info);
+        let hash = adapter_key_hash(
+            &wgpu_key,
+            &info,
+            adapter.features().contains(wgpu::Features::SHADER_F16),
+        );
         Some(format_file_key(&wgpu_key, hash))
     }
 
     /// Opens a pipeline cache on `device` for `adapter`, validating optional `initial_bytes`
-    /// produced by a previous [`ShaderCache::bytes`] call, and attaches it to `device`'s
-    /// pipeline builders until this [`ShaderCache`] is dropped.
+    /// produced by a previous [`ShaderCache::bytes`] call (including `device`'s `SHADER_F16`
+    /// feature state so `f32` and `f16` devices never share blobs, ADR-0088), and attaches it
+    /// to `device`'s pipeline builders until this [`ShaderCache`] is dropped.
     pub fn open(
         adapter: &wgpu::Adapter,
         device: &wgpu::Device,
@@ -266,7 +276,11 @@ impl ShaderCache {
                 status: CacheStatus::Cold(ColdReason::Unsupported),
             };
         };
-        let key_hash = adapter_key_hash(&wgpu_key, &info);
+        let key_hash = adapter_key_hash(
+            &wgpu_key,
+            &info,
+            device.features().contains(wgpu::Features::SHADER_F16),
+        );
         let (payload, status) = match initial_bytes {
             None => (None, CacheStatus::Cold(ColdReason::NoBytes)),
             Some(bytes) => match decode_envelope(bytes, key_hash) {
@@ -342,7 +356,7 @@ mod tests {
     #[test]
     fn file_key_is_deterministic_and_flips_on_shader_or_driver_byte_change() {
         let id = sample_id();
-        let owned = all_shader_sources();
+        let owned = all_shader_sources(false);
         assert!(
             owned
                 .iter()
@@ -366,9 +380,26 @@ mod tests {
         let refs: Vec<(&str, &str, &str)> =
             owned.iter().map(|(l, e, s)| (*l, *e, s.as_str())).collect();
 
-        let base = file_key_from_parts("wgpu_vulkan_test", id, "0.1.0", &refs);
-        let again = file_key_from_parts("wgpu_vulkan_test", id, "0.1.0", &refs);
+        let base = file_key_from_parts("wgpu_vulkan_test", id, "0.1.0", false, &refs);
+        let again = file_key_from_parts("wgpu_vulkan_test", id, "0.1.0", false, &refs);
         assert_eq!(base, again, "file_key must be deterministic (FNV-1a 64)");
+
+        // Enabling `SHADER_F16` (ADR-0088) flips the key so f32 and f16 blobs never collide.
+        let owned_f16 = all_shader_sources(true);
+        let refs_f16: Vec<(&str, &str, &str)> = owned_f16
+            .iter()
+            .map(|(l, e, s)| (*l, *e, s.as_str()))
+            .collect();
+        assert_ne!(
+            file_key_from_parts("wgpu_vulkan_test", id, "0.1.0", true, &refs_f16),
+            base,
+            "SHADER_F16 must flip file_key"
+        );
+        assert_ne!(
+            file_key_from_parts("wgpu_vulkan_test", id, "0.1.0", true, &refs),
+            base,
+            "shader_f16 feature bit alone must flip file_key"
+        );
 
         // 1-byte change in a WGSL source flips the key.
         let mut flipped_shader = owned.clone();
@@ -378,7 +409,7 @@ mod tests {
             .map(|(l, e, s)| (*l, *e, s.as_str()))
             .collect();
         assert_ne!(
-            file_key_from_parts("wgpu_vulkan_test", id, "0.1.0", &flipped_refs),
+            file_key_from_parts("wgpu_vulkan_test", id, "0.1.0", false, &flipped_refs),
             base
         );
 
@@ -395,7 +426,7 @@ mod tests {
                 .map(|(l, e, s)| (*l, *e, s.as_str()))
                 .collect();
             assert_ne!(
-                file_key_from_parts("wgpu_vulkan_test", id, "0.1.0", &mutated_refs),
+                file_key_from_parts("wgpu_vulkan_test", id, "0.1.0", false, &mutated_refs),
                 base,
                 "{label} change must flip file_key"
             );
@@ -407,7 +438,7 @@ mod tests {
             ..id
         };
         assert_ne!(
-            file_key_from_parts("wgpu_vulkan_test", driver_changed, "0.1.0", &refs),
+            file_key_from_parts("wgpu_vulkan_test", driver_changed, "0.1.0", false, &refs),
             base
         );
         let info_changed = AdapterIdentity {
@@ -415,7 +446,7 @@ mod tests {
             ..id
         };
         assert_ne!(
-            file_key_from_parts("wgpu_vulkan_test", info_changed, "0.1.0", &refs),
+            file_key_from_parts("wgpu_vulkan_test", info_changed, "0.1.0", false, &refs),
             base
         );
         let vendor_changed = AdapterIdentity {
@@ -423,7 +454,7 @@ mod tests {
             ..id
         };
         assert_ne!(
-            file_key_from_parts("wgpu_vulkan_test", vendor_changed, "0.1.0", &refs),
+            file_key_from_parts("wgpu_vulkan_test", vendor_changed, "0.1.0", false, &refs),
             base
         );
         let device_changed = AdapterIdentity {
@@ -431,11 +462,11 @@ mod tests {
             ..id
         };
         assert_ne!(
-            file_key_from_parts("wgpu_vulkan_test", device_changed, "0.1.0", &refs),
+            file_key_from_parts("wgpu_vulkan_test", device_changed, "0.1.0", false, &refs),
             base
         );
         assert_ne!(
-            file_key_from_parts("wgpu_vulkan_test", id, "0.1.1", &refs),
+            file_key_from_parts("wgpu_vulkan_test", id, "0.1.1", false, &refs),
             base
         );
     }

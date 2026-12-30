@@ -62,9 +62,9 @@ fn adapter_on(
 
 /// A device and queue with no window, on the adapter `prefer` names, with the frame's limits
 /// for the default mirror ([`GpuWorldConfig::limits`] of [`GpuWorldConfig::default`], capped
-/// at what the adapter offers)
-/// and no optional features: what a tool, a test or a server renders offscreen with. A
-/// windowed application asks for its device through its shell instead, with the same limits.
+/// at what the adapter offers) and `wgpu::Features::SHADER_F16` whenever the adapter offers it
+/// (ADR-0088): what a tool, a test or a server renders offscreen with. A windowed application
+/// asks for its device through its shell instead, with the same limits.
 ///
 /// [`DevicePreference::Software`] asks for `wgpu`'s fallback adapter from a Vulkan-only
 /// instance first, then from every backend: Vulkan first is a mask on the instance.
@@ -90,6 +90,7 @@ pub fn headless_device(
     }
     .ok_or(DeviceError::NoAdapter(prefer))?;
     let desc = wgpu::DeviceDescriptor {
+        required_features: adapter.features() & wgpu::Features::SHADER_F16,
         required_limits: headless_limits(&adapter.limits()).map_err(DeviceError::Limits)?,
         ..Default::default()
     };

@@ -52,10 +52,13 @@ pub(crate) const FSR2_LOCK_WGSL: &str = include_str!("../shaders/fsr2/lock.wgsl"
 /// `FSR2_COMMON_WGSL`.
 pub(crate) const FSR2_RCAS_WGSL: &str = include_str!("../shaders/fsr2/rcas.wgsl");
 
-/// The source of an FSR pass: `HDR` (FFX_FSR2_OPTION_HDR_COLOR_INPUT), the common part, then
-/// the pass.
-pub(crate) fn fsr2_source(pass: &str, hdr: bool) -> String {
-    format!("const HDR: bool = {hdr};\n{FSR2_COMMON_WGSL}\n{pass}")
+/// The source of an FSR pass: the precision header, `HDR` (FFX_FSR2_OPTION_HDR_COLOR_INPUT),
+/// the common part, then the pass.
+pub(crate) fn fsr2_source_for(pass: &str, hdr: bool, shader_f16: bool) -> String {
+    format!(
+        "{}const HDR: bool = {hdr};\n{FSR2_COMMON_WGSL}\n{pass}",
+        crate::frame::hf_header(shader_f16)
+    )
 }
 
 /// FSR 2's frame passes in encode order, each its own slot of [`crate::FRAME_PASSES`] after

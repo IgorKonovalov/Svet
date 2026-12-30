@@ -4,7 +4,8 @@ use super::*;
 use crate::ModuleOverrides;
 use crate::frame::{
     CLOUDS_COMMON_WGSL, COMMON_WGSL, Composed, EDITS_WGSL, HITREC_WGSL, NO_OVERRIDES,
-    TONE_MAP_WGSL, WEATHER_WGSL, checked_pipeline, compose_over, join_with_header, joins, touches,
+    TONE_MAP_WGSL, WEATHER_WGSL, checked_pipeline, compose_over_for, join_with_header, joins,
+    touches,
 };
 
 /// One FSR pass: its group-1 layout (group 2 for ours) and pipeline.
@@ -121,21 +122,28 @@ pub(crate) struct FsrPassSpec {
 }
 
 impl FsrPassSpec {
-    /// The pass's composed source with `overrides`.
-    pub(crate) fn compose_with(&self, overrides: &ModuleOverrides) -> Composed {
+    /// The pass's composed source with `overrides` for `shader_f16`.
+    pub(crate) fn compose_with_for(
+        &self,
+        overrides: &ModuleOverrides,
+        shader_f16: bool,
+    ) -> Composed {
         match self.side {
-            Side::Ours => compose_over(self.modules, overrides),
+            Side::Ours => compose_over_for(self.modules, overrides, shader_f16),
             Side::Amd => join_with_header(
-                "const HDR: bool = true;".to_string(),
+                format!(
+                    "{}const HDR: bool = true;",
+                    crate::frame::hf_header(shader_f16)
+                ),
                 self.modules,
                 overrides,
             ),
         }
     }
 
-    /// The pass's built-in composed source.
-    pub(crate) fn composed(&self) -> String {
-        self.compose_with(&NO_OVERRIDES).source
+    /// The pass's built-in composed source for `shader_f16`.
+    pub(crate) fn composed_for(&self, shader_f16: bool) -> String {
+        self.compose_with_for(&NO_OVERRIDES, shader_f16).source
     }
 }
 
@@ -287,6 +295,7 @@ impl Fsr2 {
             .map(|spec| io_layout_at(device, spec.label, spec.io));
         let built: [std::sync::OnceLock<wgpu::ComputePipeline>; 8] =
             std::array::from_fn(|_| std::sync::OnceLock::new());
+        let f16 = crate::frame::device_has_f16(device);
         crate::frame::run_jobs(threads.max(1), FSR2_PIPES.len(), |i| {
             let spec = &FSR2_PIPES[i];
             let groups = match spec.side {
@@ -301,14 +310,20 @@ impl Fsr2 {
                 && let Ok(p) = checked_pipeline(
                     device,
                     spec.label,
-                    &spec.compose_with(overrides),
+                    &spec.compose_with_for(overrides, f16),
                     &groups,
                     spec.entry,
                     &[],
                 ) {
                 p
             } else {
-                compute_pipeline(device, spec.label, spec.composed(), &groups, spec.entry)
+                compute_pipeline(
+                    device,
+                    spec.label,
+                    spec.composed_for(f16),
+                    &groups,
+                    spec.entry,
+                )
             };
             let _ = built[i].set(pipeline);
         });
@@ -413,7 +428,7 @@ impl Fsr2 {
             let pipe = checked_pipeline(
                 device,
                 spec.label,
-                &spec.compose_with(overrides),
+                &spec.compose_with_for(overrides, crate::frame::device_has_f16(device)),
                 &groups,
                 spec.entry,
                 &[],
