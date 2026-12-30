@@ -1,11 +1,6 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, fuzzing, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans. Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
-
-## Residual CLI topic split and `svet-script-wasm` test-guest decoupling (2026-12-02, updated 2026-12-25)
-
-Plan 0152 decoupled `svet-editor` from `flythrough` and [Plan 0189](../plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) decoupled `svet-tester` from `flythrough`. Left from `2026-12-02-codebase-health.md` §2: splitting `apps/flythrough/src/cli/{mod,flags}.rs` cleanly by topic below `900` lines and replacing `svet-script-wasm`'s dev-dependency on app crate `flythrough-logic` with a minimal standalone guest fixture under `crates/svet-script-wasm/guests/`.
-**Pick up:** next CLI / Wasm hygiene chore.
+CI, cross-platform debugging, fuzzing, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0220`, `0221`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## `llvmpipe` on CI is built from the pinned Mesa 26.2.6 tarball (2026-11-08)
 
@@ -64,7 +59,7 @@ The `2026-12-30` `v0.104.0` overnight soak (`68fa7acf6` in `~/Work/svet-soak-log
 - `flythrough::gpu_path the_ruins_path_run_writes_its_report` (`apps/flythrough/tests/gpu_path.rs:75` -> `crates/svet-render/src/bake/queue/mod.rs:893`, **newly observed at `68fa7acf6`**): after frame 81 along `--path ruins`, `debug_assert_eq!(self.pool, whole)` panics (`left: {}`, `right: {80 chunks at (0, false)}`) because active-ring `store.blocks` eviction ([Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md)) drops distant blocks still resident in `gpu.full_chunks()` without adding them to `queue.touched` or setting `queue.pool_stale = true`.
 - `flythrough::gpu_still settled_start_waits_for_full_residency_and_an_idle_queue` (`apps/flythrough/tests/gpu_still.rs:162`, recurred from `12-27`): `--residency 2,2 --settled-start` pre-roll unclamped `125`-chunk wait (`pre_roll.rs:124`) + border-reach-blocked center `[0,0,0]` (`settle.rs:47`) + `st.coarse` printed as `"to refine"` (`settle.rs:311`).
 - `flythrough::gpu_wobble the_defaults_hold_still_at_rest_and_the_far_holds` (`apps/flythrough/tests/gpu_wobble.rs:1511`, recurred from `12-06`, `12-20`, `12-27`): `fly 180: far +30 28.26 % <= 17.05 %; fly 20: far +30 30.48 % <= 17.79 %` (`froxel.wgsl:1172` `has_anim_env` + `:712` per-frame IGN depth jitter drifting `67.6 %` of froxels at rest).
-**Pick up:** soak-hygiene / golden-rebless chore + Plans `0218` and `0220` (`docs/reviews/2026-12-30-v0104-deep-audit.md` §5).
+**Pick up:** claimed across Plans [`0218`](../plans/0218-subvoxel-pool-race-froxel-rest-and-coalesced-passes.md), [`0220`](../plans/0220-small-residency-settle-device-lost-and-knob-cleanup.md) and [`0221`](../plans/0221-lavapipe-gate-consolidation-and-post-v0104-nfr-sweep.md) (`docs/reviews/2026-12-30-v0104-deep-audit.md` §5); keep this standing exclusion list until all 9 pass on lavapipe.
 
 
 ## Post-roster codebase-wide deep architectural, lean and end-to-end performance audit (owner, 2026-12-27)

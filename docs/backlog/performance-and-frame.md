@@ -1,6 +1,6 @@
 # Backlog: Performance and the frame
 
-GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0216`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0216`, `0218`–`0221`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## 300+ rigid-body / entity scaling: partitioned SAH BVH, per-brick `WorldBox` cache and off-thread solver (owner, 2026-12-21, updated 2026-12-27)
 
@@ -38,20 +38,10 @@ Two remaining render-thread offloading items from `2026-11-26-work-off-the-rende
 Plan 0147 cut startup compute pipelines from `13` to `6` via `OnceLock`, [Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) parallelizes `Fsr2::new`'s 8 pipeline compiles, and [Plan 0212](../plans/done/0212-pipeline-cache-frame-0-warm-up-and-clip-priority.md) ([ADR-0150](../adrs/0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md)) shipped device-scoped OS `ShaderCache` persistence (`160.6 ms` warm `--profile rich`) and background `Frame::prepare_startup` warm-up (`0` Frame-0 lazy compiles, `32 ms` handoff). Still open in `docs/nfr.md` §7: first-ever uncached driver compile before `ShaderCache` warms (`light` pipeline ~19–32 s cold), warm `--source cave` under `near` (`4.5 s` vs `3.0 s` line), `70–140 ms` bake-step frame intervals during the loading screen, and the `0154` window first-move stagger right after window open (capture a headless `--profiler-dump` with `--pan 4` at frame 10 without `--settle-far` to pinpoint the spike scope).
 **Pick up:** before packaging the next public `svet-tester` release archive or on the next streaming/startup pass.
 
-## Small residencies: `--residency 3,4` hang and `2,3` / `4,6` pre-roll cap (2026-11-20)
-
-Headless runs at tiny residencies (`--residency 3,4`, or `2,3` / `4,6 --near 0`) hang or hit the `120 s` pre-roll cap because the pre-roll wait condition expects chunks outside the tiny window (`logs/0032.md`, `logs/0075.md`).
-**Pick up:** clamp pre-roll wait radius to `r_full` before any consumer or test rig uses `r_full < 6`.
-
 ## Unpicked arms, each with the date it leaves by (owner, 2026-12-15)
 
 Standing close-review expiry ledger (`2026-12-15-weekly.md` question 2a):
 - **Never expires:** `EntitySunShadow::Off` (explicit shadow-off preset, Plan 0140 answer 4a); `0` dated arms pending.
-
-## GPU device-lost and uncaptured-error handling (owner, 2026-12-20)
-
-Neither `crates/` nor `apps/` registers `wgpu::Device::on_uncaptured_error` or `set_device_lost_callback`, so a Windows TDR driver reset, GPU hang or VRAM OOM hits `wgpu`'s default panic handler or `.expect(...)` in `readback.rs` / `readback_ring.rs`. Register explicit handlers and surface a typed `RenderError::DeviceLost` (and clean diagnostic exit in apps) so consumers can recover or save state instead of aborting.
-**Pick up:** before `v1.0` / first consumer shipping on Windows or next `svet-render` / `svet-app` resilience plan.
 
 ## Shader VGPR and subgroup occupancy register-pressure audit (owner, 2026-12-25)
 
