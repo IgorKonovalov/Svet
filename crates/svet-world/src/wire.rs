@@ -401,10 +401,13 @@ pub fn put_i32x3(out: &mut Vec<u8>, p: [i32; 3]) {
     Writer::new(out).i32x3(p);
 }
 
-/// Appends a list count as `u16`. A list longer than `u16::MAX` is an invariant violation:
-/// no edit result or payload the engine produces has one.
-fn put_count(w: &mut Writer<'_>, n: usize) {
-    w.u16(u16::try_from(n).expect("wire list counts fit u16"));
+/// Appends a list count clamped to `u16::MAX` and returns the written item count so callers
+/// slice their payload to the exact header length without panicking.
+fn put_count(w: &mut Writer<'_>, n: usize) -> usize {
+    debug_assert!(u16::try_from(n).is_ok(), "wire list counts fit u16");
+    let count = n.min(usize::from(u16::MAX)) as u16;
+    w.u16(count);
+    usize::from(count)
 }
 
 /// Appends a cell list: its count as `u32`, then each cell as 3 × `i32`. Panics past
@@ -431,16 +434,19 @@ fn read_cells(r: &mut Reader<'_>) -> Result<Vec<CellCoord>, WireError> {
 }
 
 fn put_counts(w: &mut Writer<'_>, counts: &[(MaterialId, u32)]) {
-    put_count(w, counts.len());
-    for &(m, n) in counts {
+    let len = put_count(w, counts.len());
+    for &(m, n) in &counts[..len] {
         w.u16(m);
         w.u32(n);
     }
 }
 
 fn read_counts(r: &mut Reader<'_>) -> Result<Vec<(MaterialId, u32)>, WireError> {
-    let n = r.u16()?;
-    let mut counts = Vec::with_capacity(usize::from(n));
+    let n = usize::from(r.u16()?);
+    if n.saturating_mul(6) > r.remaining() {
+        return Err(WireError::Truncated { at: r.entry() });
+    }
+    let mut counts = Vec::with_capacity(n);
     for _ in 0..n {
         counts.push((r.u16()?, r.u32()?));
     }
@@ -450,8 +456,8 @@ fn read_counts(r: &mut Reader<'_>) -> Result<Vec<(MaterialId, u32)>, WireError> 
 /// Appends the touched chunks and the aabb of a result: a `u16` count of chunk coordinates,
 /// then a presence `u8` and, when 1, the aabb as 6 × `i32`.
 fn put_extent(w: &mut Writer<'_>, touched: &[ChunkCoord], aabb: Option<(VoxelCoord, VoxelCoord)>) {
-    put_count(w, touched.len());
-    for c in touched {
+    let len = put_count(w, touched.len());
+    for c in &touched[..len] {
         w.i32x3(c.0);
     }
     match aabb {
@@ -467,8 +473,11 @@ fn put_extent(w: &mut Writer<'_>, touched: &[ChunkCoord], aabb: Option<(VoxelCoo
 type Extent = (Vec<ChunkCoord>, Option<(VoxelCoord, VoxelCoord)>);
 
 fn read_extent(r: &mut Reader<'_>) -> Result<Extent, WireError> {
-    let n = r.u16()?;
-    let mut touched = Vec::with_capacity(usize::from(n));
+    let n = usize::from(r.u16()?);
+    if n.saturating_mul(12).saturating_add(1) > r.remaining() {
+        return Err(WireError::Truncated { at: r.entry() });
+    }
+    let mut touched = Vec::with_capacity(n);
     for _ in 0..n {
         touched.push(ChunkCoord(r.i32x3()?));
     }

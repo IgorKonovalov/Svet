@@ -371,7 +371,7 @@ impl Network {
     pub(super) fn input_gain(&self, t60: f32, settings: &ReverbSettings, band_cos: &[f32]) -> f32 {
         let level = settings.level * self.room_level;
         let e = self.energy * level * level;
-        if e <= 0.0 {
+        if !(e > 0.0) || !e.is_finite() {
             return 0.0;
         }
         let filters = self.length.map(|m| line_filter(m, t60, settings.hf_ratio));
@@ -807,5 +807,70 @@ mod tests {
                 .sum::<f64>();
         }
         assert!(energy > 1e-4, "expected finite reverb decay, got {energy}");
+    }
+
+    #[test]
+    fn set_settings_clamps_non_positive_max_t60_and_nan_level_stays_finite() {
+        use crate::reverb::{ENERGY_BANDS, Reverb, ReverbSettings};
+        use crate::{BLOCK, RoomTargets};
+
+        let mut rev = Reverb::new();
+        rev.set_room(RoomTargets {
+            t60_s: 2.0,
+            mean_free_path_m: 10.0,
+            energy: 1.0,
+        });
+        rev.set_settings(ReverbSettings {
+            max_t60_s: 0.0,
+            ..ReverbSettings::default()
+        });
+        let mut impulse = [0.0f32; BLOCK];
+        impulse[0] = 1.0;
+        let silence = [0.0f32; BLOCK];
+        let mut out = [0.0f32; 2 * BLOCK];
+        for b in 0..48 {
+            out.fill(0.0);
+            rev.render(if b == 0 { &impulse } else { &silence }, &mut out);
+            assert!(
+                out.iter().all(|s| s.is_finite() && s.abs() < 100.0),
+                "block {b} blew up under max_t60_s = 0"
+            );
+        }
+
+        rev.set_settings(ReverbSettings {
+            max_t60_s: -2.0,
+            level: f32::NAN,
+            hf_ratio: f32::NAN,
+            predelay_s: f32::NAN,
+            ..ReverbSettings::default()
+        });
+        for b in 0..16 {
+            out.fill(0.0);
+            rev.render(if b == 0 { &impulse } else { &silence }, &mut out);
+            assert!(
+                out.iter().all(|s| s.is_finite()),
+                "block {b} non-finite under NaN level"
+            );
+        }
+
+        // Direct Network::input_gain NaN check even without ReverbSettings::sanitized.
+        let mut net = Network::new();
+        net.set_at_once(
+            RoomTargets {
+                t60_s: 1.0,
+                mean_free_path_m: 6.0,
+                energy: 1.0,
+            },
+            &ReverbSettings::default(),
+            0.1,
+        );
+        let band_cos: [f32; ENERGY_BANDS] = std::array::from_fn(|k| {
+            (std::f32::consts::PI * (k as f32 + 0.5) / ENERGY_BANDS as f32).cos()
+        });
+        let raw_nan = ReverbSettings {
+            level: f32::NAN,
+            ..ReverbSettings::default()
+        };
+        assert_eq!(net.input_gain(1.0, &raw_nan, &band_cos), 0.0);
     }
 }

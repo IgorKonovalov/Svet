@@ -569,39 +569,21 @@ fn add(sum: &mut ([u64; 3], u64), c: [u64; 3]) {
 
 /// The calling thread's involuntary context switches, minor and major page faults since it
 /// started (`getrusage(RUSAGE_THREAD)`): one system call, no allocation, no lock.
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[cfg(target_os = "linux")]
 fn thread_counters() -> Option<[u64; 3]> {
-    /// `struct timeval` on 64-bit Linux.
-    #[repr(C)]
-    #[derive(Default)]
-    struct Timeval {
-        sec: i64,
-        usec: i64,
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `usage` points to valid writable storage for `libc::rusage`.
+    let r = unsafe { libc::getrusage(libc::RUSAGE_THREAD, usage.as_mut_ptr()) };
+    if r != 0 {
+        return None;
     }
-    /// `struct rusage` on 64-bit Linux: two `timeval`s, then fourteen `long`s.
-    #[repr(C)]
-    #[derive(Default)]
-    struct Rusage {
-        utime: Timeval,
-        stime: Timeval,
-        rest: [i64; 14],
-    }
-    const RUSAGE_THREAD: i32 = 1;
-    const MINFLT: usize = 4;
-    const MAJFLT: usize = 5;
-    const NIVCSW: usize = 13;
-    unsafe extern "C" {
-        fn getrusage(who: i32, usage: *mut Rusage) -> i32;
-    }
-    let mut u = Rusage::default();
-    // SAFETY: `u` is a valid, writable `struct rusage` for the call's whole duration, laid out
-    // as the 64-bit Linux ABI's (`repr(C)`), and the call writes nothing else.
-    let r = unsafe { getrusage(RUSAGE_THREAD, &raw mut u) };
-    let at = |k: usize| u64::try_from(u.rest[k]).unwrap_or(0);
-    (r == 0).then(|| [at(NIVCSW), at(MINFLT), at(MAJFLT)])
+    // SAFETY: `getrusage` returned 0, initializing `usage`.
+    let u = unsafe { usage.assume_init() };
+    let conv = |v: libc::c_long| u64::try_from(v).unwrap_or(0);
+    Some([conv(u.ru_nivcsw), conv(u.ru_minflt), conv(u.ru_majflt)])
 }
 
-#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(target_os = "linux"))]
 fn thread_counters() -> Option<[u64; 3]> {
     None
 }

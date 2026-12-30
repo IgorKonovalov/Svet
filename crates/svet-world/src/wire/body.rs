@@ -131,8 +131,8 @@ pub(super) fn encode_body_op_result(w: &mut Writer<'_>, r: &OpResult) {
             w.u32(b.active_islands);
             w.u32(b.contacts_solved);
             w.u64(b.state_hash);
-            put_count(w, b.pending_settle.len());
-            for &id in &b.pending_settle {
+            let len = put_count(w, b.pending_settle.len());
+            for &id in &b.pending_settle[..len] {
                 w.u32(id);
             }
             if b.crushed.is_empty() && b.touched.is_empty() && b.aabb.is_none() {
@@ -155,8 +155,8 @@ pub(super) fn encode_body_op_result(w: &mut Writer<'_>, r: &OpResult) {
             w.u8(OP_CARVE_BODY);
             w.u32(c.body_id);
             put_counts(w, &c.removed);
-            put_count(w, c.spawned.len());
-            for &id in &c.spawned {
+            let len = put_count(w, c.spawned.len());
+            for &id in &c.spawned[..len] {
                 w.u32(id);
             }
             w.u8(u8::from(c.survived));

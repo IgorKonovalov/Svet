@@ -116,7 +116,7 @@ impl Reverb {
             fed: 0,
             xfade: 1.0,
             pending: None,
-            settings: ReverbSettings::default(),
+            settings: ReverbSettings::default().sanitized(),
             band_cos: std::array::from_fn(|k| {
                 (std::f32::consts::PI * (k as f32 + 0.5) / ENERGY_BANDS as f32).cos()
             }),
@@ -142,10 +142,11 @@ impl Reverb {
     }
 
     pub fn set_settings(&mut self, settings: ReverbSettings) {
+        let settings = settings.sanitized();
         self.settings = settings;
         self.pre.set(settings.predelay_frames());
         for net in &mut self.nets {
-            net.t60_target = net.t60_target.min(settings.max_t60_s);
+            net.t60_target = net.t60_target.min(settings.max_t60_s).max(0.05);
             net.take_room_level(net.room_mfp, &settings);
         }
     }

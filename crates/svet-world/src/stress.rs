@@ -236,9 +236,11 @@ pub(crate) fn sweep_isolated_fringe_regions(
         }
     }
 
+    let changed = crate::support::unique_cells(changed);
     let region_cells: usize = regions.iter().map(|r| r.cells.len()).sum();
-    let mut seeds: Vec<CellCoord> = Vec::with_capacity((changed.len() + region_cells) * 7);
-    for &c in changed {
+    let mut seeds: Vec<CellCoord> =
+        Vec::with_capacity(changed.len().saturating_add(region_cells).saturating_mul(7));
+    for &c in changed.as_ref() {
         seeds.push(c);
         seeds.extend(neighbors(c));
     }

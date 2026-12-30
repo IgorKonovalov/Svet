@@ -24,6 +24,8 @@ pub mod guest;
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]
+mod rates;
+#[cfg(feature = "host")]
 mod wasi;
 
 #[cfg(feature = "host")]

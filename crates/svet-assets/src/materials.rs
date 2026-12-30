@@ -91,11 +91,12 @@ fn floats<const N: usize>(
     }
     let mut out = [0.0; N];
     for (o, t) in out.iter_mut().zip(toks) {
-        *o = t
+        let v = t
             .parse::<f32>()
             .ok()
             .filter(|v| v.is_finite())
             .ok_or_else(|| err(line, format!("`{t}` is not a number")))?;
+        *o = if v == 0.0 { 0.0 } else { v };
     }
     Ok(out)
 }
@@ -165,8 +166,20 @@ impl MaterialFile {
             };
             match kw {
                 "color" => m.albedo = color(line, args)?,
-                "albedo" => m.albedo = floats(line, kw, args)?,
-                "roughness" => [m.roughness] = floats(line, kw, args)?,
+                "albedo" => {
+                    let v = floats(line, kw, args)?;
+                    if v.iter().any(|&x| x < 0.0) {
+                        return Err(err(line, "`albedo` components must be >= 0"));
+                    }
+                    m.albedo = v;
+                }
+                "roughness" => {
+                    let [v] = floats(line, kw, args)?;
+                    if !(0.0..=1.0).contains(&v) {
+                        return Err(err(line, "`roughness` must be in 0..=1"));
+                    }
+                    m.roughness = v;
+                }
                 "metallic" => {
                     let [v] = floats(line, kw, args)?;
                     if !(0.0..=1.0).contains(&v) {
@@ -174,10 +187,28 @@ impl MaterialFile {
                     }
                     m.metallic = if v == 0.0 { 0.0 } else { v };
                 }
-                "emission" => m.emission = floats(line, kw, args)?,
-                "opacity" => [m.opacity] = floats(line, kw, args)?,
+                "emission" => {
+                    let v = floats(line, kw, args)?;
+                    if v.iter().any(|&x| x < 0.0) {
+                        return Err(err(line, "`emission` components must be >= 0"));
+                    }
+                    m.emission = v;
+                }
+                "opacity" => {
+                    let [v] = floats(line, kw, args)?;
+                    if !(0.0..=1.0).contains(&v) {
+                        return Err(err(line, "`opacity` must be in 0..=1"));
+                    }
+                    m.opacity = v;
+                }
                 "hardness" => m.hardness = parse_uint(line, kw, args)?,
-                "acoustic" => m.acoustic = floats(line, kw, args)?,
+                "acoustic" => {
+                    let v = floats(line, kw, args)?;
+                    if v.iter().any(|&x| !(0.0..=1.0).contains(&x)) {
+                        return Err(err(line, "`acoustic` components must be in 0..=1"));
+                    }
+                    m.acoustic = v;
+                }
                 "payload" => m.payload = parse_uint(line, kw, args)?,
                 "density" => m.density = parse_uint(line, kw, args)?,
                 "friction" => m.friction = parse_uint(line, kw, args)?,
@@ -286,6 +317,9 @@ impl MaterialFile {
     pub fn append_missing(&mut self, other: &Self) {
         let mut added: Vec<(usize, Option<String>)> = Vec::new();
         for row in &other.rows {
+            if self.rows.len() >= MAX_MATERIALS - 1 {
+                break;
+            }
             if self.row(&row.name).is_none() {
                 let debris_target = other.debris_name(row).map(str::to_owned);
                 let idx = self.rows.len();
@@ -294,10 +328,8 @@ impl MaterialFile {
             }
         }
         for (idx, target) in added {
-            if let Some(name) = target
-                && let Some((id, _)) = self.row(&name)
-            {
-                self.rows[idx].debris = id;
+            if let Some(name) = target {
+                self.rows[idx].debris = self.row(&name).map_or(0, |(id, _)| id);
             }
         }
     }
@@ -451,5 +483,36 @@ material numeric_ref
 
         let bad_q = MaterialFile::parse("material a\n  debris \"unterminated\n").unwrap_err();
         assert_eq!(bad_q.line, 2);
+    }
+
+    #[test]
+    fn parse_rejects_out_of_range_floats_and_append_missing_caps_at_max_materials() {
+        for bad in [
+            "material a\n  albedo -0.1 0.2 0.3\n",
+            "material a\n  albedo NaN 0.2 0.3\n",
+            "material a\n  roughness 1.2\n",
+            "material a\n  roughness -0.01\n",
+            "material a\n  emission 0.0 -1.0 0.0\n",
+            "material a\n  opacity 1.5\n",
+            "material a\n  acoustic 0.1 0.2 1.1\n",
+            "material a\n  ior 0.95\n",
+            "material a\n  wave_scale -0.5\n",
+        ] {
+            assert!(MaterialFile::parse(bad).is_err(), "accepted {bad:?}");
+        }
+
+        let mut full = MaterialFile {
+            rows: (0..MAX_MATERIALS - 2)
+                .map(|i| Material::named(format!("m{i}")))
+                .collect(),
+        };
+        let extra = MaterialFile::parse(
+            "material extra_a\n  debris \"extra_b\"\nmaterial extra_b\nmaterial extra_c\n",
+        )
+        .unwrap();
+        full.append_missing(&extra);
+        assert_eq!(full.rows.len(), MAX_MATERIALS - 1);
+        assert_eq!(full.table().len(), MAX_MATERIALS);
+        assert_eq!(full.row("extra_a").unwrap().1.debris, 0);
     }
 }

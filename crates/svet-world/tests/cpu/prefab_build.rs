@@ -191,3 +191,30 @@ const BUILDER_IDS: [u64; 3] = [
     0x90c7_99a1_2ed7_8f54,
     0x8e14_7561_4e77_c7eb,
 ];
+
+#[test]
+fn decode_dense_enforces_max_decode_bricks_and_wire_rejects_truncated_counts() {
+    use svet_world::wire::{Reader, WireError, decode_op_result};
+
+    // 520^3 voxels = 65^3 = 274,625 bricks > MAX_DECODE_BRICKS (262,144).
+    let mut dense = Vec::new();
+    for s in [520u32, 520, 520] {
+        dense.extend_from_slice(&s.to_le_bytes());
+    }
+    let err = svet_world::Prefab::decode_dense(&mut Reader::new(&dense)).unwrap_err();
+    assert_eq!(err, WireError::PrefabSize { at: 0 });
+
+    // Truncated OP_EDIT result claiming u16::MAX counts with 0 payload bytes left.
+    let bad_counts = [1u8, 0xFF, 0xFF];
+    assert_eq!(
+        decode_op_result(&mut Reader::new(&bad_counts)).unwrap_err(),
+        WireError::Truncated { at: 0 }
+    );
+
+    // Truncated OP_EDIT result with 0 counts, claiming u16::MAX touched chunks with 0 bytes left.
+    let bad_extent = [1u8, 0, 0, 0xFF, 0xFF];
+    assert_eq!(
+        decode_op_result(&mut Reader::new(&bad_extent)).unwrap_err(),
+        WireError::Truncated { at: 0 }
+    );
+}

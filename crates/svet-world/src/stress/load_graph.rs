@@ -299,8 +299,9 @@ fn extract_subgraph(
         .unwrap_or(MAX_LOAD_SUBGRAPH)
         .min(MAX_LOAD_SUBGRAPH);
 
-    let mut seeds: Vec<CellCoord> = Vec::with_capacity(changed.len() * 7);
-    for &c in changed {
+    let changed = crate::support::unique_cells(changed);
+    let mut seeds: Vec<CellCoord> = Vec::with_capacity(changed.len().saturating_mul(7));
+    for &c in changed.as_ref() {
         seeds.push(c);
         seeds.extend(neighbors(c));
     }

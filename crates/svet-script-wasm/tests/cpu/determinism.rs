@@ -1257,3 +1257,91 @@ fn host_apply_precharges_fuel_for_stamp_and_body_step_before_mutation() {
     assert_eq!(report.refused, 1);
     assert!(server.ops().is_empty());
 }
+
+#[test]
+fn duplicate_unsupported_cells_dedup_before_host_query_and_body_ops_charge_voxels() {
+    struct SeenCellsHost<'a> {
+        world: WorldHost<'a>,
+        seen_len: std::cell::Cell<usize>,
+    }
+    impl Host for SeenCellsHost<'_> {
+        fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
+            self.world.apply(op)
+        }
+        fn material_at(&self, v: VoxelCoord) -> Option<MaterialId> {
+            self.world.material_at(v)
+        }
+        fn raycast(&self, origin: Fixed3, dir: [i64; 3], max: i64) -> Option<Hit> {
+            self.world.raycast(origin, dir, max)
+        }
+        fn count_in_box(&self, lo: VoxelCoord, hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
+            self.world.count_in_box(lo, hi)
+        }
+        fn unsupported(&self, changed: &[CellCoord]) -> Vec<Region> {
+            self.unsupported_with_steps(changed).0
+        }
+        fn unsupported_with_steps(&self, changed: &[CellCoord]) -> (Vec<Region>, u64) {
+            self.seen_len.set(changed.len());
+            (Vec::new(), 7)
+        }
+    }
+
+    let (mut world_w, _) = solid3_world().into_writer();
+    let mut host = SeenCellsHost {
+        world: WorldHost::new(&mut world_w),
+        seen_len: std::cell::Cell::new(0),
+    };
+    let dup = vec![CellCoord([2, 1, 0]); 20_000];
+    let input = unsupported_input(&dup);
+    let cost = charged(&mut host, &input);
+    assert_eq!(
+        host.seen_len.get(),
+        1,
+        "Wasm host import must dedup duplicate cells before forwarding to Host"
+    );
+    assert_eq!(cost, (20_000 * 12) + 100 + 10 * 7);
+
+    // CarveBody pre-charges the full body ceiling even for a 1-voxel sphere and charges the
+    // affected body AABB + child bodies in apply_cost; Stamp charges skipped/region voxels.
+    let tiny_carve = Op::CarveBody {
+        body_id: 1,
+        shape: svet_world::Shape::Sphere {
+            c: center_of_voxel(VoxelCoord([0, 0, 0])),
+            r: svet_world::FIXED_ONE / 2,
+        },
+        ragged_seed: 0,
+    };
+    assert_eq!(
+        WorkRates::DEFAULT.apply_bound(&tiny_carve),
+        100 + 10 * (128 * 128 * 128)
+    );
+    let cb_res = Ok(OpResult::CarveBody(svet_world::CarveBodyResult {
+        body_id: 1,
+        removed: vec![(3, 1)],
+        spawned: vec![2, 3],
+        survived: true,
+        world_aabb: ([0, 0, 0], [9, 9, 9]),
+    }));
+    assert_eq!(
+        WorkRates::DEFAULT.apply_cost(&tiny_carve, &cb_res),
+        100 + 10 * (1_000 + 2 * 64)
+    );
+
+    let stamp_op = Op::Stamp {
+        prefab: 1,
+        origin: VoxelCoord([0, 0, 0]),
+        rot: svet_world::Rot::IDENTITY,
+        policy: svet_world::StampPolicy::IntoAir,
+        region: Some(([0, 0, 0], [15, 15, 15])),
+    };
+    let skipped_res = Ok(OpResult::Edit(svet_world::EditResult {
+        changed_from: Vec::new(),
+        touched: Vec::new(),
+        aabb: None,
+        skipped: 4_096,
+    }));
+    assert_eq!(
+        WorkRates::DEFAULT.apply_cost(&stamp_op, &skipped_res),
+        100 + 10 * 4_096
+    );
+}
