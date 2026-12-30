@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0174`, `0214`, `0217`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0174`, `0214`, `0217`, `0224`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -91,8 +91,3 @@ Observed inside `5 cm` `--source notre-dame` crossing piers (`~/Work/svet-live-a
 
 At `<= 5–8 m`, `10 cm` and `5 cm` masonry, cobbles, bark and rock ledges already carry true 3D voxel silhouettes, occlusion and live carving without CryEngine-style Silhouette POM (`SilPOM`) extruded triangle shells or their grazing-angle edge swimming (`2026-12-27` `SilPOM` teardown), while `< 2–3 cm` tactile crunch (mortar grooves, chiselled stone pits, bark fissures) is currently shaded via colour/normal layers (`speckle`, `drift`, `octave`, `ramp`, `grain`, `SMOOTH_NORMAL`) with no ray-depth offset. Trial a `Profile::Rich` distance-and-`fwidth`-gated short procedural 3D/triplanar height march (`4–6` steps, `<= 1.5–2.5 cm` inward recess) inside hit opaque voxel faces in `svet-render` (`hit.wgsl` / `light.wgsl`), perturbing local normal, short self-shadow and hit depth strictly inward within the hit voxel's AABB so silhouettes never swim or tear and world storage stays at `10 cm` (`+0 B` `svet-world` / `GpuWorld`).
 **Pick up:** alongside [Zoom-gated per-voxel face bevels](#zoom-gated-per-voxel-face-bevels-fwidth-driven-jj3maj-2026-12-23) and `Tileable world-position colour per voxel` (`backlog/next-up.md`) on a close-up material micro-detail exploration window.
-
-## Notre-Dame evening/night lighting reads too white (`--source notre-dame --time 20:30`) (owner, 2026-12-29, window `0209`)
-
-Observed in `Plan 0209` Session 1 Run 2 (`--source notre-dame --time 20:30`): Notre-Dame's evening/night illumination reads too white and needs warmer golden-yellow chromaticity and architectural uplighting. In `apps/flythrough/src/notre_dame.rs` (`CHANDELIER_COLOR = [1.0, 0.76, 0.52]`) and `apps/notre-dame/assets/materials.txt` (`nd-candle-flame` `emission 16.0 11.8 7.8`), linear `G/R ~ 0.74–0.76` and `B/R ~ 0.49–0.52` sit near `~3300–3500 K` pale ivory rather than `2000–2500 K` beeswax/warm-halide amber (`B/R ~ 0.16–0.28`), and the West Facade, Parvis, flying buttresses and Seine quays lack warm Parisian architectural floodlight / streetlamp emitters at night (leaving exterior stone lit only by cool moonlight or the neutral camera headlamp). Shift `CHANDELIER_COLOR` and `nd-candle-flame` toward warmer golden-amber chromaticity and add warm `~2200–2600 K` facade/buttress/quay floodlight emitters on `notre-dame`.
-**Pick up:** next `apps/notre-dame` look/lighting polish pass or before shooting evening/night `notre-dame` gallery stills.
