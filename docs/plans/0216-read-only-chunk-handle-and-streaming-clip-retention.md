@@ -1,6 +1,6 @@
 # 0216: Read-only chunk handle and streaming clip retention
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M2 / M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0002, ADR-0028, ADR-0106, ADR-0142, ADR-0143, ADR-0152

@@ -1,6 +1,6 @@
 # 0214: Showcase cavern, translucent emission and cave water
 
-> **Status:** draft 2026-12-30
+> **Status:** approved 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0025, ADR-0029, ADR-0121, ADR-0131, ADR-0133, ADR-0134, ADR-0141, ADR-0146
