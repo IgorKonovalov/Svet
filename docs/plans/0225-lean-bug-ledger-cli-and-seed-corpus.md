@@ -43,7 +43,7 @@ walking skeleton**, observable in a test or `flythrough`.
 
 ### BUG-0008 [major · flythrough · open] `sync_carve_ghost` cannot hide, casts stone shadow and shifts > 2 m
 - **Cite:** `apps/flythrough/src/run/placement.rs:506` · **Found:** 2026-12-30 (`3f3b1a694`)
-- **Repro:** `cargo run --release -p flythrough -- --castle --headless --settled-start --still-at 1,live/b8.png` (`~/Work/svet-live-archive/owner-stills/bugs/BUG-0008.png`)
+- **Repro:** `cargo run --release -p flythrough -- --castle --headless --settled-start --frames 2 --still-at 1 --still-dir live` (`~/Work/svet-live-archive/owner-stills/bugs/BUG-0008.png`)
 - **Symptom:** Ignores `H` / `--headless`, renders a shadow-casting `mat = 1` stone sphere, and clamps `corner` at `2.0 m` (`20` voxels) while sphere radius reaches `3.0 m`.
 ```
 
