@@ -1,6 +1,6 @@
 # 0218: Subvoxel pool race, froxel rest and coalesced passes
 
-> **Status:** approved 2026-12-30
+> **Status:** in-progress
 > **Created:** 2026-12-30
 > **Milestone:** M4 / M7 / M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0013, ADR-0029, ADR-0055, ADR-0076, ADR-0126, ADR-0129, ADR-0133, ADR-0136, ADR-0142
@@ -101,14 +101,18 @@ pub(super) struct HeldEdit {
 
 ## Implementation log
 
+Readings log: [`docs/plans/logs/0218.md`](logs/0218.md)
+
 | phase | owner | state |
 |---|---|---|
-| 1: Two-phase sub-voxel pool slot reclaim and `free_top` bounds clamp | dev | not started |
+| 1: Two-phase sub-voxel pool slot reclaim and `free_top` bounds clamp | dev | done (lock-free CAS pop/cursor bounds in `subvoxel_fill.wgsl`, `0..=SUBVOXEL_FREE_STACK_LEN` clamp in `subvoxel_clamp`, chunk-eviction ring pre-clear in `subvoxel/ring.rs`, and 64-frame churn conservation + clamp bounds test in `gpu_subvoxel.rs`; `subvoxel_walk.wgsl` `slot < max_slots` guard already landed in `c056b56e4`) |
 | 2: Neutral `Frame::new` volumetrics default, local edit-box froxel decay, and frozen rest strata | dev | not started |
 | 3: Coalesced default `ComputePass`es via 2-timestamp `PassTimer` mode and idle editor timer gating | dev | not started |
 | 4: Pipeline module slimming, shared `LIGHT_MODULES`, bind/ring bounds, and underwater horizon taps | dev | not started |
 
 ### Notes
+
+- **Phase 1 (`crates/svet-render`):** `Plan 0174` (`f49e30fba`) and `c056b56e4` had already landed pop-only `svf_write_empty` and `subvoxel_walk.wgsl`'s `slot < max_slots` bound; Phase 1 closed the remaining empty-stack `atomicSub` negative `free_top` drift and `alloc_cursor` overflow via lock-free CAS in `subvoxel_fill.wgsl`, added the upper `i32(SUBVOXEL_FREE_STACK_LEN)` clamp in `subvoxel_clamp`, added `svf_is_slot` `< max_slots` validation, and added chunk-eviction ring clearing in `subvoxel/ring.rs` (touching `subvoxel/ring.rs`, `frame/subvoxel.rs`, `frame/encode_binds.rs`, and `lib.rs` `internals` inside `svet-render` for white-box pool audit/clamp dispatch).
 
 ### Close triggers
 

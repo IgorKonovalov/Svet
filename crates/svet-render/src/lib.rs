@@ -128,6 +128,23 @@ pub mod internals {
     };
     pub use crate::media::{froxel_slice, froxel_z_m};
     pub use crate::probes::{MAX_AGE, ProbeUniform, TestProbe, WINDOW_FRAMES};
+    pub use crate::subvoxel::{SUBVOXEL_DIR_EMPTY, SUBVOXEL_FREE_STACK_LEN};
+
+    /// Reads back the sub-voxel allocator header, free-stack and directory words for pool audits.
+    pub fn subvoxel_pool_audit(
+        frame: &crate::Frame,
+    ) -> (crate::subvoxel::SubvoxelStats, Vec<u32>, Vec<u32>) {
+        frame.subvoxel_pool_audit()
+    }
+
+    /// Seeds `sv_buf.free_top`, runs `subvoxel_clamp`, and returns the resulting `free_top`.
+    pub fn subvoxel_run_clamp(
+        frame: &crate::Frame,
+        world: &crate::GpuWorld,
+        seed_free_top: i32,
+    ) -> i32 {
+        frame.subvoxel_run_clamp(world, seed_free_top)
+    }
 
     /// Builds one render pass's pipeline as the renderer builds it (its layout, targets and
     /// depth state), for a pipeline-creation reading outside the frame.
