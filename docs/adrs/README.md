@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0151.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0153.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -169,6 +169,8 @@ the status.
 | [0148](0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md) | Phased moon samples a mipmapped orthographic albedo-height hemisphere in `night_data` with decoupled disc radiance | accepted 2026-12-29 (Plan 0209); amends ADR-0032 |
 | [0149](0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md) | Token-themed dual-audience site, zero-egress interactive explainers and guide routes | accepted 2026-12-29 (Plans 0210, 0211); extends ADR-0147 |
 | [0150](0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md) | Device-scoped pipeline cache, Frame-0 pass warm-up and frustum-first clip priority | accepted 2026-12-29 (Plan 0212); reopens ADR-0087; refines ADR-0059, ADR-0091, ADR-0097, ADR-0116, ADR-0119 |
+| [0151](0151-diegetic-spatial-audio-submerged-hydrophone-filter-and-consumer-thunder-samples.md) | Diegetic spatial audio uses a callback hydrophone filter, consumer-supplied thunder PCM banks and client-side foley | proposed (Plan 0215) |
+| [0152](0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md) | ChunkStore hands out read-only chunk handles, batches monotonic change-feed pulls and drops clean clip cells after upload | proposed (Plan 0216) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded
