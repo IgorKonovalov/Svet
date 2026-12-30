@@ -44,14 +44,23 @@ struct SvHit {
 };
 
 fn svw_is_slot(entry: u32) -> bool {
-    return entry != 0u && entry != SUBVOXEL_DIR_EMPTY;
+    if (entry == 0u || entry == SUBVOXEL_DIR_EMPTY) {
+        return false;
+    }
+    let slot = entry - 1u;
+    let slot_words = subvoxel.pool_info.x;
+    let max_slots = subvoxel.pool_info.y;
+    return slot < max_slots
+        && slot_words >= SUBVOXEL_SLOT_HEADER_WORDS + 1088u
+        && SUBVOXEL_POOL_BASE + (slot + 1u) * slot_words <= arrayLength(&subvoxel_data);
 }
 
 fn svw_mat_roles(m: u32) -> u32 {
-    if (m == 0u || m >= 16384u) {
+    let idx = SVW_MAT_MASK_BASE + (m >> 3u);
+    if (m == 0u || m >= 16384u || idx >= arrayLength(&subvoxel_data)) {
         return 0u;
     }
-    return (subvoxel_data[SVW_MAT_MASK_BASE + (m >> 3u)] >> ((m & 7u) * 4u)) & 15u;
+    return (subvoxel_data[idx] >> ((m & 7u) * 4u)) & 15u;
 }
 
 // Level-0 opaque material id at world voxel `v` (`0u` for air, absent, LOD or translucent).
@@ -682,7 +691,7 @@ fn svw_march_brick(
 // Primary-ray outer brick DDA over the toroidal `128 x 128 x 32` directory within `[0, min(t_limit, R)]`.
 fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
     var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0), -1);
-    if ((subvoxel.origin_mode.w & 11) == 0) {
+    if ((subvoxel.origin_mode.w & 11) == 0 || arrayLength(&subvoxel_data) <= SUBVOXEL_POOL_BASE) {
         return miss;
     }
     let vox_m = max(params.voxel_size, 1e-4);

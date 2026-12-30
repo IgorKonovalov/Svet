@@ -577,12 +577,38 @@ var<private> emission_base: u32 = 0u;
 // The bake's light (bake.wgsl) is at unit emission: `emission_of` leaves the scale out.
 override EMISSION_UNIT: bool = false;
 
+fn scrub_non_finite2(v: vec2<f32>) -> vec2<f32> {
+    let non_fin = (bitcast<vec2<u32>>(v) & vec2<u32>(0x7F800000u)) == vec2<u32>(0x7F800000u);
+    return select(v, vec2<f32>(0.0), non_fin);
+}
+
+fn scrub_non_finite3(v: vec3<f32>) -> vec3<f32> {
+    let non_fin = (bitcast<vec3<u32>>(v) & vec3<u32>(0x7F800000u)) == vec3<u32>(0x7F800000u);
+    return select(v, vec3<f32>(0.0), non_fin);
+}
+
+fn scrub_non_finite4(v: vec4<f32>) -> vec4<f32> {
+    let non_fin = (bitcast<vec4<u32>>(v) & vec4<u32>(0x7F800000u)) == vec4<u32>(0x7F800000u);
+    return select(v, vec4<f32>(0.0), non_fin);
+}
+
+fn material_in_bounds(m: u32) -> bool {
+    return m * 4u + 3u < arrayLength(&materials);
+}
+
 // A material's emitted radiance under the frame's emission scale.
 fn emission_of(m: u32) -> vec3<f32> {
+    if (!material_in_bounds(m)) {
+        return vec3<f32>(0.0);
+    }
     if (EMISSION_UNIT) {
         return materials[m * 4u + 1u].xyz;
     }
-    return materials[m * 4u + 1u].xyz * emission_scale[emission_base + m];
+    let scale_idx = emission_base + m;
+    if (scale_idx >= arrayLength(&emission_scale)) {
+        return materials[m * 4u + 1u].xyz;
+    }
+    return materials[m * 4u + 1u].xyz * emission_scale[scale_idx];
 }
 
 // Opacity-weighted per-decimetre (`0.10 m`) transmittance of a translucent row (ADR-0121,
@@ -596,38 +622,62 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 }
 
 fn material_glass_tint(m: u32) -> vec3<f32> {
+    if (!material_in_bounds(m)) {
+        return vec3<f32>(1.0);
+    }
     return glass_tint(materials[m * 4u].xyz, materials[m * 4u + 2u].z);
 }
 
 // Liquid optical row accessors (ADR-0029): packed in the existing 16-float material row
 // (`[2].y = ior`, `[2].w = wave_scale`, `[3].xyz = absorption_m`, `[3].w = scattering_m`).
 fn is_liquid(m: u32) -> bool {
+    if (!material_in_bounds(m)) {
+        return false;
+    }
     return (bitcast<u32>(materials[m * 4u + 1u].w) & MATERIAL_LIQUID) != 0u;
 }
 
 fn liquid_ior(m: u32) -> f32 {
+    if (!material_in_bounds(m)) {
+        return 1.0;
+    }
     return max(materials[m * 4u + 2u].y, 1.0);
 }
 
 fn liquid_wave_scale(m: u32) -> f32 {
+    if (!material_in_bounds(m)) {
+        return 0.0;
+    }
     return max(materials[m * 4u + 2u].w, 0.0);
 }
 
 fn liquid_absorption_m(m: u32) -> vec3<f32> {
+    if (!material_in_bounds(m)) {
+        return vec3<f32>(0.0);
+    }
     return max(materials[m * 4u + 3u].xyz, vec3<f32>(0.0));
 }
 
 fn liquid_scattering_m(m: u32) -> f32 {
+    if (!material_in_bounds(m)) {
+        return 0.0;
+    }
     return max(materials[m * 4u + 3u].w, 0.0);
 }
 
 // Surface roughness and metallic factor (ADR-0128), packed in `materials[m * 4 + 0].w` and
 // `materials[m * 4 + 2].x`.
 fn material_roughness(m: u32) -> f32 {
+    if (!material_in_bounds(m)) {
+        return 1.0;
+    }
     return clamp(materials[m * 4u].w, 0.0, 1.0);
 }
 
 fn material_metallic(m: u32) -> f32 {
+    if (!material_in_bounds(m)) {
+        return 0.0;
+    }
     return clamp(materials[m * 4u + 2u].x, 0.0, 1.0);
 }
 

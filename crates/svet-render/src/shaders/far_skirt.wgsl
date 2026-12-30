@@ -405,12 +405,12 @@ fn far_skirt(@builtin(global_invocation_id) gid: vec3<u32>) {
     let liq_mat = (packed.y >> 12u) & 0xFFFu;
     let depth_code = (packed.y >> 24u) & 0xFFu;
     let is_water = liq_mat != 0u && depth_code != 0u;
-    let n_surf = select(skirt_normal(r_final, hit_xy), vec3<f32>(0.0, 0.0, 1.0), is_water);
-    let mat_warp = select(
-        skirt_albedo_warp_cells(hit_xy * vox_m, 1.0 - n_surf.z),
-        vec2<f32>(0.0),
-        is_water,
-    );
+    var n_surf = vec3<f32>(0.0, 0.0, 1.0);
+    var mat_warp = vec2<f32>(0.0);
+    if (!is_water) {
+        n_surf = skirt_normal(r_final, hit_xy);
+        mat_warp = skirt_albedo_warp_cells(hit_xy * vox_m, 1.0 - n_surf.z);
+    }
     let bm = skirt_bilinear_mats(r_final, hit_xy, mat_warp);
 
     // 6-tap heightfield sun self-shadowing + Plan 0187 cloud BSM hook.
@@ -435,18 +435,23 @@ fn far_skirt(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (r_dir.z < 0.005) {
             r_dir = normalize(vec3<f32>(r_dir.xy, 0.005));
         }
-        let l_refl = select(vec3<f32>(0.0), sky_radiance(r_dir), sky_on());
+        var l_refl = vec3<f32>(0.0);
+        if (sky_on()) {
+            l_refl = sky_radiance(r_dir);
+        }
         let sin2_t = (1.0 / (ior * ior)) * max(1.0 - cos_i * cos_i, 0.0);
         let cos_t = sqrt(max(1.0 - sin2_t, 0.05));
         let depth_m = skirt_decode_depth(depth_code) * vox_m;
         let col_l_m = depth_m / cos_t;
         let tr_w = exp(-sigma_t * col_l_m);
-        let e_surf_sky = select(vec3<f32>(0.0), sky_open_irradiance_in(sky_e, 5u), sky_on());
-        let e_surf_sun = select(
-            vec3<f32>(0.0),
-            sun_vis * key_light_at(p_world_vox, n_w),
-            sky_on() && (sky.flags & SKY_KEY) != 0u && sun_vis > 0.0 && sky.key_dir.z > 0.0,
-        );
+        var e_surf_sky = vec3<f32>(0.0);
+        var e_surf_sun = vec3<f32>(0.0);
+        if (sky_on()) {
+            e_surf_sky = sky_open_irradiance_in(sky_e, 5u);
+            if ((sky.flags & SKY_KEY) != 0u && sun_vis > 0.0 && sky.key_dir.z > 0.0) {
+                e_surf_sun = sun_vis * key_light_at(p_world_vox, n_w);
+            }
+        }
         var e_bed = vec3<f32>(0.0);
         if (sky_on()) {
             e_bed += e_surf_sky * exp(-sigma_a * (depth_m / 0.7));
@@ -485,7 +490,10 @@ fn far_skirt(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         let e_sun = key_light_at(p_world_vox, n) * sun_vis;
         let open_frac = clamp(0.5 * (1.0 + n.z), 0.0, 1.0);
-        let e_sky = select(vec3<f32>(0.0), open_frac * sky_open_by_normal_in(sky_e, n), sky_on());
+        var e_sky = vec3<f32>(0.0);
+        if (sky_on()) {
+            e_sky = open_frac * sky_open_by_normal_in(sky_e, n);
+        }
         l_surf = albedo * (e_sun + e_sky) * (1.0 / PI) + bm.emission;
     }
 

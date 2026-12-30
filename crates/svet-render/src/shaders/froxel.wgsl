@@ -360,7 +360,8 @@ fn froxel_volume_self_path_m(vol: MediaVolumeGpu, w_m: vec3<f32>, l_dir: vec3<f3
 fn froxel_solid_at_m(p_m: vec3<f32>, inv_vox_m: f32) -> bool {
     let p = p_m * inv_vox_m;
     let v = vec3<i32>(floor(p));
-    return select(solid_at(v), mirror_solid_at(v), froxel_point_in_window(p));
+    if (froxel_point_in_window(p)) { return mirror_solid_at(v); }
+    return solid_at(v);
 }
 
 // Horizontally divergence-free curl swirl (`xy`) at the band-limited macro plume scale.
@@ -431,7 +432,8 @@ fn froxel_eval_thermal_plume(
     }
 
     let r_min = max(min(vol.half_extents_m.x, vol.half_extents_m.y), 0.05);
-    let r_dir_xy = select(vec2<f32>(0.0), normalize(rel_d_xy), dot(rel_d_xy, rel_d_xy) > 1e-6);
+    let rel_d_l2 = dot(rel_d_xy, rel_d_xy);
+    let r_dir_xy = select(vec2<f32>(0.0), rel_d_xy * inverseSqrt(max(rel_d_l2, 1e-6)), rel_d_l2 > 1e-6);
     let adv_vel = vec3<f32>(vol.velocity_m_s.xy + r_dir_xy * (buoyancy * 0.75 * ceil_spread), max(buoyancy, 0.4));
     let smoke_t = time_s * 0.55;
     let scale_m = max(vol.noise_scale_m, 0.22);
@@ -458,11 +460,10 @@ fn froxel_eval_thermal_plume(
     let detail_scale_m = max(scale_m * 0.52, 0.16);
     let detail_w = 1.0 - smoothstep(0.35, 0.95, froxel_cell_m / detail_scale_m);
     let n_macro = froxel_noise3(p_macro + vec3<f32>(3.1, -4.7, 1.9));
-    let n_detail = select(
-        0.5,
-        froxel_noise3((w_m - adv_vel * (smoke_t * 1.15)) / detail_scale_m + vec3<f32>(13.7, -5.3, 9.1)),
-        detail_w > 0.01,
-    );
+    var n_detail = 0.5;
+    if (detail_w > 0.01) {
+        n_detail = froxel_noise3((w_m - adv_vel * (smoke_t * 1.15)) / detail_scale_m + vec3<f32>(13.7, -5.3, 9.1));
+    }
     let billow = smoothstep(0.22, 0.78, mix(n_macro, 0.60 * n_macro + 0.40 * n_detail, detail_w));
     let erode = mix(0.20, 0.56, smoothstep(0.18, 0.94, h_norm))
         + 0.30 * r_smoke * r_smoke
