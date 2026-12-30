@@ -13,13 +13,13 @@
 
 [Website](https://svetengine.com) · [Download](#try-it-now) · [itch.io](https://svetengine.itch.io/svet) · [Gallery](#gallery) · [Architecture](#architecture) · [Library](#use-it-as-a-library) · [Headless & Agents](#headless-editor--agent-cli) · [Docs](docs/development.md) · [@svet_voxel](https://x.com/svet_voxel)
 
-<img src="docs/images/banner.webp" alt="Morning panorama over grown voxel woods, conifer spires, valley mist and 1 km hills" width="100%">
+<img src="docs/images/banner.webp" alt="Morning panorama over grown voxel woods, conifer spires, valley mist and 4.1 km hills" width="100%">
 
 </div>
 
-**5–10 cm voxels · 1.5 km alpine relief & 1 km far-field clipmap · Deterministic integer edits · Native Rust + WGSL compute (`wgpu`)**
+**5–10 cm voxels · 5.2 km Himalayan & 1.5 km alpine relief · 4.1 km 5-level clipmap & 20 km far skirt · Deterministic integer edits · Native Rust + WGSL compute (`wgpu`)**
 
-Svet streams worlds of small voxels (5 cm and 10 cm) you dig, fill and stamp at runtime. Near voxels ray-march directly in compute shaders with background-baked GI, metallic/GGX specular, daylight-transmitting stained glass and 3D temporal froxel volumetrics; distant terrain to 1 km draws as a three-level clipmap spanning up to 1.5 km of alpine relief. It is a **library workspace, not a framework** — games pick crates and own their loop. (*Svet* is Slavic for "light" and "the world".)
+Svet streams worlds of small voxels (5 cm and 10 cm) you dig, fill and stamp at runtime. Near voxels ray-march directly in compute shaders with background-baked GI, metallic/GGX specular, daylight-transmitting stained glass and 3D temporal froxel volumetrics; distant terrain draws as a five-level 4.1 km clipmap (2.05 km at 5 cm) backed by a 4–20 km toroidal heightfield skirt across up to 5.2 km of Himalayan relief. It is a **library workspace, not a framework** — games pick crates and own their loop. (*Svet* is Slavic for "light" and "the world".)
 
 **Pre-alpha** · [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md) · [Budgets & NFRs](docs/nfr.md)
 
@@ -36,7 +36,7 @@ Download the Linux, Windows or macOS build from **[itch.io](https://svetengine.i
 Supports **Linux** (`clang`, `mold`, Vulkan, Wayland/X11, ALSA, `libudev`; packages in [docs/development.md](docs/development.md#building)), **Windows** (Vulkan/DX12 + MSVC) and **macOS 13+** (Metal on Apple Silicon and Intel). Rust `1.97.1` is pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
 
 ```sh
-# 1:1 Nepal Himalayas · 1.5 km alpine mountains · 5 cm Notre-Dame · tropical atoll · 1 km woods · egui editor
+# 1:1 Nepal Himalayas · 1.5 km alpine mountains · 5 cm Notre-Dame · tropical atoll · 4.1 km woods · egui editor
 cargo run --release -p flythrough -- --source nepal --shot tarn --time 09:00
 cargo run --release -p flythrough -- --source mountains --shot lake --time 09:30
 cargo run --release -p flythrough -- --source beach --shot overlook
@@ -68,7 +68,7 @@ Keys: `WASD` + mouse fly (`Shift` 4x faster, `Shift+Ctrl` 32x turbo) · Left/Rig
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/ruins-lake.webp" alt="Canyon basin lake at 09:00 with rippled turquoise-rim water, lakeside pines and reeds, ruined tower and steep stratified red cliffs" width="100%"><br><sub><b>Canyon basin lake &amp; ruins</b> — stratified red rock beds, rippled Fresnel/Snell <code>LIQUID</code> water, canyon pines and ruined tower (<code>--source ruins --shot lake</code>).</sub></td>
-<td width="50%"><img src="docs/images/hills-sunset.webp" alt="Low-sun 17:30 light over rolling hills, golden mist and 1 km forest horizon" width="100%"><br><sub><b>Low-sun 1 km far field</b> — golden-hour ridge shadows across five clipmap levels (<code>--source outdoor --woods biomes --spawn vista --time 17:30</code>).</sub></td>
+<td width="50%"><img src="docs/images/hills-sunset.webp" alt="Low-sun 17:30 light over rolling hills, golden mist and 4.1 km forest horizon" width="100%"><br><sub><b>Low-sun 4.1 km far field</b> — golden-hour ridge shadows across five clipmap levels (<code>--source outdoor --woods biomes --spawn vista --time 17:30</code>).</sub></td>
 </tr>
 <tr>
 <td colspan="2"><img src="docs/images/woods-dawn.webp" alt="Grown voxel grove at 07:00 in golden morning sun with ground mist" width="100%"><br><sub><b>Grown woods &amp; biomes</b> — whorled conifers, space-colonisation broadleaves and 3D froxel dawn mist (<code>--source outdoor --woods biomes --spawn grove --time 07:00</code>).</sub></td>
@@ -119,19 +119,19 @@ Keys: `WASD` + mouse fly (`Shift` 4x faster, `Shift+Ctrl` 32x turbo) · Left/Rig
 ```mermaid
 flowchart TB
     subgraph CORE["Deterministic Core — no GPU · no wall clock · fixed-point"]
-        WORLD["svet-world\nBrick map · integer edits\nstreaming · 1 km far clipmap"]
+        WORLD["svet-world\nBrick map · integer edits\nstreaming · 5-level 4.1 km clipmap"]
         SIM["svet-sim · svet-physics · svet-entity · svet-assets\nCollision · rigid-body solver · voxel rigs\n.vox · .rig · .voxtext"]
         NET["svet-net · svet-script-wasm\nServer tick · OpLog · Channel\nnative or WASI logic"]
     end
 
     subgraph ENGINE["GPU, Audio & Runtime"]
-        RENDER["svet-render (wgpu + WGSL)\nGPU mirror · compute march · far raster\n3D sun · baked GI · froxels · GGX · FSR 2"]
+        RENDER["svet-render (wgpu + WGSL)\nGPU mirror · compute march · far raster + 20 km skirt\n3D sun L0..L5 · baked GI · froxels · GGX · FSR 2"]
         RUNTIME["svet-runtime · svet-app\nStreaming & bake policy · inspect\noptional winit shell"]
         AUDIO["svet-audio (cpal)\nHRTF mixer · occlusion\nearly reflections · FDN reverb"]
     end
 
     subgraph APPS["Apps, Worlds & Tooling"]
-        SCENES["notre-dame · ruins · castle · terrain\nDemo worlds & generators"]
+        SCENES["nepal · atoll · notre-dame · flora\nruins · castle · terrain\nDemo worlds & generators"]
         FLY["flythrough · svet-editor\nTestbed · egui panels · --inspect CLI"]
         TEST["svet-tester · svet-dst\nBench launcher · deterministic sim tests"]
     end
@@ -145,13 +145,14 @@ flowchart TB
     RUNTIME --> FLY
     AUDIO --> FLY
     SCENES --> FLY
-    FLY --> TEST
+    RUNTIME --> TEST
+    TEST -.->|"Spawns bench runs"| FLY
     NET -.->|"Fault scenarios"| TEST
 ```
 
 **Full visual architecture guide:** [docs/architecture.md](docs/architecture.md) walks through every subsystem across layers of zoom — [crate dependency DAG](docs/architecture.md#zoom-0--workspace--crate-dependency-graph), [threads & deployment](docs/architecture.md#zoom-1--runtime-threads-processes--deployment), [storage, streaming & VRAM mirror](docs/architecture.md#zoom-2--voxel-storage-streaming--gpu-mirror), [GPU frame pipeline](docs/architecture.md#zoom-3--gpu-frame-pipeline), [edit & replication lifecycle](docs/architecture.md#flow-a--deterministic-edit--replication-lifecycle), [live background GI bake](docs/architecture.md#flow-b--live-background-gi-bake-loop), [entities/sim/audio/DST](docs/architecture.md#flow-c--entities-simulation-assets-audio--dst), and [editor & agent CLI](docs/architecture.md#flow-d--editor-agent-cli--verification-loop).
 
-**Target baseline:** 60 fps (`<= 16.6 ms`) at 1080p (`Floor`, FSR 2 at 2x) on discrete 6 GB GPUs (GTX 1660 / RX 5600 class; `Portable` provides a `<= 1.26 GiB` 720p low-VRAM preset without an iGPU or Metal frame-time gate). Dev-box brackets ([docs/nfr.md](docs/nfr.md)): **RTX 3080 Laptop** 1080p settled GPU sums `2.7–12.7 ms` on `Floor` and `6.1–14.9 ms` on `Rich` across cave, `5 cm` Notre-Dame, castle, forest, ruins and `1.5 km` mountains.
+**Target baseline:** 60 fps (`<= 16.6 ms`) at 1080p (`Floor`, FSR 2 at 2x) on discrete 6 GB GPUs (GTX 1660 / RX 5600 class; `Portable` provides a `<= 1.26 GiB` 720p low-VRAM preset without an iGPU or Metal frame-time gate). Dev-box brackets ([docs/nfr.md](docs/nfr.md)): **RTX 3080 Laptop** 1080p settled GPU p50 spans `2.67–16.42 ms` on `Floor` (`<= 16.6 ms` across every scene) and `4.86–15.99 ms` on `Rich` across cave, `5 cm` Notre-Dame, castle, woods, ruins, tropical atoll and `5.2 km` Nepal (`20.41–20.47 ms` `Rich` on 5-level `1.5 km` `mountains lake`).
 
 ---
 
@@ -176,11 +177,11 @@ Add the [`svet`](https://crates.io/crates/svet) umbrella crate (`cargo add svet`
 ```toml
 [dependencies]
 # Umbrella facade re-exporting world, sim, entity, physics, assets, audio, net, render, app, runtime
-svet = "0.102"
+svet = "0.104"
 
 # Or pick a single headless crate (or opt out with `default-features = false` on `svet`):
-# svet-world = "0.102"
-# svet = { version = "0.102", default-features = false, features = ["world", "sim", "physics", "net"] }
+# svet-world = "0.104"
+# svet = { version = "0.104", default-features = false, features = ["world", "sim", "physics", "net"] }
 ```
 
 Headless deterministic carve returning exact per-material counts:

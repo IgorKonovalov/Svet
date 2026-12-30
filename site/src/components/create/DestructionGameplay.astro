@@ -22,9 +22,9 @@ const hookRows = [
   },
   {
     hook: "Material::hardness",
-    what: "Per-material strength tier (u8)",
+    what: "Surface indentation resistance (u16, LOG_FORMAT = 7)",
     designUse:
-      "Gate pickaxe tiers, siege rams or explosive radii in your game rules before applying an EditOp or ragged blast mask.",
+      "Drives svet-physics contact restitution and impact crushing/gouging (ADR-0144), and lets your game rules gate pickaxe tiers, siege rams or blast masks.",
   },
   {
     hook: "find_unsupported + find_overstressed",

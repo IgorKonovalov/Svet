@@ -1056,7 +1056,7 @@ vs `b6e97c2f2`, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/0201
 ## Toroidal heightfield far skirt VRAM ([Plan 0202](../plans/done/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
 
 Measured across all 18 RTX 3080 Laptop 1080p ABBA cells (`live/p3-abba/`, base `b6e97c2f2` vs
-`plan-0202` tip, `perf-lock.sh exclusive`; [`docs/plans/logs/0202.md`](../plans/done/logs/0202.md)):
+`1b27df8c9` Plan 0202 tip, `perf-lock.sh exclusive`; [`docs/plans/logs/0202.md`](../plans/done/logs/0202.md)):
 
 - **Toroidal heightfield ring array (`< 4.0 MiB` budget):** **`3,276,800 B` (`3.125 MiB`)** for
   `4 x 320 x 320` `Rg32Uint` rings (`16/32/64/128 m` cells spanning `+-20.48 km`) + `112 B`
@@ -1129,3 +1129,17 @@ Measured across all 13 RTX 3080 Laptop 1080p ABBA + control cells (`b8095820f`, 
   - `ruins` (`Floor` & `Rich`): **`1,942 / 5,630` slots (`34.5%`, `8.15 MiB` live)**, `overflow = 0`.
 - **Zero-cost inactive scenes (`cave`, `Grass::Off`, `Profile::Portable`):** **`+0 B` exact**
   (`551,931,892 B` `cave` `frame targets`, pool unallocated; `+0 B` `svet-world` RAM/VRAM).
+
+## Consolidated `v0.104.0` `frame targets` ladder and unbudgeted RAM history
+
+Moved here from `../nfr.md` §3 on 2026-12-30 so `nfr.md` stays a compact current-standings table while preserving every step of the `1920x1080` (`960x540` internal FSR 2 scale 2) `frame targets` ladder and unbudgeted RAM history:
+
+- **1080p `frame targets` cumulative ladder (`<= 1.5 GB` misc VRAM budget, RTX 3080 Laptop):**
+  - Dry `cave` without volumetrics: **`551.9 MB`** (`551,931,892 B`, `+0 B` skirt/waves/clouds/weather/grass/rubble/night).
+  - With lazy 3D froxels (`c2b49862`, Plan 0180, `+0 B` `Off`, `+13.57 MiB` Floor, `+30.54 MiB` Rich): **`571.2 MB`** Floor / **`589.0 MB`** Rich `cave`; **`573.1 MB`** Floor / **`590.9 MB`** Rich dry `outdoor` / `castle` (`38.2–39.4%`).
+  - Wet `ruins lake` with lazy shallow-water waves (`13880005`, Plan 0184, `+6.00 MiB`, `+0 B` dry) and lazy optical liquid (`c168c63d`, `+16.59 MB` Floor, `+0 B` dry; Water 1.5 `05148cffb` `+0 B`): **`596.0 MB`** Floor / **`613.8 MB`** Rich (clouds off).
+  - Plus lazy volumetric clouds (`49ae2a1d8`, Plan 0187, `+17.83 MiB` active, `+0 B` `Off`): **`614.7 MB`** Floor / **`632.5 MB`** Rich (`41.0–42.2%`).
+  - Plus Tier 2 `FarSkirt` (`1b27df8c9`, Plan 0202, `3.125 MiB < 4.0 MiB` `4x320^2 Rg32Uint` rings + lazy `+3.955 MiB` `960x540 Rgba16Float` target, `+0 B` `cave`): **`618.8 MB`** Floor / **`636.6 MB`** Rich (`mountains` / `ruins`).
+  - Plus active storm/snow `FallMap` (`fd8dbfd65`, Plan 0036, `+16.50 MiB` + `512 KiB` scratch, `+0 B` clear, `+0 B` `precip`): **`632.0 MB`** Floor / **`649.8 MB`** Rich (`42.1–43.3%`), and **`637.1 MB`** Floor during an active 3D forked lightning bolt (`ruins canyon`, `42.5%`, lazy `LightningMesh` `+70.3 KiB <= 216 KiB`, `+0 B` idle, Plan 0182).
+  - Fixed/lazy side pools counted inside misc VRAM: `EntityMirror` **`33.85 MB`** (`87611731`), lazy sub-voxel grass pool **`+25.84 MiB <= 26 MiB`** (`overflow = 0`, `+0 B` `cave`/`Off`/`Portable`, `b8095820f`), lazy Tier 3 micro-rubble **`+7.96 MiB`** active 1080p (`+0 B` idle, Plan 0196), night stars + LRO `MoonMap` **`+0.33 MiB`** (`+0 B` `cave`/`12:00`, `b764a93a2`, Plans 0037/0209), baked store **`11.0–13.6 MB`** (`f2a4086d`), column map **`10.7 MB`**, and `4096`-row material slab **`256 KiB`** (`2013c007`).
+- **Unbudgeted RAM progression:** stream workers' shells map `~50 MB` (`91003891`), worker slot images `64 MiB` cap (`103e6715`), earlier 80-item `sizes`/`biomes` bit-plane table `8.98 MB` (`13f92267`, down from `90.08 MB` dense at `d5c6971b`; `0.756 MiB` 27-item ruins flora at `980dc187`; superseded by `21.89 MB` combined 4-world `apps/flora` at `43e718cdb`), baked 14-part `dead` spider `Prefab` **`9,096 B`** RAM (`60,062 B` wire/save, `+0 B` VRAM once synced, `be2e9ad3`, Plan 0192), `ChangeFeed` index `7.34 MiB` (`68336a57`), and lazy `Profiler` 2-tier `256x144` RGB8 3,600-frame thumbnail ring (`0 B` idle, **`96.2–96.3 MiB <= 110 MiB`**, freed on `Clear`, `c2e4c7ea`, Plan 0193).
