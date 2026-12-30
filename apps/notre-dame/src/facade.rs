@@ -5,7 +5,8 @@
 //! Transept Rose gables (`Plan 0177 Phase 3`, `Plan 0222 Phase 1`).
 
 pub use crate::towers::{
-    BELFRY_SPLAY_DEPTH, STAIR_TOP_Z, STAIR_TURN_Z, STAIR_X_HI, STAIR_X_LO, STAIR_Y_HI, STAIR_Y_LO,
+    BELFRY_SPLAY_DEPTH, CHIMERA_EAST_OVERLOOK_YS, CHIMERA_PEDESTAL_TOP_Z, CHIMERA_WEST_YS,
+    STAIR_TOP_Z, STAIR_TURN_Z, STAIR_X_HI, STAIR_X_LO, STAIR_Y_HI, STAIR_Y_LO, chimera_pedestal_at,
     north_tower_stair_at, quatrefoil_balustrade_air, upper_bell_tower_at,
 };
 
@@ -19,8 +20,12 @@ use crate::plan::{
     TOWER_TOP_Z, TRANSEPT_INNER_Y, TRANSEPT_OUTER_Y, VAULT_CROWN_Z, WEST_INNER_X,
     WEST_MASSIF_END_X, WEST_OUTER_X,
 };
+use crate::roof::quatrefoil_oculus_at;
 use crate::tracery::{ROSE_CENTER_Z, rose_tracery_at};
 use svet_world::{AIR, MaterialId};
+
+/// Top elevation of the standing stone statues crowning the North and South Transept gables (`39.30 m`).
+pub const TRANSEPT_GABLE_STATUE_TOP_Z: i32 = 786;
 
 /// Recessed carved circular trefoil spandrel medallion of radius `r` at local `(du, dv)`.
 #[inline]
@@ -559,6 +564,9 @@ pub fn west_facade_upper_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Op
         if z > TOWER_TOP_Z + pad {
             return None;
         }
+        if let Some(m) = chimera_pedestal_at(x, y, z, pad, rows) {
+            return Some(m);
+        }
         if z < 948 + pad && ((4 - pad..18 + pad).contains(&x) || (82 - pad..96 + pad).contains(&x))
         {
             if pad == 0
@@ -656,7 +664,7 @@ pub fn transept_rose_facade_at(
 ) -> Option<MaterialId> {
     let ay = y.abs();
     if z < GROUND_STORY_TOP_Z
-        || z > 760 + pad
+        || z > TRANSEPT_GABLE_STATUE_TOP_Z + pad
         || !(CROSSING_START_X - 28 - pad..CROSSING_END_X + 28 + pad).contains(&x)
         || !(TRANSEPT_INNER_Y - pad..TRANSEPT_OUTER_Y + 12 + pad).contains(&ay)
     {
@@ -664,6 +672,14 @@ pub fn transept_rose_facade_at(
     }
 
     let ux = (x - CROSSING_MID_X).abs();
+    if z > 748 + pad {
+        let on_pedestal = z <= 756 + pad
+            && ux <= 4 + pad
+            && (TRANSEPT_OUTER_Y - 12 - pad..TRANSEPT_OUTER_Y - 1 + pad).contains(&ay);
+        let on_statue = ux <= 3 + pad
+            && (TRANSEPT_OUTER_Y - 10 - pad..TRANSEPT_OUTER_Y - 3 + pad).contains(&ay);
+        return (on_pedestal || on_statue).then_some(rows.trim);
+    }
     if ux >= 136 - pad && ux <= 164 + pad && ay <= TRANSEPT_OUTER_Y + 10 + pad {
         if z < 680 {
             if pad == 0 {
@@ -696,16 +712,17 @@ pub fn transept_rose_facade_at(
         if z > gable_top {
             return None;
         }
-        let r2_oc = ux * ux + (z - 700) * (z - 700);
-        if pad == 0 && r2_oc < 16 * 16 {
-            return Some(AIR);
-        }
-        if z >= gable_top - 6 || r2_oc <= 21 * 21 {
+        if z >= gable_top - 6 {
             return Some(rows.trim);
         }
+        let depth = (TRANSEPT_OUTER_Y - 1 - ay).max(0);
+        if let Some(m) =
+            quatrefoil_oculus_at(x - CROSSING_MID_X, z - 702, (7, 7), (depth, 10), pad, rows)
+        {
+            return Some(m);
+        }
         if pad == 0 {
-            let skin_d = (TRANSEPT_OUTER_Y - 1 - ay).max(0);
-            return Some(ashlar_skin_at(x, y, z, skin_d, z >= gable_top - 9, rows));
+            return Some(ashlar_skin_at(x, y, z, depth, z >= gable_top - 9, rows));
         }
         return Some(rows.ashlar);
     }

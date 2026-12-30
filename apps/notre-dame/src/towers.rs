@@ -28,6 +28,41 @@ pub const STAIR_TURN_Z: i32 = 96;
 pub const BELFRY_SPLAY_DEPTH: i32 = 36;
 const BELFRY_WALL_T: i32 = 44;
 
+/// Top elevation of the stepped foliate stone pedestals carrying the *Galerie des Chimeres* statues.
+pub const CHIMERA_PEDESTAL_TOP_Z: i32 = CHIMERA_GALLERY_Z + 34;
+/// Western balustrade `y` stations of the `12` *Galerie des Chimeres* pedestals.
+pub const CHIMERA_WEST_YS: [i32; 12] =
+    [-320, -240, -160, -104, -52, 0, 52, 104, 160, 240, 310, 360];
+/// North Tower inner-east gallery corner `y` stations for *Le Stryge* (`106`) and winged chimera (`125`).
+pub const CHIMERA_EAST_OVERLOOK_YS: [i32; 2] = [106, 125];
+
+/// Evaluates the projecting stepped moulded stone pedestals with carved foliate friezes
+/// (`z in [936, 954)`) supporting the *Galerie des Chimeres* statues (`Plan 0222 Phase 2`).
+#[inline]
+pub fn chimera_pedestal_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<MaterialId> {
+    if !(936..CHIMERA_PEDESTAL_TOP_Z + pad).contains(&z) {
+        return None;
+    }
+    let step = ((z - 936).clamp(0, 16)) / 2; // corbel flares outward by 0..=8 voxels
+    for py in CHIMERA_WEST_YS {
+        if (y - py).abs() <= 9 + pad && (4 - step - pad..18 + pad).contains(&x) {
+            if pad == 0 && (942..949).contains(&z) && x <= 6 - step / 2 && ((x + y + z) & 3 == 0) {
+                return Some(rows.soffit_patina);
+            }
+            return Some(rows.trim);
+        }
+    }
+    for py in CHIMERA_EAST_OVERLOOK_YS {
+        if y < 132 + pad && (y - py).abs() <= 8 + pad && (82 - pad..97 + step + pad).contains(&x) {
+            if pad == 0 && (942..949).contains(&z) && x >= 94 + step / 2 && ((x + y + z) & 3 == 0) {
+                return Some(rows.soffit_patina);
+            }
+            return Some(rows.trim);
+        }
+    }
+    None
+}
+
 /// Pierced Gothic quatrefoil / diagonal-cross (`XXXX`) balustrade aperture test inside a
 /// `16 x 16` voxel bay `(along, dz in 0..16)`.
 #[inline]
@@ -340,6 +375,9 @@ pub fn upper_bell_tower_at(
     }
     if z > TOWER_TOP_Z + pad {
         return None;
+    }
+    if let Some(m) = chimera_pedestal_at(x, y, z, pad, rows) {
+        return Some(m);
     }
     if let Some(m) = tower_corner_gargoyle_at([x, y, z], x_hi, (y_lo, y_hi), pad, rows) {
         return Some(m);

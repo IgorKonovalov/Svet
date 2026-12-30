@@ -124,9 +124,9 @@ pub const TOURELLE_TOP_Z: i32 = 1422;
 pub const FLECHE_TOP_Z: i32 = 1920;
 
 /// Conservative 3D bounding box `[min, max]` (inclusive) enclosing all cathedral masonry,
-/// pitched lead roof and `96 m` crossing *fleche*.
+/// `40`-voxel buttress gargoyles, pitched lead roof and `96 m` crossing *fleche*.
 pub const CATHEDRAL_MIN: [i32; 3] = [-32, -576, -24];
-pub const CATHEDRAL_MAX: [i32; 3] = [2672, 592, 1940];
+pub const CATHEDRAL_MAX: [i32; 3] = [2688, 596, 1940];
 
 /// Architectural zone of a longitudinal bay in [`BAYS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

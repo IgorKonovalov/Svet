@@ -407,9 +407,12 @@ fn metallic_lead_roof_batten_seams_cresting_and_watertight_enclosure_outside_dor
     // 5. Chunk-vs-point soundness across roof, ridge cresting, dormer and gutter chunks:
     let mut chunk = Chunk::uniform(AIR);
     for coord in [
+        ChunkCoord([2, 0, 11]), // West Nave Gable recessed quatrefoil oculus (`z = 704..768`)
+        ChunkCoord([2, 0, 14]), // West Nave Gable standing ridge-apex statue (`z = 896..960`)
         ChunkCoord([7, -2, 11]), // South dormer lucarne + batten roof (`x = 448..512`, `z = 704..768`)
         ChunkCoord([7, 0, 13]),  // Ridge cresting (*faitage*, `z = 832..896`)
         ChunkCoord([8, 2, 10]),  // North parapet gutter + eave (`z = 640..704`)
+        ChunkCoord([9, 8, 8]),   // North flying-buttress 40-voxel gargoyle spout + tabernacle
         ChunkCoord([22, 0, 13]), // Crossing cruciform valley & ridge cresting
     ] {
         src.chunk(coord, &mut chunk);
@@ -990,4 +993,113 @@ fn coarse_chunk_l1_to_l3_roof_parapets_buttresses_and_west_towers_have_zero_gaps
         assert_coarse_west_towers_sealed(&src, level);
     }
     assert_coarse_l1_flyers_sealed(&src);
+}
+
+/// Plan 0222 Phase 2 Done-when (a) and (d):
+/// - West Nave Gable (`x in [156, 166)`) carries a 4-lobed recessed quatrefoil oculus and a
+///   standing stone statue crowning its ridge apex (`z > ROOF_RIDGE_Z`) without roof leaks.
+/// - Flying-buttress uprights carry open 4-post pinnacle tabernacle arches, a central statue,
+///   and `40`-voxel (`>= 36`-voxel) projecting gargoyle waterspouts at `pad == 0`.
+/// - North Choir flank carries the gabled crimson-and-gilt *Porte Rouge*.
+#[test]
+fn west_gable_quatrefoil_oculus_apex_statue_buttress_tabernacles_gargoyles_and_porte_rouge() {
+    use notre_dame::buttresses::{FLYER_INNER_Y, GARGOYLE_SPOUT_LEN};
+    use notre_dame::roof::{WEST_GABLE_OCULUS_Z, WEST_GABLE_STATUE_TOP_Z};
+
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // (a) West Nave Gable (`x in [156, 166)`): 8-voxel recessed 4-lobed quatrefoil oculus
+    // centered at `(y = 0, z = 762)` backed by weather slate at `x in 164..166`, with 4 diagonal
+    // projecting stone cusps at `(±11, 762 ± 11)`.
+    for &(ly, lz) in &[
+        (0, WEST_GABLE_OCULUS_Z),
+        (0, WEST_GABLE_OCULUS_Z + 16),
+        (0, WEST_GABLE_OCULUS_Z - 16),
+        (16, WEST_GABLE_OCULUS_Z),
+        (-16, WEST_GABLE_OCULUS_Z),
+    ] {
+        for x in 156..162 {
+            assert_eq!(
+                src.material([x, ly, lz]),
+                AIR,
+                "West Gable quatrefoil oculus lobe ({ly}, {lz}) not recessed at x={x}"
+            );
+        }
+        assert_eq!(
+            src.material([163, ly, lz]),
+            rows.slate,
+            "West Gable quatrefoil oculus must carry watertight slate backing at x=163"
+        );
+    }
+    for &(cy, cz) in &[
+        (11, WEST_GABLE_OCULUS_Z + 11),
+        (-11, WEST_GABLE_OCULUS_Z + 11),
+        (11, WEST_GABLE_OCULUS_Z - 11),
+        (-11, WEST_GABLE_OCULUS_Z - 11),
+    ] {
+        assert!(
+            rows.is_stone(src.material([158, cy, cz])),
+            "West Gable quatrefoil diagonal cusp missing at ({cy}, {cz})"
+        );
+    }
+
+    // Standing stone statue crowning the West Nave Gable peak (`z = 867..=910 > ROOF_RIDGE_Z`):
+    const {
+        assert!(WEST_GABLE_STATUE_TOP_Z > ROOF_RIDGE_Z + 30);
+    }
+    for z in ROOF_RIDGE_Z + 1..=WEST_GABLE_STATUE_TOP_Z {
+        assert!(
+            rows.is_stone(src.material([160, 0, z])),
+            "West Gable ridge-apex statue broken at z={z}"
+        );
+    }
+    assert_eq!(src.material([160, 0, WEST_GABLE_STATUE_TOP_Z + 1]), AIR);
+
+    // North & South Transept gables also carry recessed quatrefoil oculi and apex statues:
+    for sign in [-1, 1] {
+        assert_eq!(src.material([CROSSING_MID_X, sign * 530, 702]), AIR);
+        assert_eq!(src.material([CROSSING_MID_X, sign * 525, 770]), rows.trim);
+    }
+
+    // (d) Flying-buttress open pinnacle tabernacles (`z = 564`) and `40`-voxel (`>= 36`)
+    // projecting gargoyle waterspouts (`d = 365..=404`, `z = 534`):
+    const {
+        assert!(GARGOYLE_SPOUT_LEN >= 36);
+    }
+    for &(px, sign) in &[(576, 1), (576, -1), (1784, 1)] {
+        let cy = centerline_y(px);
+        let tab_y = cy + sign * (FLYER_INNER_Y + 332);
+        // Central saint statue inside open tabernacle + 4 corner posts + open arches on all 4 sides:
+        assert_eq!(src.material([px, tab_y, 564]), rows.trim);
+        assert_eq!(src.material([px + 6, tab_y, 564]), AIR);
+        assert_eq!(src.material([px - 6, tab_y, 564]), AIR);
+        assert_eq!(src.material([px, tab_y + sign * 8, 564]), AIR);
+        assert_eq!(src.material([px, tab_y - sign * 8, 564]), AIR);
+        assert_eq!(src.material([px + 9, tab_y + sign * 12, 564]), rows.trim);
+
+        // Projecting gargoyle waterspout jutting `40` voxels beyond `d = 364`:
+        let mut spout_len = 0;
+        for d in 365..=404 {
+            let gy = cy + sign * (FLYER_INNER_Y + d);
+            if src.material([px, gy, 534]) != AIR {
+                spout_len += 1;
+            }
+        }
+        assert!(
+            spout_len >= 36,
+            "buttress at x={px} sign={sign} gargoyle spout projected only {spout_len} voxels (< 36)"
+        );
+        // Open rainwater gutter groove along top of spout (`z = 537`):
+        assert_eq!(
+            src.material([px, cy + sign * (FLYER_INNER_Y + 385), 537]),
+            AIR
+        );
+    }
+
+    // North Choir *Porte Rouge* (`x = 1841`, `tdy > 0`): crocketed gable + closed crimson/gilt doors:
+    let cy_pr = centerline_y(1841);
+    assert_eq!(src.material([1841, cy_pr + 495, 174]), rows.trim);
+    assert_eq!(src.material([1841, cy_pr + 476, 40]), rows.gilt);
+    assert_eq!(src.material([1845, cy_pr + 476, 40]), rows.velvet);
 }

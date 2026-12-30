@@ -1,17 +1,19 @@
-//! Two-tier `15.0 m`-span (`300`-voxel) Gothic flying buttresses, outer buttress uprights
-//! and crocketed stone pinnacles along the Nave, Choir and radiating Chevet (`ADR-0132`,
-//! `Plan 0177 Phase 3`).
+//! Two-tier `15.0 m`-span (`300`-voxel) Gothic flying buttresses, outer buttress uprights,
+//! `40`-voxel (`2.00 m`) projecting channeled stone gargoyle waterspouts, and open-arched
+//! crocketed pinnacle tabernacles along the Nave, Choir and radiating Chevet (`ADR-0132`,
+//! `Plan 0177 Phase 3`, `Plan 0222 Phase 2`).
 //!
 //! Structural flyer thicknesses expand analytically by `pad = cell_edge / 2` during
 //! `coarse_chunk` evaluation so every `15 m` flying-buttress arch remains unbroken across
 //! clip levels `1..3` (`e = 2, 4, 8`).
 
 use crate::Rows;
+use crate::ashlar::ashlar_skin_at;
 use crate::plan::{
     APSE_CX, APSE_CY, CHOIR_END_X, CROSSING_END_X, CROSSING_START_X, GROUND_STORY_TOP_Z,
     NAVE_START_X, PIER_XS,
 };
-use svet_world::MaterialId;
+use svet_world::{AIR, MaterialId};
 
 /// Inner clerestory wall anchor half-distance (`144` voxels = `7.20 m` from centerline).
 pub const FLYER_INNER_Y: i32 = 144;
@@ -23,6 +25,11 @@ const _: () = assert!(FLYER_SPAN_VOXELS == 300, "15.00 m flying buttress span");
 
 /// Top finial elevation of the crocketed outer buttress pinnacles (`34.40 m`).
 pub const PINNACLE_TOP_Z: i32 = 688;
+/// Outward projection in `5 cm` voxels of the channeled stone gargoyle waterspouts beyond
+/// the `d = 364` upper buttress upright face (`40` voxels = `2.00 m`, `d in 364..=404`).
+pub const GARGOYLE_SPOUT_LEN: i32 = 40;
+/// Maximum outward reach `d` from [`FLYER_INNER_Y`] including the `40`-voxel gargoyle spout.
+pub const BUTTRESS_MAX_D: i32 = 364 + GARGOYLE_SPOUT_LEN;
 
 /// Eight radial Q14 unit vectors `(cos theta, sin theta)` around the eastern semicircular
 /// Chevet (`-76 deg .. +76 deg`) carrying radiating `15 m` flying buttresses and pinnacles.
@@ -37,22 +44,133 @@ const CHEVET_FLYER_RAYS_Q14: [[i32; 2]; 8] = [
     [3921, 15908],
 ];
 
-/// Evaluates the 2D profile `(d_outward, z)` of a two-tier `15 m` flying buttress + outer
-/// upright pier + crocketed Gothic pinnacle (`d_outward` measured outward from `0` at the
-/// clerestory wall `144` to `300` at the outer upright inner face `444`, and `300..392` across
-/// the upright pier and pinnacle).
+/// Evaluates the `40`-voxel (`2.00 m`) projecting channeled stone gargoyle waterspout at
+/// gutter level (`d in [365, 404]`, `z in [526, 540)`, `pad == 0`, Photo `02`).
 #[inline]
-fn flyer_profile_at(d: i32, thick_u: i32, z: i32, pad: i32, rows: &Rows) -> Option<MaterialId> {
-    if d < 0 || d > 396 + pad || z < 0 || z > PINNACLE_TOP_Z + pad {
+fn buttress_gargoyle_spout_at(d: i32, thick_u: i32, z: i32, rows: &Rows) -> Option<MaterialId> {
+    if !(365..=BUTTRESS_MAX_D).contains(&d) || !(526..540).contains(&z) || thick_u > 3 {
+        return None;
+    }
+    // Moulded corbel bracket (`d in [365, 376]`):
+    if d <= 376 {
+        if z < 526 + (d - 365) / 3 || z >= 538 {
+            return None;
+        }
+        return Some(if z <= 529 {
+            rows.soffit_patina
+        } else {
+            rows.trim
+        });
+    }
+    // Slender channeled waterspout neck & sculpted gargoyle head (`d in [377, 404]`):
+    let head = d >= 396;
+    let max_u = if head { 3 } else { 2 };
+    if thick_u > max_u {
+        return None;
+    }
+    let z_lo = if head { 529 } else { 531 };
+    let z_hi = if head { 539 } else { 538 };
+    if !(z_lo..z_hi).contains(&z) {
+        return None;
+    }
+    // Top rainwater channel groove and open gargoyle mouth at `pad == 0`:
+    if thick_u == 0 && ((z == 537 && d < 400) || (head && z == 533 && d >= 400)) {
+        return Some(AIR);
+    }
+    Some(if z == z_lo {
+        rows.soffit_patina
+    } else {
+        rows.trim
+    })
+}
+
+/// Evaluates the open-arched Gothic pinnacle tabernacle (`z in [544, 604)`) and crocketed
+/// spire finial (`z in [604, 688]`) crowning each outer buttress upright (`d ~ 332`).
+#[inline]
+fn pinnacle_tabernacle_at(
+    d: i32,
+    thick_u: i32,
+    z: i32,
+    pad: i32,
+    rows: &Rows,
+) -> Option<MaterialId> {
+    let pd = (d - 332).abs();
+    // 1. Open 4-post pinnacle tabernacle niche (`z in [544, 604)`, Photo `02`):
+    if z < 604 {
+        if pd > 15 + pad || thick_u > 11 + pad {
+            return None;
+        }
+        if pad > 0 || z < 550 {
+            return Some(rows.trim);
+        }
+        // 4 crocketed triangular gablets crowning the tabernacle arches (`z in [586, 604)`):
+        if z >= 586 {
+            let gable_d = 604 - thick_u * 2;
+            let gable_u = 604 - (pd * 6) / 5;
+            if z <= gable_d.max(gable_u) {
+                return Some(if z < 590 && pd < 11 && thick_u < 8 {
+                    rows.soffit_patina
+                } else {
+                    rows.trim
+                });
+            }
+            return None;
+        }
+        // Central sculpted saint statue silhouette standing inside the open tabernacle:
+        if pd <= 3 && thick_u <= 3 && z < 582 {
+            return Some(rows.trim);
+        }
+        // 4 corner colonnette shafts (`pd >= 11 && thick_u >= 8`):
+        if pd >= 11 && thick_u >= 8 {
+            return Some(rows.trim);
+        }
+        // Pointed Gothic tabernacle arch heads on all 4 faces (`z in [574, 586)`):
+        let arch_front = 586 - thick_u * 2;
+        let arch_side = 586 - (pd * 3) / 2;
+        if (pd >= 11 && z >= arch_front) || (thick_u >= 8 && z >= arch_side) {
+            return Some(if z < 580 {
+                rows.soffit_patina
+            } else {
+                rows.trim
+            });
+        }
+        return Some(AIR);
+    }
+
+    // 2. Tapered crocketed spire finial (`z in [604, 688 + pad]`):
+    let h = z - 604;
+    let max_h = (PINNACLE_TOP_Z - 604 + pad).max(1);
+    let allow_r = ((14 * (max_h - h)) / max_h).max(2) + pad;
+    let crocket = if pad == 0 && h % 14 < 3 { 2 } else { 0 };
+    (pd <= allow_r + crocket && thick_u <= allow_r + crocket).then_some(rows.trim)
+}
+
+/// Evaluates the 2D profile `(d_outward, z)` of a two-tier `15 m` flying buttress + outer
+/// upright pier + `40`-voxel gargoyle spout + open pinnacle tabernacle.
+#[inline]
+fn flyer_profile_at(
+    (x, y): (i32, i32),
+    d: i32,
+    thick_u: i32,
+    z: i32,
+    pad: i32,
+    rows: &Rows,
+) -> Option<MaterialId> {
+    if d < 0 || d > BUTTRESS_MAX_D + pad || z < 0 || z > PINNACLE_TOP_Z + pad {
         return None;
     }
 
-    // 1. Outer stepped buttress upright pier (`d in [300, 392]`, i.e., `|dy| in [444, 536]`)
-    // and tapered crocketed Gothic pinnacle (`z in [544, 688]`).
+    // Projecting `40`-voxel stone gargoyle waterspout (`d in [365, 404]`, `pad == 0`):
+    if pad == 0
+        && d > 364
+        && (526..540).contains(&z)
+        && let Some(m) = buttress_gargoyle_spout_at(d, thick_u, z, rows)
+    {
+        return Some(m);
+    }
+
+    // 1. Outer stepped buttress upright pier (`d in [300, 392]`) and pinnacle (`z in [544, 688]`).
     if d >= FLYER_SPAN_VOXELS - pad {
-        // Below `z = 236`, avoid overlapping the chapel interior (`|dy| < 464`, i.e., `d < 320`):
-        // below `z = 236` the exterior pier projects outward from the outer chapel wall (`d >= 340`),
-        // then steps inward over the solid chapel transverse wall roof at `z >= 236` to `d = 300`!
         let min_d = if z < GROUND_STORY_TOP_Z {
             344 - pad
         } else {
@@ -65,74 +183,58 @@ fn flyer_profile_at(d: i32, thick_u: i32, z: i32, pad: i32, rows: &Rows) -> Opti
         } else {
             364 + pad
         };
-        if d < min_d || d > max_d {
+        if z >= 544 {
+            return pinnacle_tabernacle_at(d, thick_u, z, pad, rows);
+        }
+        if d < min_d || d > max_d || thick_u > 12 + pad {
             return None;
         }
-        let pier_half_w = 12 + pad;
-        if thick_u > pier_half_w {
-            return None;
+        if z < 24 || (254..262).contains(&z) || (414..422).contains(&z) {
+            return Some(rows.plinth);
         }
-
-        if z < 544 {
-            if z < 24 || (254..262).contains(&z) || (414..422).contains(&z) {
-                return Some(rows.plinth);
-            }
-            if (536..544).contains(&z) {
-                return Some(rows.trim);
-            }
-            return Some(rows.ashlar);
-        }
-
-        // Tapered crocketed Gothic stone pinnacle (`z in [544, 688 + pad]`) centered at `d = 330`:
-        let h = (z - 544).max(0);
-        let max_h = (PINNACLE_TOP_Z - 544 + pad).max(1);
-        let allow_r = ((16 * (max_h - h)) / max_h).max(2) + pad;
-        let pd = (d - 330).abs();
-        // Crocket buds projecting 2 voxels every 18 voxels up the spire edges:
-        let crocket = if h % 18 < 4 { 2 } else { 0 };
-        if pd <= allow_r + crocket && thick_u <= allow_r + crocket {
+        if (536..544).contains(&z) {
             return Some(rows.trim);
         }
-        return None;
+        if pad == 0 {
+            let skin_d = (max_d - d).min(12 - thick_u).max(0);
+            let sheltered =
+                (251..254).contains(&z) || (411..414).contains(&z) || (532..536).contains(&z);
+            return Some(ashlar_skin_at(x, y, z, skin_d, sheltered, rows));
+        }
+        return Some(rows.ashlar);
     }
 
     // 2. Two-tier `300`-voxel (`15.00 m`) flying-buttress arches leaping over tribune & chapel roofs!
-    if z < GROUND_STORY_TOP_Z {
+    if z < GROUND_STORY_TOP_Z || thick_u > 7 + pad {
         return None;
     }
-    let flyer_half_w = 7 + pad;
-    if thick_u > flyer_half_w {
-        return None;
-    }
-
-    // Graceful upward Gothic arch camber (`0` at `d = 0` and `d = 300`, `+38` voxels at mid-span).
     let dc = d.clamp(0, FLYER_SPAN_VOXELS);
     let camber = (dc * (FLYER_SPAN_VOXELS - dc)) / 590;
 
-    // Lower flyer arch: springs at `(d = 300, z = 344)` -> meets clerestory shaft at `(d = 0, z = 496)`.
     let lo_1 = 496 - (dc * 152) / FLYER_SPAN_VOXELS + camber;
     let hi_1 = lo_1 + 14;
     if z >= lo_1 - pad && z <= hi_1 + pad {
-        return Some(if z >= hi_1 - 3 {
-            rows.trim
-        } else {
-            rows.ashlar
-        });
+        if z >= hi_1 - 3 {
+            return Some(rows.trim);
+        }
+        if pad == 0 && z <= lo_1 + 1 {
+            return Some(rows.soffit_patina);
+        }
+        return Some(rows.ashlar);
     }
 
-    // Upper flyer arch: springs at `(d = 300, z = 464)` -> braces high vault thrust at `(d = 0, z = 628)`.
     let lo_2 = 628 - (dc * 164) / FLYER_SPAN_VOXELS + camber;
     let hi_2 = lo_2 + 14;
     if z >= lo_2 - pad && z <= hi_2 + pad {
-        return Some(if z >= hi_2 - 3 {
-            rows.trim
-        } else {
-            rows.ashlar
-        });
+        if z >= hi_2 - 3 {
+            return Some(rows.trim);
+        }
+        if pad == 0 && z <= lo_2 + 1 {
+            return Some(rows.soffit_patina);
+        }
+        return Some(rows.ashlar);
     }
 
-    // Slender open stone tracery colonnettes connecting lower and upper flyers every `36` voxels
-    // (`pad == 0` detail so coarse clip cells keep clean two-tier parallel arches).
     if pad == 0 && z > hi_1 && z < lo_2 && thick_u <= 3 {
         let local = dc.rem_euclid(36);
         if (15..=20).contains(&local) || z >= lo_2 - 6 {
@@ -144,7 +246,8 @@ fn flyer_profile_at(d: i32, thick_u: i32, z: i32, pad: i32, rows: &Rows) -> Opti
 }
 
 /// Evaluates all straight Nave (`Bays 2..=8`), straight Choir (`Bays 10..=14`) and radial
-/// eastern Chevet two-tier `15 m` flying buttresses and pinnacles at `(x, y, z)`.
+/// eastern Chevet two-tier `15 m` flying buttresses, open pinnacle tabernacles and `40`-voxel
+/// gargoyle waterspouts at `(x, y, z)`.
 pub fn flying_buttresses_at(
     x: i32,
     y: i32,
@@ -158,19 +261,16 @@ pub fn flying_buttresses_at(
         return None;
     }
 
-    // 1. Straight Nave and Choir flying buttresses at pier stations (skipping the Transept arms:
-    // `1,276` and `1,556` sit against the projecting Transept walls, so flyers stand on
-    // `px in {296, 436, 576, 716, 856, 996, 1136}` and `{1670, 1784, 1898, 2012, 2126}`).
     if (NAVE_START_X - 16 - pad..CHOIR_END_X + 16 + pad).contains(&x) {
         let d = tdy.abs() / 2 - FLYER_INNER_Y;
-        if d >= 0 && d <= 396 + pad {
+        if d >= 0 && d <= BUTTRESS_MAX_D + pad {
             for &px in &PIER_XS[1..] {
                 if px == CROSSING_START_X || px == CROSSING_END_X {
                     continue;
                 }
                 let ux = (x - px).abs();
                 if ux <= 12 + pad
-                    && let Some(m) = flyer_profile_at(d, ux, z, pad, rows)
+                    && let Some(m) = flyer_profile_at((x, y), d, ux, z, pad, rows)
                 {
                     return Some(m);
                 }
@@ -178,11 +278,10 @@ pub fn flying_buttresses_at(
         }
     }
 
-    // 2. Radiating Chevet `15 m` flying buttresses & pinnacles around `(APSE_CX, APSE_CY)`.
     if x >= APSE_CX - pad {
         let r = two_r / 2;
         let d = r - FLYER_INNER_Y;
-        if d >= 0 && d <= 396 + pad {
+        if d >= 0 && d <= BUTTRESS_MAX_D + pad {
             let dx = x - APSE_CX;
             let dy = y - APSE_CY;
             for [ux_q, uy_q] in CHEVET_FLYER_RAYS_Q14 {
@@ -195,7 +294,7 @@ pub fn flying_buttresses_at(
                     .abs()
                     >> 14) as i32;
                 if perp <= 12 + pad
-                    && let Some(m) = flyer_profile_at(d, perp, z, pad, rows)
+                    && let Some(m) = flyer_profile_at((x, y), d, perp, z, pad, rows)
                 {
                     return Some(m);
                 }

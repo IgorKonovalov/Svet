@@ -9,9 +9,8 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::Rows;
-use crate::plan::{
-    CENTRAL_PORTAL_Y, CHIMERA_GALLERY_Z, NORTH_PORTAL_Y, SOUTH_PORTAL_Y, SOUTH_TOWER_Y_LO,
-};
+use crate::facade::{CHIMERA_EAST_OVERLOOK_YS, CHIMERA_PEDESTAL_TOP_Z, CHIMERA_WEST_YS};
+use crate::plan::{CENTRAL_PORTAL_Y, NORTH_PORTAL_Y, SOUTH_PORTAL_Y, SOUTH_TOWER_Y_LO};
 use svet_assets::{Slot, VoxFile, VoxMap, VoxModel};
 use svet_world::{Prefab, Rot, VoxelCoord};
 
@@ -302,28 +301,40 @@ pub fn manifest(rows: &Rows) -> SculptureManifest {
     // 3. `16` verdigris-copper *fleche* apostles & evangelists along the 4 diagonal ridges.
     let fleche_apostles = crate::fleche::apostle_placements(&lib);
 
-    // 4. `12` Chimera Gallery gargoyles & Stryx perched on the western balustrade (`x < 18`,
-    // `z = 946`, leaving the `x in [18, 82)` sky-bridge walkway unobstructed).
-    let chimera_ys = [-320, -240, -160, -104, -52, 0, 52, 104, 160, 240, 310, 360];
-    let chimeras = chimera_ys
+    // 4. `14` *Galerie des Chimeres* statues perched on stepped foliate stone pedestals
+    // (`CHIMERA_PEDESTAL_TOP_Z = 954`, leaving the `x in [18, 82)` sky-bridge walkway open):
+    // `12` along the western balustrade overlooking the Parvis plus *Le Stryge* (`y = 106`)
+    // and its winged horned companion (`y = 125`) at the North Tower east gallery corner
+    // looking east past the Nave West Gable toward Viollet-le-Duc's *fleche* (Photo `04`).
+    let mut chimeras: Vec<(Arc<Prefab>, VoxelCoord, Rot)> = CHIMERA_WEST_YS
         .into_iter()
         .enumerate()
         .map(|(i, y)| {
             if i % 2 == 0 {
                 (
                     Arc::clone(&lib.chimera_stryx),
-                    VoxelCoord([-4, y - 8, CHIMERA_GALLERY_Z + 26]),
+                    VoxelCoord([-4, y - 8, CHIMERA_PEDESTAL_TOP_Z]),
                     Rot::IDENTITY,
                 )
             } else {
                 (
                     Arc::clone(&lib.chimera_gargoyle),
-                    VoxelCoord([-8, y - 7, CHIMERA_GALLERY_Z + 26]),
+                    VoxelCoord([-8, y - 7, CHIMERA_PEDESTAL_TOP_Z]),
                     Rot::IDENTITY,
                 )
             }
         })
         .collect();
+    chimeras.push((
+        Arc::clone(&lib.chimera_stryx),
+        VoxelCoord([83, CHIMERA_EAST_OVERLOOK_YS[0] - 8, CHIMERA_PEDESTAL_TOP_Z]),
+        rot_180(),
+    ));
+    chimeras.push((
+        Arc::clone(&lib.chimera_gargoyle),
+        VoxelCoord([82, CHIMERA_EAST_OVERLOOK_YS[1] - 7, CHIMERA_PEDESTAL_TOP_Z]),
+        rot_180(),
+    ));
 
     // 5. Liturgical furnishings (Cavaille-Coll organ, 10 choir stalls, high altar Pieta,
     // 12 candlelit chandeliers, 6 sanctuary votive stands).

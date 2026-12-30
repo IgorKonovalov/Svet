@@ -70,11 +70,11 @@ fn vox_prefabs_under_5_mib_shared_arc_reuse_under_16_mib_ram_and_shots_in_air() 
         "16 fleche apostles/evangelists must reuse shared Arc<Prefab>s"
     );
 
-    assert_eq!(m.chimeras.len(), 12);
+    assert_eq!(m.chimeras.len(), 14);
     assert_eq!(
         unique_ptrs(&m.chimeras),
         2,
-        "12 Chimera Gallery gargoyles/stryx must reuse shared Arc<Prefab>s"
+        "14 Chimera Gallery gargoyles/stryx must reuse shared Arc<Prefab>s"
     );
 
     assert_eq!(m.organ.len(), 1);
@@ -104,8 +104,8 @@ fn vox_prefabs_under_5_mib_shared_arc_reuse_under_16_mib_ram_and_shots_in_air() 
         "runtime Prefab RAM ({runtime_ram} B) must be < 16 MiB"
     );
 
-    // 4. Phase 2 shots (`organ`, `chimeras`, `choir`) resolve and stand in unobstructed AIR.
-    for name in ["organ", "chimeras", "choir"] {
+    // 4. Phase 2 shots (`organ`, `chimeras`, `chimera-roof`, `colonnade`, `choir`) resolve and stand in AIR.
+    for name in ["organ", "chimeras", "chimera-roof", "colonnade", "choir"] {
         let s = shot(name).unwrap_or_else(|| panic!("missing shot `{name}`"));
         assert_eq!(
             src.material(s.eye),
@@ -236,5 +236,149 @@ fn fleche_16_statues_carry_metallic_verdigris_and_choir_candles_emit_warm_light(
     assert!(
         marble_hits >= 40,
         "High Altar & marble Pieta missing in Apse sanctuary (hits={marble_hits})"
+    );
+}
+
+/// Plan 0222 Phase 2 Done-when (b) and (c):
+/// - Top SE *flèche* Apostle (`(sx, sy) = (1, -1)`, `z = 938`, St. Thomas) is rotated `180 deg`
+///   inward relative to the two lower SE Apostles (`z = 914` and `z = 890`).
+/// - *Le Stryge* stands on a moulded foliate stone pedestal at the North Tower gallery corner,
+///   framed in the forward view of `--shot chimera-roof` standing in `AIR`.
+#[test]
+fn st_thomas_turns_180_deg_toward_fleche_and_le_stryge_stands_on_north_tower_pedestal() {
+    use notre_dame::facade::{CHIMERA_EAST_OVERLOOK_YS, CHIMERA_PEDESTAL_TOP_Z};
+    use notre_dame::sculptures::{rot_90, rot_180, rot_270};
+
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+    let m = src.sculpture_manifest();
+
+    // (b) Locate the 3 SE-ridge Apostles (`x > CROSSING_MID_X, y < 0`, `z in {938, 914, 890}`)
+    // and the top NW-ridge Apostle (`x < CROSSING_MID_X, y > 0, z = 938`, facing NW).
+    let find_se_apostle = |target_z: i32| {
+        m.fleche_apostles
+            .iter()
+            .find(|(_, o, _)| o.0[0] > CROSSING_MID_X && o.0[1] < 0 && o.0[2] == target_z)
+            .unwrap_or_else(|| panic!("missing SE apostle at z={target_z}"))
+    };
+    let (_, st_origin, st_rot) = find_se_apostle(938);
+    let (_, _mid_origin, mid_rot) = find_se_apostle(914);
+    let (_, _low_origin, low_rot) = find_se_apostle(890);
+    let (_, nw_origin, nw_rot) = m
+        .fleche_apostles
+        .iter()
+        .find(|(_, o, _)| o.0[0] < CROSSING_MID_X && o.0[1] > 0 && o.0[2] == 938)
+        .expect("missing top NW apostle at z=938");
+
+    assert_eq!(*mid_rot, rot_270(), "middle SE apostle faces outward SE");
+    assert_eq!(*low_rot, rot_270(), "lower SE apostle faces outward SE");
+    assert_eq!(*nw_rot, rot_90(), "top NW apostle faces outward NW");
+    assert_eq!(
+        *st_rot,
+        rot_90(),
+        "top SE apostle (St. Thomas) must turn 180 deg inward (NW) toward the fleche"
+    );
+
+    // Above all lower apostles and lead ridges (`z in 962..984`, `dz in 24..46`), verify in
+    // evaluated 5 cm world voxels that St. Thomas on the SE ridge faces NW (matching `nw_origin`
+    // voxel-for-voxel and differing asymmetrically from 180-deg outward SE `(15 - dx, 15 - dy)`):
+    let verd_kind = |m: u16| -> u8 {
+        if m == rows.verdigris {
+            1
+        } else if m == rows.verdigris_dark {
+            2
+        } else {
+            0
+        }
+    };
+    let mut nw_matches = 0usize;
+    let mut outward_se_diffs = 0usize;
+    for dz in 24..46 {
+        for dy in 0..16 {
+            for dx in 0..16 {
+                let st_v =
+                    verd_kind(src.material([st_origin.0[0] + dx, st_origin.0[1] + dy, 938 + dz]));
+                let nw_v =
+                    verd_kind(src.material([nw_origin.0[0] + dx, nw_origin.0[1] + dy, 938 + dz]));
+                let outward_se_v = verd_kind(src.material([
+                    nw_origin.0[0] + (15 - dx),
+                    nw_origin.0[1] + (15 - dy),
+                    938 + dz,
+                ]));
+                assert_eq!(
+                    st_v, nw_v,
+                    "St. Thomas copper voxel must face inward NW toward spire at ({dx},{dy},{dz})"
+                );
+                nw_matches += 1;
+                if st_v != outward_se_v {
+                    outward_se_diffs += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        nw_matches > 3000 && outward_se_diffs >= 400,
+        "St. Thomas 180-deg turn must produce asymmetric front/back flip (diffs={outward_se_diffs})"
+    );
+
+    // (c) *Le Stryge* stands on a moulded foliate stone pedestal at the North Tower east gallery
+    // corner (`y = 106`), framed by `--shot chimera-roof` in `AIR`.
+    let stryge_y0 = CHIMERA_EAST_OVERLOOK_YS[0] - 8;
+    let has_corner_stryge = m.chimeras.iter().any(|(p, o, r)| {
+        Arc::ptr_eq(p, &m.library.chimera_stryx)
+            && o.0 == [83, stryge_y0, CHIMERA_PEDESTAL_TOP_Z]
+            && *r == rot_180()
+    });
+    assert!(
+        has_corner_stryge,
+        "Le Stryge missing at North Tower east gallery overlook corner"
+    );
+
+    // Pedestal beneath Le Stryge (`x in [84, 102), y in [100, 112), z in [942, 954)`):
+    let mut trim_vox = 0usize;
+    let mut patina_vox = 0usize;
+    for z in 942..CHIMERA_PEDESTAL_TOP_Z {
+        for y in 100..112 {
+            for x in 84..102 {
+                let pm = src.material([x, y, z]);
+                if pm == rows.trim {
+                    trim_vox += 1;
+                } else if pm == rows.soffit_patina {
+                    patina_vox += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        trim_vox > 800 && patina_vox > 20,
+        "moulded foliate pedestal missing beneath Le Stryge (trim={trim_vox}, patina={patina_vox})"
+    );
+
+    // Stamped Le Stryge limestone voxels sit directly above the pedestal (`z >= 954`):
+    let stryge_vox = (954..986)
+        .flat_map(|z| (99..113).flat_map(move |y| (84..104).map(move |x| [x, y, z])))
+        .filter(|&p| rows.is_stone(src.material(p)))
+        .count();
+    assert!(
+        stryge_vox > 400,
+        "Le Stryge statue voxels missing above North Tower pedestal (got {stryge_vox})"
+    );
+
+    // `--shot chimera-roof` stands in open AIR and looks east-southeast across Le Stryge toward
+    // the West Nave Gable and crossing fleche:
+    let s = shot("chimera-roof").expect("chimera-roof shot exists");
+    assert_eq!(src.material(s.eye), AIR);
+    let view = [
+        s.target[0] - s.eye[0],
+        s.target[1] - s.eye[1],
+        s.target[2] - s.eye[2],
+    ];
+    let to_stryge = [92 - s.eye[0], 106 - s.eye[1], 966 - s.eye[2]];
+    let dot = i64::from(view[0]) * i64::from(to_stryge[0])
+        + i64::from(view[1]) * i64::from(to_stryge[1])
+        + i64::from(view[2]) * i64::from(to_stryge[2]);
+    assert!(
+        dot > 0,
+        "--shot chimera-roof must face forward across Le Stryge"
     );
 }

@@ -442,15 +442,23 @@ pub fn apostle_placements(lib: &PrefabLibrary) -> Vec<(Arc<Prefab>, VoxelCoord, 
         (1, -1, rot_270()),
     ];
     // Three ascending Apostle tiers per diagonal ridge, seated solidly into the lead ridge.
+    // On the SE ridge `(sx, sy) = (1, -1)`, the top Apostle (`d = 34, z = 938`, Saint Thomas
+    // bearing Viollet-le-Duc's features) turns `180 deg` inward (`rot_90` vs outward `rot_270`)
+    // to admire the spire (`Plan 0222 Phase 2`).
     let apostle_steps = [(34, 938), (41, 914), (48, 890)];
     for (sx, sy, rot) in quads {
         for (d, z) in apostle_steps {
             let cx = CROSSING_MID_X + sx * d;
             let cy = sy * d;
+            let apostle_rot = if (sx, sy) == (1, -1) && z == 938 {
+                rot_90()
+            } else {
+                rot
+            };
             out.push((
                 Arc::clone(&lib.apostle),
                 VoxelCoord([cx - 8, cy - 8, z]),
-                rot,
+                apostle_rot,
             ));
         }
         // Winged Evangelist tetramorph symbol at the foot of each diagonal ridge (`d = 50, z = 866`).

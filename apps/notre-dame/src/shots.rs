@@ -7,8 +7,9 @@
 //! (`PARVIS_Z = -6` on the Parvis, `SEINE_WATER_Z = -110` on the Seine).
 
 /// Named shots available on `--source notre-dame`.
-pub const SHOT_NAMES: [&str; 14] = [
+pub const SHOT_NAMES: [&str; 16] = [
     "parvis",
+    "colonnade",
     "quai",
     "skyline",
     "nave",
@@ -21,6 +22,7 @@ pub const SHOT_NAMES: [&str; 14] = [
     "south-rose",
     "organ",
     "chimeras",
+    "chimera-roof",
     "choir",
 ];
 
@@ -43,6 +45,14 @@ pub fn shot(name: &str) -> Option<Shot> {
             name,
             eye: [-1180, -420, 124],
             target: [80, 16, 560],
+        },
+        // Telephoto West Front elevation (Reference Photo 01): frames the twin pointed
+        // double-lancet Grande Galerie tower colonnades, continuous pierced quatrefoil
+        // balustrade, 9.6 m West Rose + spandrel roundels, and 4-order belfry louvers.
+        "colonnade" => Shot {
+            name,
+            eye: [-580, 0, 780],
+            target: [24, 8, 860],
         },
         // Left Bank Quai de Montebello overlook looking north-east across the Petit Bras,
         // Pont au Double and south quay wall toward the two-tier 15 m flying buttresses.
@@ -127,6 +137,14 @@ pub fn shot(name: &str) -> Option<Shot> {
             name,
             eye: [52, 110, 962],
             target: [-6, -24, 962],
+        },
+        // North Tower inner gallery angle (Reference Photo 04): looks east past the winged
+        // chimera and Le Stryge on their stepped foliate pedestals toward the Nave West Gable
+        // quatrefoil oculus, standing ridge-apex statue, lead roof battens and 96 m fleche.
+        "chimera-roof" => Shot {
+            name,
+            eye: [58, 120, 974],
+            target: [340, 14, 892],
         },
         // West Choir axis looking east down the carved oak Stalles du Choeur, hanging
         // candlelit chandeliers, sanctuary votive racks, High Altar and marble Pieta.

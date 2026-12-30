@@ -7,6 +7,7 @@
 //! exceeding `44` voxels wide (`2.20 m`) by `50` voxels tall (`2.50 m`).
 
 use crate::Rows;
+use crate::ashlar::ashlar_skin_at;
 use crate::plan::{
     APSE_CX, APSE_CY, CHAPEL_CLEAR_A_HI, CHAPEL_DOOR_CROWN_Z, CHAPEL_DOOR_SPRING_Z,
     CHAPEL_WALL_A_HI, CHOIR_BAY_LEN, CHOIR_END_X, CHOIR_START_X, GROUND_STORY_TOP_Z, NAVE_BAY_LEN,
@@ -245,6 +246,76 @@ pub fn chapels() -> [ChapelSpec; CHAPEL_COUNT] {
     out
 }
 
+#[inline]
+fn outer_wall_stone(x: i32, y: i32, z: i32, skin_d: i32, pad: i32, rows: &Rows) -> MaterialId {
+    if z < 22 {
+        rows.plinth
+    } else if (22..26).contains(&z) || z >= GROUND_STORY_TOP_Z - 5 {
+        rows.trim
+    } else if pad == 0 {
+        ashlar_skin_at(x, y, z, skin_d, (227..231).contains(&z), rows)
+    } else {
+        rows.ashlar
+    }
+}
+
+/// Evaluates Pierre de Montreuil's c. 1270 gabled *Porte Rouge* on the North Choir outer
+/// flank (`x in [1,809, 1,873)`, `tdy in [944, 1,004)`, `z in [0, 180)`, `Plan 0222 Phase 2`).
+pub fn porte_rouge_at(
+    x: i32,
+    y: i32,
+    tdy: i32,
+    z: i32,
+    pad: i32,
+    rows: &Rows,
+) -> Option<MaterialId> {
+    const PORTE_ROUGE_X: i32 = 1841;
+    let ux = (x - PORTE_ROUGE_X).abs();
+    if !(944 - 2 * pad..1004 + 2 * pad).contains(&tdy)
+        || !(0..182 + pad).contains(&z)
+        || ux > 30 + pad
+    {
+        return None;
+    }
+    let gable_z = 178 - (ux * 74) / 30;
+    if z > gable_z + pad {
+        return None;
+    }
+    if z >= gable_z - 5 - pad {
+        return Some(rows.trim);
+    }
+    if pad == 0 && z >= gable_z - 7 && tdy >= 976 {
+        return Some(rows.soffit_patina);
+    }
+    let out_d = ((tdy - 960).max(0)) / 2;
+    let splay_half = 16 + out_d / 3;
+    if ux <= splay_half + 5 + pad {
+        let arch_z = 112 + out_d / 3 - (ux * 28) / splay_half.max(1);
+        if ux < splay_half - pad && z < arch_z - pad {
+            if tdy < 962 + 2 * pad {
+                if z < 76 {
+                    let on_hinge = pad == 0 && (z == 22 || z == 46 || z == 66 || ux <= 1);
+                    return Some(if on_hinge { rows.gilt } else { rows.velvet });
+                }
+                return Some(rows.trim);
+            }
+            return Some(if pad > 0 { rows.trim } else { AIR });
+        }
+        if z < arch_z + 7 + pad {
+            return Some(if pad == 0 && out_d % 4 == 3 && z >= 74 {
+                rows.soffit_patina
+            } else {
+                rows.trim
+            });
+        }
+    }
+    if tdy >= OUTER_WALL_A_HI - 2 * pad {
+        let skin_d = ((1003 - tdy) / 2).min(30 - ux).max(0);
+        return Some(outer_wall_stone(x, y, z, skin_d, pad, rows));
+    }
+    None
+}
+
 /// Pointed Gothic doorway intrados height at horizontal offset `u >= 0` from doorway center
 /// (`half_w` clear half-width, springing at `CHAPEL_DOOR_SPRING_Z`, pointed apex at `CHAPEL_DOOR_CROWN_Z`).
 #[inline]
@@ -312,7 +383,14 @@ pub fn straight_chapel_at(
                 return Some(rows.trim);
             }
         }
-        return Some(wall_stone(z, rows));
+        return Some(outer_wall_stone(
+            x,
+            a / 2,
+            z,
+            (OUTER_WALL_A_HI - 1 - a) / 2,
+            pad,
+            rows,
+        ));
     }
 
     // Chapel threshold arcade wall (`a in [712, 752)`): open pointed-arch doorway into outer aisle.
@@ -424,7 +502,14 @@ pub fn chevet_chapel_at(
                 return Some(rows.trim);
             }
         }
-        return Some(wall_stone(z, rows));
+        return Some(outer_wall_stone(
+            x,
+            y,
+            z,
+            (OUTER_WALL_A_HI - 1 - two_r) / 2,
+            pad,
+            rows,
+        ));
     }
 
     // Radiating chapel threshold arcade ring (`two_r in [712, 752)`): open pointed doorway (`53` voxels wide).

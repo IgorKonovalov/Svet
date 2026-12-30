@@ -6,12 +6,12 @@
 pub use crate::ashlar::ashlar_skin_at;
 
 use crate::Rows;
-use crate::buttresses::{PINNACLE_TOP_Z, flying_buttresses_at};
+use crate::buttresses::{BUTTRESS_MAX_D, FLYER_INNER_Y, PINNACLE_TOP_Z, flying_buttresses_at};
 use crate::carpentry::{ATTIC_X_START, WALL_PLATE_Z, carpentry_at};
-use crate::chapels::{chevet_chapel_at, straight_chapel_at};
+use crate::chapels::{chevet_chapel_at, porte_rouge_at, straight_chapel_at};
 use crate::facade::{
-    STAIR_X_HI, STAIR_X_LO, STAIR_Y_HI, STAIR_Y_LO, north_tower_stair_at, transept_rose_facade_at,
-    west_facade_upper_at,
+    STAIR_X_HI, STAIR_X_LO, STAIR_Y_HI, STAIR_Y_LO, TRANSEPT_GABLE_STATUE_TOP_Z,
+    north_tower_stair_at, transept_rose_facade_at, west_facade_upper_at,
 };
 use crate::fleche::{FLECHE_MAX_HALF_EXTENT, fleche_at};
 use crate::piers::{apse_piers_and_ambulatory_at, straight_piers_and_aisles_at};
@@ -24,7 +24,10 @@ use crate::plan::{
     SOUTH_PORTAL_Y, SOUTH_TOWER_Y_HI, SOUTH_TOWER_Y_LO, TOURELLE_TOP_Z, TRANSEPT_INNER_Y,
     TRANSEPT_OUTER_Y, WEST_INNER_X, WEST_MASSIF_END_X, WEST_OUTER_X, apse_two_r, two_dy,
 };
-use crate::roof::{ROOF_CREST_TOP_Z, ROOF_PARAPET_HALF_W, TRANSEPT_PARAPET_HALF_W, roof_at};
+use crate::roof::{
+    ROOF_CREST_TOP_Z, ROOF_PARAPET_HALF_W, TRANSEPT_PARAPET_HALF_W, WEST_GABLE_STATUE_TOP_Z,
+    roof_at,
+};
 use crate::vaults::{HIGH_EXTRADO_TOP_Z, TRIBUNE_ROOF_TOP_Z, upper_vessel_and_vaults_at};
 use svet_world::{AIR, MaterialId};
 
@@ -552,6 +555,11 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
         }
         if x < CHOIR_END_X {
             let a = tdy.abs();
+            if tdy > 0
+                && let Some(m) = porte_rouge_at(x, y, tdy, z, pad, rows)
+            {
+                return Some(m);
+            }
             if let Some(m) = straight_piers_and_aisles_at(x, tdy, a, z, pad, rows) {
                 return Some(m);
             }
@@ -619,7 +627,12 @@ fn straight_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
         mask = mask.or(high_vault_band);
     }
     if x1 >= ATTIC_X_START - 8 - pad && a_min <= ROOF_PARAPET_HALF_W * 2 + p2 + 8 {
-        mask = mask.or(band_mask(WALL_PLATE_Z - 4 - pad, ROOF_CREST_TOP_Z + pad));
+        let roof_hi = if x0 <= ATTIC_X_START + 4 + pad {
+            WEST_GABLE_STATUE_TOP_Z
+        } else {
+            ROOF_CREST_TOP_Z
+        };
+        mask = mask.or(band_mask(WALL_PLATE_Z - 4 - pad, roof_hi + pad));
     }
 
     let near_pier = PIER_XS
@@ -703,7 +716,7 @@ fn straight_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
 
     let in_chapel_x =
         (x1 >= NAVE_START_X && x0 < NAVE_END_X) || (x1 >= CHOIR_START_X && x0 < CHOIR_END_X);
-    if in_chapel_x && a_max >= OUTER_AISLE_A_HI - p2 && a_min < OUTER_WALL_A_HI + p2 {
+    if in_chapel_x && a_max >= OUTER_AISLE_A_HI - p2 && a_min < OUTER_WALL_A_HI + 32 + p2 {
         let hits_outer_wall = a_max >= CHAPEL_CLEAR_A_HI - p2;
         let hits_door_wall = a_min < CHAPEL_WALL_A_HI + p2;
         let near_part = PIER_XS[1..]
@@ -730,7 +743,8 @@ fn straight_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
     let near_flyer = PIER_XS[1..].iter().any(|&px| {
         px != CROSSING_START_X && px != CROSSING_END_X && x1 >= px - 12 - pad && x0 <= px + 12 + pad
     });
-    if near_flyer && a_max >= 288 - p2 && a_min <= 1080 + p2 {
+    let max_flyer_a = 2 * (FLYER_INNER_Y + BUTTRESS_MAX_D);
+    if near_flyer && a_max >= 288 - p2 && a_min <= max_flyer_a + p2 {
         mask = mask.or(if a_max >= 888 - p2 {
             band_mask(0, PINNACLE_TOP_Z + pad)
         } else {
@@ -787,7 +801,8 @@ fn apse_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
     if r_max >= OUTER_AISLE_A_HI - p2 && r_min < OUTER_WALL_A_HI + p2 {
         mask = mask.or(full_ground);
     }
-    if r_max >= 288 - p2 && r_min <= 1080 + p2 {
+    let max_flyer_r = 2 * (FLYER_INNER_Y + BUTTRESS_MAX_D);
+    if r_max >= 288 - p2 && r_min <= max_flyer_r + p2 {
         mask = mask.or(band_mask(0, PINNACLE_TOP_Z + pad));
     }
     mask
@@ -824,7 +839,7 @@ pub fn cathedral_z_bands_for_xy_box(
         if on_towers {
             mask = mask.or(band_mask(0, TOURELLE_TOP_Z + 2 + pad));
         }
-        if x0 < 96 + pad {
+        if x0 < 108 + pad {
             mask = mask.or(band_mask(0, 960 + pad));
         }
     }
@@ -859,7 +874,7 @@ pub fn cathedral_z_bands_for_xy_box(
             mask = mask.or(clerestory_band);
         }
         if max_ay >= CHAPEL_CLEAR_A_HI / 2 - pad && min_ay <= TRANSEPT_OUTER_Y + 16 + pad {
-            mask = mask.or(band_mask(0, 760 + pad));
+            mask = mask.or(band_mask(0, TRANSEPT_GABLE_STATUE_TOP_Z + pad));
         }
     }
 
