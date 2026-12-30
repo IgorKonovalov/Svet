@@ -1,8 +1,8 @@
 # ADR-0153: Ephemeral single-file bug ledger and on-demand CLI
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-12-30
-> **Related plan(s):** [Plan 0225](../plans/0225-lean-bug-ledger-cli-and-seed-corpus.md)
+> **Related plan(s):** [Plan 0225](../plans/done/0225-lean-bug-ledger-cli-and-seed-corpus.md)
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0225: Lean bug ledger, CLI and seed corpus
 
-> **Status:** approved 2026-12-30
+> **Status:** done 2026-12-30 (ephemeral single-file `docs/bugs.md` deleted on fix, `< 20 ms` `scripts/bugs.mjs` CLI/gate, 18 seeded bugs, 7 backlog defects pruned & zero-startup-read `LLM_Skills` pointers)
 > **Created:** 2026-12-30
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0153
@@ -11,7 +11,7 @@ We add a zero-ceremony, ephemeral single-file bug ledger (`docs/bugs.md`) and a 
 
 ## Context & decision
 
-Concrete defects need stable IDs and reproducible poses/paths without bloating `docs/backlog.md` (`<= 3,000` words, [Plan 0220](0220-small-residency-settle-device-lost-and-knob-cleanup.md)), polluting every agent session's startup context, or slowing fixes down with per-bug files, `fixed/` archives and mandatory standalone test gates. We adopt the single-file delete-on-fix `docs/bugs.md` ledger (`<= 8` lines/bug, monotonic `<!-- next-bug: NNNN -->` counter), on-demand `scripts/bugs.mjs list --area` filtering, silent `close-plan.mjs` cleanup, and lightweight `< 20 ms` `ci-cheap` anti-rot checks specified in [ADR-0153](../adrs/0153-ephemeral-single-file-bug-ledger-and-on-demand-cli.md).
+Concrete defects need stable IDs and reproducible poses/paths without bloating `docs/backlog.md` (`<= 3,000` words, [Plan 0220](../0220-small-residency-settle-device-lost-and-knob-cleanup.md)), polluting every agent session's startup context, or slowing fixes down with per-bug files, `fixed/` archives and mandatory standalone test gates. We adopt the single-file delete-on-fix `docs/bugs.md` ledger (`<= 8` lines/bug, monotonic `<!-- next-bug: NNNN -->` counter), on-demand `scripts/bugs.mjs list --area` filtering, silent `close-plan.mjs` cleanup, and lightweight `< 20 ms` `ci-cheap` anti-rot checks specified in [ADR-0153](../../adrs/0153-ephemeral-single-file-bug-ledger-and-on-demand-cli.md).
 
 ## Implementation phases
 
@@ -43,7 +43,7 @@ walking skeleton**, observable in a test or `flythrough`.
 
 ### BUG-0008 [major · flythrough · open] `sync_carve_ghost` cannot hide, casts stone shadow and shifts > 2 m
 - **Cite:** `apps/flythrough/src/run/placement.rs:506` · **Found:** 2026-12-30 (`3f3b1a694`)
-- **Repro:** `cargo run --release -p flythrough -- --castle --headless --settled-start --still-at 1,live/b8.png` (`~/Work/svet-live-archive/owner-stills/bugs/BUG-0008.png`)
+- **Repro:** `cargo run --release -p flythrough -- --castle --headless --settled-start --frames 2 --still-at 1 --still-dir live` (`~/Work/svet-live-archive/owner-stills/bugs/BUG-0008.png`)
 - **Symptom:** Ignores `H` / `--headless`, renders a shadow-casting `mat = 1` stone sphere, and clamps `corner` at `2.0 m` (`20` voxels) while sphere radius reaches `3.0 m`.
 ```
 
@@ -82,17 +82,20 @@ Seed entries for Phase 2 (`BUG-0001..0018`):
 
 | phase | owner | state |
 |---|---|---|
-| 1: `docs/bugs.md`, `scripts/bugs.mjs` CLI/gate and silent `close-plan.mjs` cleanup | dev | not started |
-| 2: Seed `BUG-0001..0018` in `docs/bugs.md` and prune 7 defects from `docs/backlog/` | dev | not started |
-| 3: Wire minimal on-demand `LLM_Skills` pointers (`+0` cap raises, `0` startup reads) | dev | not started |
+| 1: `docs/bugs.md`, `scripts/bugs.mjs` CLI/gate and silent `close-plan.mjs` cleanup | dev | done |
+| 2: Seed `BUG-0001..0018` in `docs/bugs.md` and prune 7 defects from `docs/backlog/` | dev | done |
+| 3: Wire minimal on-demand `LLM_Skills` pointers (`+0` cap raises, `0` startup reads) | dev | done |
 
 ### Notes
+
+- Phase 2 seeded exact `BUG-0001..0018` (`next-bug: 0019`, `17` `open` + `BUG-0004` `taken:plan:0217`, `4` lines/stanza `<= 8`) and copied 9 available shoot/fault stills into `~/Work/svet-live-archive/owner-stills/bugs/`; items #12..#15 appended later to `2026-12-30-x-clips-field-test-notes.md` (`--pan` headless `dt`, `FarField` ring pop, `LoadGraph` castle slate roof fracture, `x-post.sh` `setsid`) were left out of the 18-entry seed to preserve Phase 2's exact count bar and surfaced for post-merge `bugs.mjs add`.
+- Phase 3 landed in `~/Work/LLM_Skills` commit `896fa2ddc` (`rules: 183/183`, `skills/architect: 465/472`, `skills/content: 112/114`, `skills/dev: 136/150` untouched, `skills/orchestrate: 214/220`, `+0` `harness-budget.json` raises) and synced via `link.sh` across `main` and all active worktrees.
 
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `node scripts/ci-cheap.mjs --no-cargo` (`bugs.mjs check` `< 20 ms` and `docs/backlog.md` word count) + `node ~/Work/LLM_Skills/projects/voxel-engine/hooks/harness-budget.mjs` (`+0` cap raises) in `docs/plans/logs/0225.md`
-- **Tip check:** pending
+- **Budget readings:** `node scripts/bugs.mjs check` `3.2 ms < 20 ms` (`18` active, `1,304 / 2,500` words), `docs/backlog.md` `2,296 < 2,400 <= 3,000` words, `node ~/Work/LLM_Skills/projects/voxel-engine/hooks/harness-budget.mjs` exit `0` (`+0` cap raises, `0` lines added to `skills/dev/SKILL.md`), `node --test "~/Work/LLM_Skills/projects/voxel-engine/hooks/*.test.mjs"` `416/416` pass (`docs/plans/logs/0225.md`)
+- **Tip check:** `node scripts/ci-cheap.mjs --no-cargo` exit `0` (`24/24` cheap steps; `0` Rust and `0` WGSL files touched)
 - **Outstanding `human` phases:** none
 
 ## Followups
