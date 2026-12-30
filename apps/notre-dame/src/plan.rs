@@ -116,8 +116,10 @@ pub const CHAPEL_DOOR_CROWN_Z: i32 = 90;
 pub const VAULT_CROWN_Z: i32 = 660;
 /// Walkable floor datum of the open Chimera Gallery linking the West Towers (`46.0 m`).
 pub const CHIMERA_GALLERY_Z: i32 = 920;
-/// Crown of the twin `69.0 m` West Towers (`1,380` voxels).
+/// Crown balustrade of the twin `69.0 m` West Towers (`1,380` voxels).
 pub const TOWER_TOP_Z: i32 = 1380;
+/// Apex of the octagonal corner stair-turret caps (*tourelles*) rising above the West Towers (`71.10 m`).
+pub const TOURELLE_TOP_Z: i32 = 1422;
 /// Apex of Viollet-le-Duc's 1859 crossing *fleche* gilded rooster (`96.0 m`).
 pub const FLECHE_TOP_Z: i32 = 1920;
 

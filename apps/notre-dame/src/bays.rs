@@ -1,6 +1,9 @@
-//! Complete cathedral shell evaluator, West Massif lower tower foundations, Transept
-//! perimeter walls, paved interior stone floor and per-brick horizontal/vertical bitmask
-//! early-out index (`Plan 0177 Phases 2 and 3`).
+//! Complete cathedral shell evaluator, West Massif lower tower foundations, trumeau-divided
+//! West Portals with the Portal of the Virgin triangular gable pediment, Transept perimeter
+//! walls, paved interior stone floor and per-brick horizontal/vertical bitmask early-out
+//! index (`Plan 0177 Phases 2 and 3`, `Plan 0222 Phase 1`).
+
+pub use crate::ashlar::ashlar_skin_at;
 
 use crate::Rows;
 use crate::buttresses::{PINNACLE_TOP_Z, flying_buttresses_at};
@@ -18,7 +21,7 @@ use crate::plan::{
     CROSSING_MID_X, CROSSING_START_X, FLECHE_TOP_Z, GROUND_STORY_TOP_Z, INNER_AISLE_A_HI,
     INTER_ARCADE_A_HI, MAIN_ARCADE_A_HI, MAIN_ARCADE_A_LO, NAVE_END_X, NAVE_START_X,
     NORTH_PORTAL_Y, NORTH_TOWER_Y_HI, NORTH_TOWER_Y_LO, OUTER_AISLE_A_HI, OUTER_WALL_A_HI, PIER_XS,
-    SOUTH_PORTAL_Y, SOUTH_TOWER_Y_HI, SOUTH_TOWER_Y_LO, TOWER_TOP_Z, TRANSEPT_INNER_Y,
+    SOUTH_PORTAL_Y, SOUTH_TOWER_Y_HI, SOUTH_TOWER_Y_LO, TOURELLE_TOP_Z, TRANSEPT_INNER_Y,
     TRANSEPT_OUTER_Y, WEST_INNER_X, WEST_MASSIF_END_X, WEST_OUTER_X, apse_two_r, two_dy,
 };
 use crate::roof::{ROOF_CREST_TOP_Z, ROOF_PARAPET_HALF_W, TRANSEPT_PARAPET_HALF_W, roof_at};
@@ -135,30 +138,157 @@ pub fn cathedral_floor_at(x: i32, y: i32, z: i32, rows: &Rows) -> Option<Materia
     })
 }
 
-/// Evaluates one of the three deeply splayed Gothic West Portals through `x in [-16, 40)`.
+/// Evaluates the triangular crocketed Gothic gable pediment crowning the northern
+/// **Portal of the Virgin** (`NORTH_PORTAL_Y = +198`, `x in [-12, 2)`, `z in [120, 246]`),
+/// shared across ground (`z < 236`) and upper (`z >= 236`) West Front evaluators (`Plan 0222`).
+#[inline]
+pub fn virgin_portal_gable_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<MaterialId> {
+    if !(-12 - pad..2 + pad).contains(&x) || !(120..=246 + pad).contains(&z) {
+        return None;
+    }
+    let dy = (y - NORTH_PORTAL_Y).abs();
+    if dy > 66 + pad {
+        return None;
+    }
+    // Keep strictly outside the Portal of the Virgin's pointed outer archivolt extrados:
+    let out_d = (20 - x).clamp(0, 36);
+    let splay = out_d / 3;
+    let splay_half = (47 + splay).max(1);
+    let spring_z = 86;
+    let crown_z = 132 + splay / 2;
+    let t = (dy.clamp(0, splay_half) * 256) / splay_half;
+    let arch_extrados = crown_z - ((t * (256 + t)) * (crown_z - spring_z)) / (256 * 512) + 12;
+    if dy <= splay_half + 8 && z < arch_extrados {
+        return None;
+    }
+
+    let gable_z = 242 - (dy * 120) / 66;
+    let crocket = if pad == 0 && (dy <= 2 || dy % 8 < 3) {
+        3
+    } else {
+        0
+    };
+    if z > gable_z + crocket + pad {
+        return None;
+    }
+    // Crocketed raking coping and sheltered soffit shadow under the coping:
+    if z >= gable_z - 5 - pad {
+        return Some(rows.trim);
+    }
+    if pad == 0 && z >= gable_z - 7 {
+        return Some(rows.soffit_patina);
+    }
+    if x < -9 - pad {
+        return None;
+    }
+
+    // Recessed blind trefoil roundel centered inside the Virgin gable tympanum `(198, 192)`:
+    let dz = z - 192;
+    let r2 = dy * dy + dz * dz;
+    if r2 <= (15 + pad) * (15 + pad) {
+        if r2 >= (11 - pad) * (11 - pad) {
+            return Some(rows.trim);
+        }
+        if pad == 0 {
+            if x < -6 {
+                return Some(AIR);
+            }
+            // Three Gothic trefoil cusps inside the roundel:
+            let cusp_top = dy <= 3 && dz >= 4;
+            let cusp_side = dz <= -2 && (dy - 5).abs() <= 2;
+            return Some(if cusp_top || cusp_side {
+                rows.trim
+            } else {
+                rows.soffit_patina
+            });
+        }
+        return Some(rows.trim);
+    }
+
+    Some(if pad == 0 {
+        ashlar_skin_at(x, y, z, (x + 9).max(0), false, rows)
+    } else {
+        rows.ashlar
+    })
+}
+
+/// Evaluates one of the three deeply splayed Gothic West Portals through `x in [-16, 40)`,
+/// including central trumeau piers + trumeau statues (preserving `>= 44`-voxel clear door
+/// leaves on either side) and stepped jamb-statue colonnettes (`Plan 0222 Phase 1`).
 #[inline]
 fn west_portal_carve(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<MaterialId> {
     let portals = [
-        (SOUTH_PORTAL_Y, 30, 122),
-        (CENTRAL_PORTAL_Y, 38, 140),
-        (NORTH_PORTAL_Y, 34, 128),
+        (SOUTH_PORTAL_Y, 47, 126),
+        (CENTRAL_PORTAL_Y, 52, 144),
+        (NORTH_PORTAL_Y, 47, 132),
     ];
+    let out_d = (20 - x).clamp(0, 36);
+    let splay = out_d / 3;
+
     for (py, clear_half, crown_z) in portals {
         let dy = (y - py).abs();
-        let splay = ((32 - x).clamp(0, 48)) / 2;
         let splay_half = clear_half + splay - pad;
-        if dy <= splay_half + 10 {
+        if dy <= splay_half + 8 {
             let spring_z = 86;
-            let rise = crown_z + splay / 2 - spring_z;
+            let apex_z = crown_z + splay / 2;
+            let rise = apex_z - spring_z;
             let t = (dy.clamp(0, splay_half.max(1)) * 256) / splay_half.max(1);
-            let arch_z = crown_z + splay / 2 - ((t * (256 + t)) * rise) / (256 * 512) - pad;
+            let arch_z = apex_z - ((t * (256 + t)) * rise) / (256 * 512) - pad;
             if dy < splay_half && z < arch_z {
+                // Stone tympanum backing (`z >= 92`, behind stamped `.vox` portal tympana):
                 if z >= 92 && (22..34).contains(&x) && dy < clear_half {
                     return Some(rows.trim);
+                }
+                // Central trumeau pier + statue (`x in [16, 32)`, `z < 92`), leaving `>= 44`-voxel
+                // clear door leaves on both left and right (`47 - 3 = 44`, `52 - 3 = 49`):
+                if (16..32).contains(&x) && z < 92 {
+                    if z < 16 && dy <= 2 + pad && x >= 18 {
+                        return Some(rows.plinth);
+                    }
+                    if (16..42).contains(&z) && dy <= 1 + pad && x >= 18 {
+                        return Some(rows.trim);
+                    }
+                    if pad == 0 && (42..80).contains(&z) && (16..24).contains(&x) && dy <= 2 {
+                        return Some(rows.trim);
+                    }
+                    if (42..80).contains(&z) && dy <= 1 + pad && x >= 18 {
+                        return Some(rows.trim);
+                    }
+                    if z >= 80 && dy <= 3 + pad && x >= 17 {
+                        return Some(if pad == 0 && z >= 89 {
+                            rows.soffit_patina
+                        } else {
+                            rows.trim
+                        });
+                    }
+                }
+                // Stepped jamb-statue colonnettes along the splayed outer portal jambs:
+                if pad == 0 && (-14..20).contains(&x) && z < 86 && dy >= splay_half - 2 {
+                    if z < 24 {
+                        return Some(rows.plinth);
+                    }
+                    if z < 38 {
+                        return Some(rows.trim);
+                    }
+                    if z < 76 {
+                        return Some(if out_d % 6 < 4 {
+                            rows.trim
+                        } else {
+                            rows.soffit_patina
+                        });
+                    }
+                    return Some(if z >= 83 {
+                        rows.soffit_patina
+                    } else {
+                        rows.trim
+                    });
                 }
                 return Some(AIR);
             }
             if dy <= splay_half + 8 && z < arch_z + 12 {
+                if pad == 0 && out_d > 0 && out_d % 6 >= 4 && z >= 86 {
+                    return Some(rows.soffit_patina);
+                }
                 return Some(rows.trim);
             }
         }
@@ -168,8 +298,8 @@ fn west_portal_carve(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Ma
 
 /// Evaluates the West Massif ground story (`x in [-16, 296)`, `z in [0, 236)`).
 pub fn west_massif_ground_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<MaterialId> {
-    if !(WEST_OUTER_X - 16..WEST_MASSIF_END_X).contains(&x)
-        || !(SOUTH_TOWER_Y_LO - 16..NORTH_TOWER_Y_HI + 16).contains(&y)
+    if !(WEST_OUTER_X - 16 - pad..WEST_MASSIF_END_X).contains(&x)
+        || !(SOUTH_TOWER_Y_LO - 16 - pad..NORTH_TOWER_Y_HI + 16 + pad).contains(&y)
         || !(0..GROUND_STORY_TOP_Z).contains(&z)
     {
         return None;
@@ -179,34 +309,76 @@ pub fn west_massif_ground_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> O
         return north_tower_stair_at(x, y, z, pad, rows);
     }
 
-    if x < WEST_OUTER_X {
-        let on_buttress = (-384..-336).contains(&y)
-            || (-152..-112).contains(&y)
-            || (112..156).contains(&y)
-            || (364..416).contains(&y);
-        if !on_buttress {
-            return None;
-        }
+    if x < WEST_INNER_X {
         if let Some(m) = west_portal_carve(x, y, z, pad, rows) {
             return Some(m);
         }
-        return Some(if z < 24 { rows.plinth } else { rows.ashlar });
+        if let Some(m) = virgin_portal_gable_at(x, y, z, pad, rows) {
+            return Some(m);
+        }
+    }
+
+    if x < WEST_OUTER_X {
+        let buttresses = [(-384, -336), (-144, -112), (112, 146), (364, 416)];
+        for (blo, bhi) in buttresses {
+            if (blo - pad..bhi + pad).contains(&y) {
+                if z < 24 {
+                    return Some(rows.plinth);
+                }
+                if (24..28).contains(&z) || z >= GROUND_STORY_TOP_Z - 5 {
+                    return Some(rows.trim);
+                }
+                // Carved buttress statue niche (`z in [44, 114)` on front buttress face):
+                let b_mid = (blo + bhi) / 2;
+                let bu = (y - b_mid).abs();
+                if pad == 0 && x < -10 && (44..114).contains(&z) && bu <= 7 {
+                    if z >= 104 {
+                        return Some(if z >= 110 {
+                            rows.trim
+                        } else {
+                            rows.soffit_patina
+                        });
+                    }
+                    if bu <= 2 && (48..96).contains(&z) && x >= -14 {
+                        return Some(rows.trim);
+                    }
+                    if x < -12 && bu < 6 {
+                        return Some(AIR);
+                    }
+                }
+                if pad == 0 {
+                    let skin_d = (x + 16).min(y - blo).min(bhi - 1 - y);
+                    let sheltered = (228..231).contains(&z);
+                    return Some(ashlar_skin_at(x, y, z, skin_d, sheltered, rows));
+                }
+                return Some(rows.ashlar);
+            }
+        }
+        return None;
     }
 
     if !(SOUTH_TOWER_Y_LO - pad..NORTH_TOWER_Y_HI + pad).contains(&y) {
         return None;
     }
     if x < WEST_INNER_X {
-        if let Some(m) = west_portal_carve(x, y, z, pad, rows) {
-            return Some(m);
+        if z < 24 {
+            return Some(rows.plinth);
         }
-        return Some(if z < 24 {
-            rows.plinth
-        } else if (24..28).contains(&z) || z >= GROUND_STORY_TOP_Z - 5 {
-            rows.trim
-        } else {
-            rows.ashlar
-        });
+        if (24..28).contains(&z) || z >= GROUND_STORY_TOP_Z - 5 {
+            return Some(rows.trim);
+        }
+        if pad == 0 {
+            let skin_d = x.min(y - SOUTH_TOWER_Y_LO).min(NORTH_TOWER_Y_HI - 1 - y);
+            return Some(ashlar_skin_at(
+                x,
+                y,
+                z,
+                skin_d,
+                (228..231).contains(&z),
+                rows,
+            ));
+        }
+        return Some(rows.ashlar);
     }
 
     if (SOUTH_TOWER_Y_HI..NORTH_TOWER_Y_LO).contains(&y) {
@@ -214,7 +386,21 @@ pub fn west_massif_ground_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> O
     }
 
     if y < SOUTH_TOWER_Y_LO + 28 + pad || y >= NORTH_TOWER_Y_HI - 24 - pad {
-        return Some(if z < 24 { rows.plinth } else { rows.ashlar });
+        if z < 24 {
+            return Some(rows.plinth);
+        }
+        if pad == 0 {
+            let skin_d = (y - SOUTH_TOWER_Y_LO).min(NORTH_TOWER_Y_HI - 1 - y);
+            return Some(ashlar_skin_at(
+                x,
+                y,
+                z,
+                skin_d,
+                (228..231).contains(&z),
+                rows,
+            ));
+        }
+        return Some(rows.ashlar);
     }
 
     if x >= WEST_MASSIF_END_X - 24 - pad {
@@ -254,7 +440,25 @@ pub fn transept_ground_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Opti
         || (CROSSING_END_X - 8..CROSSING_END_X + 24).contains(&x))
         && ay >= CHAPEL_CLEAR_A_HI / 2;
     if on_corner {
-        return Some(if z < 24 { rows.plinth } else { rows.ashlar });
+        if z < 24 {
+            return Some(rows.plinth);
+        }
+        if pad == 0 {
+            let dx_edge = (x - (CROSSING_START_X - 24))
+                .abs()
+                .min((CROSSING_END_X + 23 - x).abs());
+            let dy_edge = (TRANSEPT_OUTER_Y + 15 - ay).max(0);
+            let skin_d = dx_edge.min(dy_edge);
+            return Some(ashlar_skin_at(
+                x,
+                y,
+                z,
+                skin_d,
+                (228..231).contains(&z),
+                rows,
+            ));
+        }
+        return Some(rows.ashlar);
     }
 
     if (CROSSING_START_X..CROSSING_END_X).contains(&x) && ay >= TRANSEPT_INNER_Y - pad {
@@ -268,20 +472,49 @@ pub fn transept_ground_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Opti
         if ux <= 36 && z < 112 {
             return Some(rows.trim);
         }
-        return Some(if z < 24 {
-            rows.plinth
-        } else if z >= GROUND_STORY_TOP_Z - 5 {
-            rows.trim
-        } else {
-            rows.ashlar
-        });
+        if z < 24 {
+            return Some(rows.plinth);
+        }
+        if z >= GROUND_STORY_TOP_Z - 5 {
+            return Some(rows.trim);
+        }
+        if pad == 0 {
+            let skin_d = (TRANSEPT_OUTER_Y - 1 - ay).max(0);
+            return Some(ashlar_skin_at(
+                x,
+                y,
+                z,
+                skin_d,
+                (228..231).contains(&z),
+                rows,
+            ));
+        }
+        return Some(rows.ashlar);
     }
 
     if ay < TRANSEPT_OUTER_Y + pad
         && ((CROSSING_START_X - 24 - pad..CROSSING_START_X).contains(&x)
             || (CROSSING_END_X..CROSSING_END_X + 24 + pad).contains(&x))
     {
-        return Some(if z < 24 { rows.plinth } else { rows.ashlar });
+        if z < 24 {
+            return Some(rows.plinth);
+        }
+        if pad == 0 {
+            let skin_d = if x < CROSSING_START_X {
+                x - (CROSSING_START_X - 24)
+            } else {
+                (CROSSING_END_X + 23) - x
+            };
+            return Some(ashlar_skin_at(
+                x,
+                y,
+                z,
+                skin_d,
+                (228..231).contains(&z),
+                rows,
+            ));
+        }
+        return Some(rows.ashlar);
     }
 
     None
@@ -336,9 +569,9 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
         return flying_buttresses_at(x, y, tdy, tr, z, pad, rows);
     }
 
-    // Upper stories (`z >= 236`): West Facade & `69 m` Towers, Transept Roses, Vaulted Tribunes,
-    // Clerestory Bar Tracery, `33 m` Sexpartite Rib Vaults, La Foret Oak Carpentry, and Two-Tier
-    // `15 m` Flying Buttresses.
+    // Upper stories (`z >= 236`): West Facade & `69 m` Towers + corner tourelles, Transept Roses,
+    // Vaulted Tribunes, Clerestory Bar Tracery, `33 m` Sexpartite Rib Vaults, La Foret Oak
+    // Carpentry, and Two-Tier `15 m` Flying Buttresses.
     if let Some(m) = west_facade_upper_at(x, y, z, pad, rows) {
         return Some(m);
     }
@@ -583,16 +816,16 @@ pub fn cathedral_z_bands_for_xy_box(
     let mut mask = ZBandMask::EMPTY;
 
     if x0 < WEST_MASSIF_END_X + pad
-        && x1 >= WEST_OUTER_X - 16 - pad
-        && y1 >= SOUTH_TOWER_Y_LO - 16 - pad
-        && y0 < NORTH_TOWER_Y_HI + 16 + pad
+        && x1 >= WEST_OUTER_X - 24 - pad
+        && y1 >= SOUTH_TOWER_Y_LO - 24 - pad
+        && y0 < NORTH_TOWER_Y_HI + 24 + pad
     {
         let on_towers = y0 < SOUTH_TOWER_Y_HI + 8 + pad || y1 >= NORTH_TOWER_Y_LO - 8 - pad;
         if on_towers {
-            mask = mask.or(band_mask(0, TOWER_TOP_Z + pad));
+            mask = mask.or(band_mask(0, TOURELLE_TOP_Z + 2 + pad));
         }
         if x0 < 96 + pad {
-            mask = mask.or(band_mask(0, 948 + pad));
+            mask = mask.or(band_mask(0, 960 + pad));
         }
     }
 

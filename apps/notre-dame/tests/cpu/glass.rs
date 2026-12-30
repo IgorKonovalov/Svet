@@ -5,11 +5,11 @@
 
 use notre_dame::{
     GLASS_ROW_COUNT, NotreDameSource, RoseKind,
-    glass::{PIXEL_LEAD_CAME, RAW_GLASS_ASSETS, rose_plate, rose_raw_pixel},
+    glass::{PIXEL_LEAD_CAME, RAW_GLASS_ASSETS, rose_plate, rose_plate_for, rose_raw_pixel},
     materials,
     plan::CROSSING_MID_X,
     shot,
-    tracery::{ROSE_CENTER_Z, ROSE_RADIUS},
+    tracery::{ROSE_CENTER_Z, TRANSEPT_ROSE_RADIUS, WEST_ROSE_RADIUS},
 };
 use svet_world::{
     AIR, ChunkCoord, MAX_MATERIALS, MaterialFlags, WorldSource,
@@ -34,9 +34,11 @@ fn glass_palette_fits_256_materials_all_translucent_non_emitting_and_rle_under_1
     let src = NotreDameSource::standalone(1);
     let rows = src.rows;
     let plate = rose_plate(&rows);
-    assert_eq!(plate.radius_vox, ROSE_RADIUS);
+    assert_eq!(plate.radius_vox, TRANSEPT_ROSE_RADIUS);
     assert_eq!(plate.grid_edge, 258);
     assert_eq!(plate.base_material, rows.glass_base);
+    let west_plate = rose_plate_for(RoseKind::West, &rows);
+    assert_eq!(west_plate.radius_vox, WEST_ROSE_RADIUS);
 
     // Every one of the 192 stained-glass rows must carry `TRANSLUCENT`, zero `LIQUID`, and
     // zero emission (never an opaque emitter hack!).
@@ -209,8 +211,8 @@ fn rose_windows_pack_wide_bricks_and_preserve_north_cobalt_and_south_ruby_sapphi
 
     let (mut nr, mut nb, mut n_cnt) = (0.0f64, 0.0f64, 0usize);
     let (mut s_ruby, mut s_sapph, mut s_cames) = (0usize, 0usize, 0usize);
-    for dv in -ROSE_RADIUS..ROSE_RADIUS {
-        for du in -ROSE_RADIUS..ROSE_RADIUS {
+    for dv in -129..129 {
+        for du in -129..129 {
             let np = rose_raw_pixel(RoseKind::North, du, dv);
             if usize::from(np) < GLASS_ROW_COUNT {
                 let t = glass_t(np);

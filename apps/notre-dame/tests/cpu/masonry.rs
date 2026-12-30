@@ -11,9 +11,12 @@ use notre_dame::{
     buttresses::FLYER_SPAN_VOXELS,
     centerline_y, chapels,
     chapels::Q14,
-    plan::{CROSSING_MID_X, PIER_XS, TOWER_TOP_Z, VAULT_CROWN_Z, WEST_INNER_X},
+    plan::{
+        CENTRAL_PORTAL_Y, CROSSING_MID_X, NORTH_PORTAL_Y, PIER_XS, SOUTH_PORTAL_Y, TOURELLE_TOP_Z,
+        TOWER_TOP_Z, VAULT_CROWN_Z, WEST_INNER_X,
+    },
     shot,
-    tracery::{ROSE_CENTER_Z, ROSE_RADIUS},
+    tracery::{ROSE_CENTER_Z, TRANSEPT_ROSE_RADIUS, WEST_ROSE_RADIUS},
 };
 use svet_world::{
     AIR, CHUNK_EDGE, ChunkCoord, WorldSource,
@@ -256,6 +259,7 @@ fn cathedral_chunk_slice_exceeds_85_percent_brick_uniform_early_outs_and_matches
         ChunkCoord([0, 0, 7]),   // 12.9 m West Rose bar tracery (`z = 448..512`)
         ChunkCoord([2, 5, 14]), // North Tower helical stair exit + 46 m Chimera Gallery (`z = 896..960`)
         ChunkCoord([1, 4, 21]), // 69 m North Bell Tower crown balustrade (`z = 1344..1408`)
+        ChunkCoord([0, 5, 22]), // 71.1 m North Bell Tower corner tourelle cap (`z = 1408..1472`)
         ChunkCoord([6, 0, 0]),  // Central Nave + checker floor
         ChunkCoord([7, 0, 10]), // 33 m Sexpartite Rib Vault crown (`z = 640..704`)
         ChunkCoord([9, 5, 8]),  // Two-tier 15 m Flying Buttress arches (`z = 512..576`)
@@ -411,17 +415,10 @@ fn assert_rose_petal_glazing(
             .flags(m)
             .contains(svet_world::MaterialFlags::TRANSLUCENT)
     };
-    let petal_offsets = [
-        (0, 0),
-        (114, 48),
-        (-114, 48),
-        (114, -48),
-        (-114, -48),
-        (48, 114),
-    ];
-    for (du, dv) in petal_offsets {
+    let west_petals = [(0, 0), (82, 34), (-82, 34), (82, -34), (-82, -34), (34, 82)];
+    for (du, dv) in west_petals {
         let mut west_glass = 0usize;
-        for x in -10..=90 {
+        for x in 12..=38 {
             let m = src.material([x, du, ROSE_CENTER_Z + dv]);
             assert!(
                 is_light_or_glass(m),
@@ -432,6 +429,16 @@ fn assert_rose_petal_glazing(
             }
         }
         assert_eq!(west_glass, 2, "West Rose petal ({du}, {dv}) glass pane");
+    }
+    let transept_petals = [
+        (0, 0),
+        (114, 48),
+        (-114, 48),
+        (114, -48),
+        (-114, -48),
+        (48, 114),
+    ];
+    for (du, dv) in transept_petals {
         for (label, ys) in [("North", 450..=545), ("South", -545..=-450)] {
             let mut glass = 0usize;
             for y in ys {
@@ -454,17 +461,44 @@ fn open_12_9m_rose_tracery_intact_15m_flying_buttresses_and_69m_towers_across_cl
     let src = NotreDameSource::standalone(1);
     let rows = src.rows;
 
-    // 1. Glazed circular `12.9 m` (`258`-voxel diameter, `ROSE_RADIUS = 129`) West, North and
-    // South Rose Window apertures with radiating `rows.trim` stone bar tracery.
-    assert_eq!(ROSE_RADIUS * 2, 258);
+    // 1. Historical circular Rose apertures: `9.60 m` (`192`-voxel diameter, `WEST_ROSE_RADIUS = 96`)
+    // on the West Front and `13.10 m` (`262`-voxel diameter, `TRANSEPT_ROSE_RADIUS = 131`) on the
+    // North and South Transepts, with radiating `rows.trim` stone bar tracery.
+    assert_eq!(WEST_ROSE_RADIUS * 2, 192);
+    assert_eq!(TRANSEPT_ROSE_RADIUS * 2, 262);
     assert_rose_petal_glazing(&src, &rows, &notre_dame::materials());
-    // Outer circular stone hood-mold right outside `r = 129` (`du = 132, dv = 0`) and vertical
-    // spoke bar (`du = 0, dv = 72`) are dressed `rows.trim`:
-    assert_eq!(src.material([20, 132, ROSE_CENTER_Z]), rows.trim);
-    assert_eq!(src.material([20, -132, ROSE_CENTER_Z]), rows.trim);
-    assert_eq!(src.material([20, 0, ROSE_CENTER_Z + 132]), rows.trim);
-    assert_eq!(src.material([20, 0, ROSE_CENTER_Z - 132]), rows.trim);
-    assert_eq!(src.material([20, 0, ROSE_CENTER_Z + 72]), rows.trim);
+
+    // Measure exact integer clear aperture diameters inside the inner rose embrasures:
+    let west_horiz_air = (-120..120)
+        .filter(|&y| src.material([34, y, ROSE_CENTER_Z]) == AIR)
+        .count();
+    let west_vert_air = (ROSE_CENTER_Z - 120..ROSE_CENTER_Z + 120)
+        .filter(|&z| src.material([34, 0, z]) == AIR)
+        .count();
+    assert_eq!(
+        (west_horiz_air, west_vert_air),
+        (192, 192),
+        "West Rose clear aperture diameter must be 192 voxels (9.60 m)"
+    );
+    assert_eq!(src.material([20, 98, ROSE_CENTER_Z]), rows.trim);
+    assert_eq!(src.material([20, -99, ROSE_CENTER_Z]), rows.trim);
+    assert_eq!(src.material([20, 0, ROSE_CENTER_Z + 98]), rows.trim);
+    assert_eq!(src.material([20, 0, ROSE_CENTER_Z - 99]), rows.trim);
+    assert_eq!(src.material([20, 0, ROSE_CENTER_Z + 54]), rows.trim);
+
+    for (label, embr_y) in [("North", 508), ("South", -509)] {
+        let tr_horiz_air = (CROSSING_MID_X - 150..CROSSING_MID_X + 150)
+            .filter(|&x| src.material([x, embr_y, ROSE_CENTER_Z]) == AIR)
+            .count();
+        let tr_vert_air = (ROSE_CENTER_Z - 150..ROSE_CENTER_Z + 150)
+            .filter(|&z| src.material([CROSSING_MID_X, embr_y, z]) == AIR)
+            .count();
+        assert_eq!(
+            (tr_horiz_air, tr_vert_air),
+            (262, 262),
+            "{label} Transept Rose clear aperture diameter must be 262 voxels (13.10 m)"
+        );
+    }
 
     // 2. Two-tier `15.0 m`-span (`300`-voxel) flying buttresses at `5 cm` (`x = 576`, `y = 144..444`):
     assert_eq!(FLYER_SPAN_VOXELS, 300);
@@ -574,5 +608,193 @@ fn open_12_9m_rose_tracery_intact_15m_flying_buttresses_and_69m_towers_across_cl
                 "clip L{level} lost 69 m tower top at y={ty}, z={TOWER_TOP_Z}"
             );
         }
+    }
+}
+
+/// Plan 0222 Phase 1 Done-when (a), (c), (d):
+/// Plan 0222 Phase 1 Done-when (a) and (c):
+/// - South (`y in [-340, -148)`) and North (`y in [148, 372)`) tower *Grande Galerie* bays
+///   (`z in [668, 864)`) carry open twin double-lancet stone colonnades + trefoil heads +
+///   open vaulted loggias backed by solid limestone walls (`0` voids exposing `north_tower_stair_at`).
+/// - Outer facade skins sample `>= 4` distinct Lutetian ashlar/patina rows across `7`-voxel courses.
+#[test]
+fn tower_grande_galerie_colonnades_close_voids_and_sample_coursed_lutetian_ashlar() {
+    use std::collections::BTreeSet;
+
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    for (label, y_lo, y_hi) in [("South", -340, -148), ("North", 148, 372)] {
+        let mut air_spans = 0usize;
+        let mut stone_spans = 0usize;
+        let mut prev_air: Option<bool> = None;
+        for y in y_lo..y_hi {
+            let is_air = src.material([12, y, 740]) == AIR;
+            if prev_air != Some(is_air) {
+                if is_air {
+                    air_spans += 1;
+                } else {
+                    stone_spans += 1;
+                }
+                prev_air = Some(is_air);
+            }
+        }
+        assert_eq!(
+            (stone_spans, air_spans),
+            (5, 4),
+            "{label} Tower Grande Galerie must have 5 colonnade piers/shafts and 4 open sub-lancets"
+        );
+
+        let bw = (y_hi - y_lo) / 2;
+        for b in 0..2 {
+            let bay_mid = y_lo + b * bw + bw / 2;
+            assert_eq!(
+                src.material([12, bay_mid, 740]),
+                rows.trim,
+                "{label} bay {b} central dividing colonnette shaft missing"
+            );
+            assert_eq!(
+                src.material([34, bay_mid, 740]),
+                AIR,
+                "{label} bay {b} must have open 3D gallery loggia behind colonnade shaft"
+            );
+            assert_eq!(
+                src.material([12, bay_mid, 856]),
+                AIR,
+                "{label} bay {b} missing pierced tympanum trefoil oculus"
+            );
+            let cusp_y = bay_mid + 5;
+            assert_eq!(src.material([12, cusp_y, 780]), AIR);
+            assert!(
+                rows.is_stone(src.material([12, cusp_y, 816])),
+                "{label} bay {b} missing projecting trefoil cusp head"
+            );
+        }
+
+        for z in (668..864).step_by(4) {
+            for y in y_lo..y_hi {
+                let sealed_before_stair = (54..82).all(|x| {
+                    let m = src.material([x, y, z]);
+                    rows.is_stone(m) || m == rows.slate
+                });
+                assert!(
+                    sealed_before_stair,
+                    "{label} Tower Grande Galerie backing wall breached at y={y}, z={z}"
+                );
+            }
+        }
+    }
+
+    let ashlar_set: BTreeSet<u16> = [
+        rows.ashlar,
+        rows.ashlar_warm,
+        rows.ashlar_pale,
+        rows.ashlar_weathered,
+        rows.soffit_patina,
+    ]
+    .into_iter()
+    .collect();
+    let mut sampled_skin = BTreeSet::new();
+    for z in 35..232 {
+        for y in -372..-338 {
+            let m = src.material([-16, y, z]);
+            if ashlar_set.contains(&m) {
+                sampled_skin.insert(m);
+            }
+        }
+    }
+    assert!(
+        sampled_skin.len() >= 4,
+        "outer Lutetian facade skin sampled only {} ashlar/patina rows (expected >= 4): {sampled_skin:?}",
+        sampled_skin.len()
+    );
+    for course in 6..20 {
+        assert_eq!(
+            src.material([0, -100, course * 7]),
+            rows.ashlar_weathered,
+            "missing 7-voxel horizontal mortar bed course joint at z={}",
+            course * 7
+        );
+        assert_eq!(
+            src.material([20, -100, course * 7 + 3]),
+            rows.ashlar,
+            "buried wall core must remain uniform rows.ashlar for Brick::Uniform collapse"
+        );
+    }
+}
+
+/// Plan 0222 Phase 1 Done-when (d):
+/// - Belfry splays step across `>= 36` voxels (`4` orders) ahead of slate *abat-sons* louvers,
+///   with capped corner *tourelles* rising above `z = 1,380` to `TOURELLE_TOP_Z = 1,422`.
+/// - Portal of the Virgin carries its triangular gable pediment and all 3 West Portals have
+///   central trumeaux flanked by `>= 44`-voxel clear door leaves.
+#[test]
+fn four_order_belfry_splays_corner_tourelles_virgin_gable_and_portal_trumeaux() {
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    for (label, y_lo, y_hi) in [("South", -376, -132), ("North", 132, 408)] {
+        let y_mid = (y_lo + y_hi) / 2;
+        let half_face = (y_hi - y_lo) / 2 - 20;
+        let lancet_center_y = y_mid + half_face / 2;
+        let mut order_widths = Vec::new();
+        for order in 0..4 {
+            let depth_x = order * 9 + 4;
+            let clear_w = (lancet_center_y - 52..=lancet_center_y + 52)
+                .filter(|&y| src.material([depth_x, y, 1100]) == AIR)
+                .count();
+            assert!(
+                clear_w >= 24,
+                "{label} belfry order {order} at depth {depth_x} not open (w={clear_w})"
+            );
+            order_widths.push(clear_w);
+        }
+        for w in order_widths.windows(2) {
+            assert!(
+                w[0] > w[1],
+                "{label} belfry orders must step monotonically inward across 36 voxels: {order_widths:?}"
+            );
+        }
+        let saw_louvers =
+            (1080..1120).any(|z| src.material([38, lancet_center_y, z]) == rows.slate);
+        assert!(
+            saw_louvers,
+            "{label} belfry missing slate louvers behind 36-voxel splay"
+        );
+    }
+
+    for (label, cy) in [("South", -350), ("North", 382)] {
+        for z in TOWER_TOP_Z + 1..=TOURELLE_TOP_Z {
+            assert_ne!(
+                src.material([28, cy, z]),
+                AIR,
+                "{label} corner tourelle broken at z={z}"
+            );
+        }
+        assert_eq!(src.material([28, cy, TOURELLE_TOP_Z + 1]), AIR);
+    }
+
+    assert_eq!(src.material([-8, NORTH_PORTAL_Y, 240]), rows.trim);
+    assert_eq!(src.material([-8, SOUTH_PORTAL_Y, 240]), AIR);
+    for (label, py) in [
+        ("South", SOUTH_PORTAL_Y),
+        ("Central", CENTRAL_PORTAL_Y),
+        ("North", NORTH_PORTAL_Y),
+    ] {
+        assert_eq!(
+            src.material([22, py, 24]),
+            rows.trim,
+            "{label} portal missing central trumeau shaft"
+        );
+        let left_leaf = (py - 60..py)
+            .filter(|&y| src.material([22, y, 24]) == AIR)
+            .count();
+        let right_leaf = (py + 1..=py + 60)
+            .filter(|&y| src.material([22, y, 24]) == AIR)
+            .count();
+        assert!(
+            left_leaf >= 44 && right_leaf >= 44,
+            "{label} portal door leaves ({left_leaf}, {right_leaf}) must each be >= 44 voxels wide"
+        );
     }
 }

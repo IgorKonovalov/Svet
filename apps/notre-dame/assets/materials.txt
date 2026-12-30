@@ -1226,3 +1226,47 @@ material nd-willow-2
 material nd-willow-3
   albedo 0.11 0.21 0.08
   roughness 0.84
+
+# Warm honey-golden Lutetian limestone ashlar course block variant (Plan 0222 Phase 1).
+material nd-ashlar-warm
+  albedo 0.76 0.68 0.53
+  roughness 0.71
+  hardness 600
+  density 2450
+  friction 184
+  restitution 8
+  compressive_strength 2600
+  tensile_strength 190
+
+# Pale creamy-blonde Lutetian limestone ashlar course block variant (Plan 0222 Phase 1).
+material nd-ashlar-pale
+  albedo 0.78 0.73 0.61
+  roughness 0.68
+  hardness 610
+  density 2460
+  friction 182
+  restitution 8
+  compressive_strength 2650
+  tensile_strength 195
+
+# Weathered buff-grey Lutetian ashlar block and 5 cm horizontal mortar bed joint tone (Plan 0222 Phase 1).
+material nd-ashlar-weathered
+  albedo 0.63 0.58 0.48
+  roughness 0.77
+  hardness 590
+  density 2440
+  friction 186
+  restitution 8
+  compressive_strength 2550
+  tensile_strength 185
+
+# Dark grey-brown gypsum and soot weathering crust under sheltered cornices, soffits and archivolts (Plan 0222 Phase 1).
+material nd-soffit-patina
+  albedo 0.38 0.35 0.30
+  roughness 0.84
+  hardness 580
+  density 2440
+  friction 188
+  restitution 8
+  compressive_strength 2500
+  tensile_strength 180

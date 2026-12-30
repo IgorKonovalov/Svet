@@ -103,12 +103,12 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
         "1-thread vs 4-thread clip L1..3 hash mismatch"
     );
     assert_eq!(
-        near_1, 0xd8be_740f_9cce_03db,
-        "pinned near chunk hash drifted"
+        near_1, 0xec86_08e8_2511_51c0,
+        "pinned near chunk hash drifted ({near_1:#018x})"
     );
     assert_eq!(
-        clip_1, 0xac66_f4a7_879d_fc5c,
-        "pinned clip L1..3 hash drifted"
+        clip_1, 0x36a8_ea03_ea2a_4803,
+        "pinned clip L1..3 hash drifted ({clip_1:#018x})"
     );
 
     // 2. Live multi-worker `Streamer` (`workers: 1` vs `workers: 4`) streaming near `5 cm` chunks
@@ -209,15 +209,15 @@ fn one_thread_and_four_thread_carpentry_roof_and_fleche_hashes_match_and_pin() {
     );
     assert_eq!(
         attic_1, 0x8236_7dc5_391e_a350,
-        "pinned carpentry/roof hash drifted"
+        "pinned carpentry/roof hash drifted ({attic_1:#018x})"
     );
     assert_eq!(
         fl_near_1, 0x4f96_7ff0_013c_059a,
-        "pinned fleche near hash drifted"
+        "pinned fleche near hash drifted ({fl_near_1:#018x})"
     );
     assert_eq!(
-        fl_clip_1, 0x4f0a_9fd9_38af_9af6,
-        "pinned fleche clip L1..3 hash drifted"
+        fl_clip_1, 0x254a_dced_fe1b_1547,
+        "pinned fleche clip L1..3 hash drifted ({fl_clip_1:#018x})"
     );
 }
 

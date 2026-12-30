@@ -12,6 +12,7 @@
     reason = "an application of the engine, not a library a consumer builds on"
 )]
 
+pub mod ashlar;
 pub mod bays;
 pub mod buttresses;
 pub mod carpentry;
@@ -26,9 +27,11 @@ pub mod plan;
 pub mod roof;
 pub mod sculptures;
 pub mod shots;
+pub mod towers;
 pub mod tracery;
 pub mod vaults;
 
+pub use ashlar::{ROW_NAMES, Rows};
 pub use chapels::{CHAPEL_COUNT, ChapelGroup, ChapelSpec, chapels};
 pub use glass::{GLASS_ROW_COUNT, RoseKind, RosePlate};
 pub use island::{
@@ -64,45 +67,6 @@ pub const TOP_SPAN: i32 = 1920;
 /// Built-in `.rig` material definitions for Notre-Dame and Ile de la Cite.
 pub const MATERIALS: &str = include_str!("../assets/materials.txt");
 
-/// Canonical named non-glass row names in [`MATERIALS`] order (`192` contiguous
-/// `nd-glass-000`..`nd-glass-191` `TRANSLUCENT` stained-glass rows sit between `nd-lead-came`
-/// and the Phase 2 sculpture/furnishing rows).
-pub const ROW_NAMES: [&str; 33] = [
-    "nd-ashlar",
-    "nd-trim",
-    "nd-plinth",
-    "nd-cobble",
-    "nd-quay",
-    "nd-slate",
-    "nd-park",
-    "nd-water",
-    "nd-oak-beam",
-    "nd-oak-timber",
-    "nd-oak-plank",
-    "nd-lead-plate",
-    "nd-lead-batten",
-    "nd-lead-crest",
-    "nd-gilt",
-    "nd-lead-came",
-    "nd-verdigris",
-    "nd-verdigris-dark",
-    "nd-bronze",
-    "nd-organ-pipe",
-    "nd-choir-oak",
-    "nd-marble",
-    "nd-wax",
-    "nd-candle-flame",
-    "nd-velvet",
-    "nd-bark",
-    "nd-bark-dark",
-    "nd-leaf-1",
-    "nd-leaf-2",
-    "nd-leaf-3",
-    "nd-willow-1",
-    "nd-willow-2",
-    "nd-willow-3",
-];
-
 /// Parses [`MATERIALS`] into a [`MaterialFile`].
 pub fn material_file() -> MaterialFile {
     MaterialFile::parse(MATERIALS).unwrap_or_else(|e| panic!("notre-dame materials: {e}"))
@@ -111,111 +75,6 @@ pub fn material_file() -> MaterialFile {
 /// Builds a standalone [`MaterialTable`] containing `AIR` followed by every row in [`MATERIALS`].
 pub fn materials() -> MaterialTable {
     material_file().table()
-}
-
-/// Resolved [`MaterialId`] handles for [`NotreDameSource`] inside a [`MaterialTable`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rows {
-    pub ashlar: MaterialId,
-    pub trim: MaterialId,
-    pub plinth: MaterialId,
-    pub cobble: MaterialId,
-    pub quay: MaterialId,
-    pub slate: MaterialId,
-    pub park: MaterialId,
-    pub water: MaterialId,
-    pub oak_beam: MaterialId,
-    pub oak_timber: MaterialId,
-    pub oak_plank: MaterialId,
-    pub lead_plate: MaterialId,
-    pub lead_batten: MaterialId,
-    pub lead_crest: MaterialId,
-    pub gilt: MaterialId,
-    pub lead_came: MaterialId,
-    pub verdigris: MaterialId,
-    pub verdigris_dark: MaterialId,
-    pub bronze: MaterialId,
-    pub organ_pipe: MaterialId,
-    pub choir_oak: MaterialId,
-    pub marble: MaterialId,
-    pub wax: MaterialId,
-    pub candle_flame: MaterialId,
-    pub velvet: MaterialId,
-    pub bark: MaterialId,
-    pub bark_dark: MaterialId,
-    pub leaf_1: MaterialId,
-    pub leaf_2: MaterialId,
-    pub leaf_3: MaterialId,
-    pub willow_1: MaterialId,
-    pub willow_2: MaterialId,
-    pub willow_3: MaterialId,
-    /// First [`MaterialId`] of `192` contiguous `TRANSLUCENT` stained-glass rows (`nd-glass-000`..`nd-glass-191`).
-    pub glass_base: MaterialId,
-}
-
-impl Rows {
-    /// Returns the [`MaterialId`] for stained-glass palette index `idx` (`0..192`).
-    #[inline]
-    pub const fn glass(self, idx: u8) -> MaterialId {
-        self.glass_base + idx as MaterialId
-    }
-
-    /// Resolves every row of [`ROW_NAMES`] and all `192` contiguous `nd-glass-NNN` rows in `table`.
-    pub fn from_table(table: &MaterialTable) -> Result<Self, String> {
-        let find = |name: &str| -> Result<MaterialId, String> {
-            (1..table.len())
-                .map(|i| i as MaterialId)
-                .find(|&id| table.get(id).is_some_and(|m| m.name == name))
-                .ok_or_else(|| format!("notre-dame: missing material row `{name}`"))
-        };
-        let glass_base = find("nd-glass-000")?;
-        for idx in 1..GLASS_ROW_COUNT {
-            let expected = format!("nd-glass-{idx:03}");
-            let id = glass_base + idx as MaterialId;
-            let got = table.get(id).map(|m| m.name.as_str());
-            if got != Some(expected.as_str()) {
-                return Err(format!(
-                    "notre-dame: stained-glass rows must be contiguous (`{expected}` expected at id {id}, found {got:?})"
-                ));
-            }
-        }
-        Ok(Self {
-            ashlar: find("nd-ashlar")?,
-            trim: find("nd-trim")?,
-            plinth: find("nd-plinth")?,
-            cobble: find("nd-cobble")?,
-            quay: find("nd-quay")?,
-            slate: find("nd-slate")?,
-            park: find("nd-park")?,
-            water: find("nd-water")?,
-            oak_beam: find("nd-oak-beam")?,
-            oak_timber: find("nd-oak-timber")?,
-            oak_plank: find("nd-oak-plank")?,
-            lead_plate: find("nd-lead-plate")?,
-            lead_batten: find("nd-lead-batten")?,
-            lead_crest: find("nd-lead-crest")?,
-            gilt: find("nd-gilt")?,
-            lead_came: find("nd-lead-came")?,
-            verdigris: find("nd-verdigris")?,
-            verdigris_dark: find("nd-verdigris-dark")?,
-            bronze: find("nd-bronze")?,
-            organ_pipe: find("nd-organ-pipe")?,
-            choir_oak: find("nd-choir-oak")?,
-            marble: find("nd-marble")?,
-            wax: find("nd-wax")?,
-            candle_flame: find("nd-candle-flame")?,
-            velvet: find("nd-velvet")?,
-            bark: find("nd-bark")?,
-            bark_dark: find("nd-bark-dark")?,
-            leaf_1: find("nd-leaf-1")?,
-            leaf_2: find("nd-leaf-2")?,
-            leaf_3: find("nd-leaf-3")?,
-            willow_1: find("nd-willow-1")?,
-            willow_2: find("nd-willow-2")?,
-            willow_3: find("nd-willow-3")?,
-            glass_base,
-        })
-    }
 }
 
 /// Per-chunk brick early-out counters returned by [`NotreDameSource::chunk_with_stats`].

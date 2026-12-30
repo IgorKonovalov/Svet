@@ -1,6 +1,6 @@
-//! Compact PackBits-RLE stained-glass colour plates for the `12.9 m` West, North and South
-//! Rose Windows and Nave/Choir/Transept clerestory & triforium lancets (`ADR-0132`,
-//! `ADR-0131`, `Plan 0179 Phase 1`).
+//! Compact PackBits-RLE stained-glass colour plates for the `9.60 m` West Rose Window,
+//! the `13.10 m` North and South Transept Rose Windows, and Nave/Choir/Transept clerestory
+//! & triforium lancets (`ADR-0132`, `ADR-0131`, `Plan 0179 Phase 1`, `Plan 0222 Phase 1`).
 //!
 //! All four `.rle` plates under `assets/glass/` (`< 128 KiB` combined) decode once on first
 //! use into immutable integer lookup grids (`OnceLock`), mapping each glazed `5 cm` voxel to
@@ -11,14 +11,15 @@
 use std::sync::OnceLock;
 
 use crate::Rows;
-use crate::tracery::ROSE_RADIUS;
+use crate::tracery::{TRANSEPT_ROSE_RADIUS, rose_radius};
 use svet_world::{AIR, MaterialId};
 
 /// Number of `MaterialFlags::TRANSLUCENT` pot-metal stained-glass rows in `materials.txt`.
 pub const GLASS_ROW_COUNT: usize = 192;
 
-/// Pixel edge of each circular `12.9 m` (`258`-voxel diameter) rose stained-glass plate.
+/// Pixel edge of each decoded `NDG1` circular rose stained-glass plate (`258 x 258`, half-edge `129`).
 pub const ROSE_GRID_EDGE: u16 = 258;
+const ROSE_PLATE_HALF: i32 = 129;
 
 /// Pixel width of the clerestory/triforium lancet stained-glass plate.
 pub const LANCET_GRID_W: u16 = 64;
@@ -45,7 +46,7 @@ pub const RAW_GLASS_ASSETS: [(&str, &[u8]); 4] = [
     ("lancet.rle", LANCET_RLE),
 ];
 
-/// Identifies which of Notre-Dame's three `12.9 m` Rayonnant Rose Windows is evaluated.
+/// Identifies which of Notre-Dame's three Rayonnant Rose Windows is evaluated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoseKind {
     West,
@@ -53,10 +54,10 @@ pub enum RoseKind {
     South,
 }
 
-/// Compact radial rose stained-glass plate metadata (`Plan 0179`).
+/// Compact radial rose stained-glass plate metadata (`Plan 0179`, `Plan 0222 Phase 1`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RosePlate {
-    /// Circular aperture radius in `5 cm` voxels (`129` voxels = `6.45 m`, `12.9 m` diameter).
+    /// Circular aperture radius in `5 cm` voxels (`96` on West = `9.60 m`, `131` on Transepts = `13.10 m`).
     pub radius_vox: i32,
     /// Quantized plate grid edge (`258 x 258` glass-row indices decoded from `.rle`).
     pub grid_edge: u16,
@@ -126,11 +127,21 @@ fn plates() -> &'static DecodedPlates {
     })
 }
 
-/// Returns the [`RosePlate`] descriptor bound to `rows`.
+/// Returns the [`RosePlate`] descriptor for `kind` bound to `rows`.
+#[inline]
+pub const fn rose_plate_for(kind: RoseKind, rows: &Rows) -> RosePlate {
+    RosePlate {
+        radius_vox: rose_radius(kind),
+        grid_edge: ROSE_GRID_EDGE,
+        base_material: rows.glass_base,
+    }
+}
+
+/// Returns the Transept [`RosePlate`] descriptor bound to `rows`.
 #[inline]
 pub const fn rose_plate(rows: &Rows) -> RosePlate {
     RosePlate {
-        radius_vox: ROSE_RADIUS,
+        radius_vox: TRANSEPT_ROSE_RADIUS,
         grid_edge: ROSE_GRID_EDGE,
         base_material: rows.glass_base,
     }
@@ -147,31 +158,45 @@ fn map_pixel(px: u8, rows: &Rows) -> MaterialId {
     }
 }
 
+/// Remaps local wall-plane offset `(du, dv)` (`-radius..radius`, half-voxel centered) onto
+/// the `258 x 258` (`[-129, 129)`) `NDG1` plate index in pure integer arithmetic (`Plan 0222`).
+#[inline]
+fn plate_coords(kind: RoseKind, du: i32, dv: i32) -> Option<(usize, usize)> {
+    let r = rose_radius(kind);
+    if !(-r..r).contains(&du) || !(-r..r).contains(&dv) {
+        return None;
+    }
+    let edge = i32::from(ROSE_GRID_EDGE);
+    let (ix, iy) = match kind {
+        RoseKind::West => (
+            (((du * ROSE_PLATE_HALF) / r) + ROSE_PLATE_HALF).clamp(0, edge - 1),
+            (((dv * ROSE_PLATE_HALF) / r) + ROSE_PLATE_HALF).clamp(0, edge - 1),
+        ),
+        RoseKind::North | RoseKind::South => (
+            (du.clamp(-127, 126) + ROSE_PLATE_HALF).clamp(0, edge - 1),
+            (dv.clamp(-127, 126) + ROSE_PLATE_HALF).clamp(0, edge - 1),
+        ),
+    };
+    Some((ix as usize, iy as usize))
+}
+
 /// Evaluates the stained-glass or lead-came [`MaterialId`] at local wall-plane offset `(du, dv)`
-/// (`-129..129`) inside `kind`'s `12.9 m` Rose Window.
+/// inside `kind`'s circular aperture (`-96..96` on West, `-131..131` on North/South).
 #[inline]
 pub fn rose_glass_at(kind: RoseKind, du: i32, dv: i32, rows: &Rows) -> MaterialId {
-    let ix = du + ROSE_RADIUS;
-    let iy = dv + ROSE_RADIUS;
-    let edge = i32::from(ROSE_GRID_EDGE);
-    if !(0..edge).contains(&ix) || !(0..edge).contains(&iy) {
+    let Some((ix, iy)) = plate_coords(kind, du, dv) else {
         return AIR;
-    }
+    };
     let grid = match kind {
         RoseKind::West => &plates().west,
         RoseKind::North => &plates().north,
         RoseKind::South => &plates().south,
     };
-    let px = grid.pixels[iy as usize * grid.width + ix as usize];
-    map_pixel(px, rows)
+    map_pixel(grid.pixels[iy * grid.width + ix], rows)
 }
 
 /// Evaluates the stained-glass or lead-came [`MaterialId`] inside a Gothic clerestory, apse
 /// or transept triforium lancet at normalized coordinates `u_px in [0, 64)` and `v_px in [0, 160)`.
-///
-/// When `cobalt_north_bias` is true (North Transept glazed triforium beneath the North Rose),
-/// warm ruby/gold quarries shift into Chartres cobalt/sapphire so the north transept keeps a
-/// cohesive cool sky-bleed palette.
 #[inline]
 pub fn lancet_glass_at(u_px: i32, v_px: i32, cobalt_north_bias: bool, rows: &Rows) -> MaterialId {
     let grid = &plates().lancet;
@@ -179,7 +204,6 @@ pub fn lancet_glass_at(u_px: i32, v_px: i32, cobalt_north_bias: bool, rows: &Row
     let y = v_px.clamp(0, grid.height as i32 - 1) as usize;
     let mut px = grid.pixels[y * grid.width + x];
     if cobalt_north_bias && usize::from(px) < GLASS_ROW_COUNT {
-        // Shift warm ruby/grisaille cells into the Chartres cobalt / royal sapphire banks (`0..24`).
         let shade = px % 12;
         let bank = if px / 12 >= 14 { 0 } else { 1 };
         px = bank * 12 + shade;
@@ -187,10 +211,11 @@ pub fn lancet_glass_at(u_px: i32, v_px: i32, cobalt_north_bias: bool, rows: &Row
     map_pixel(px, rows)
 }
 
-/// Decoded raw pixel byte (`0..192` glass index, `254` lead came, `255` clear) for testing.
+/// Decoded raw pixel byte (`0..192` glass index, `254` lead came, `255` clear) at `258 x 258`
+/// plate offset `(du, dv)` (`-129..129`) for chromatic plate verification.
 pub fn rose_raw_pixel(kind: RoseKind, du: i32, dv: i32) -> u8 {
-    let ix = du + ROSE_RADIUS;
-    let iy = dv + ROSE_RADIUS;
+    let ix = du + ROSE_PLATE_HALF;
+    let iy = dv + ROSE_PLATE_HALF;
     let edge = i32::from(ROSE_GRID_EDGE);
     if !(0..edge).contains(&ix) || !(0..edge).contains(&iy) {
         return PIXEL_CLEAR;

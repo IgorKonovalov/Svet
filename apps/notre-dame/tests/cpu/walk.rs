@@ -79,14 +79,25 @@ fn five_cm_body_walks_from_parvis_through_all_three_west_portals_to_crossing() {
 
     let ctrl = CharacterController::new(ControllerSettings::for_voxel_size(0.05));
 
-    for (portal_name, py) in [
-        ("South Portal (St. Anne)", SOUTH_PORTAL_Y),
-        ("Central Portal (Last Judgment)", CENTRAL_PORTAL_Y),
-        ("North Portal (Virgin)", NORTH_PORTAL_Y),
+    for (portal_name, py, leaf_y) in [
+        (
+            "South Portal (St. Anne)",
+            SOUTH_PORTAL_Y,
+            SOUTH_PORTAL_Y + 22,
+        ),
+        ("Central Portal (Last Judgment)", CENTRAL_PORTAL_Y, 24),
+        ("North Portal (Virgin)", NORTH_PORTAL_Y, NORTH_PORTAL_Y - 24),
     ] {
+        // Central `y = py` holds the sculpted Gothic trumeau pier, while each flanking door leaf
+        // (`>= 44` voxels wide) walks unobstructed from the Parvis straight to the Crossing.
+        assert_ne!(
+            src.material([22, py, 24]),
+            svet_world::AIR,
+            "{portal_name}: central trumeau pier expected at y={py}"
+        );
         let start_foot = [
             -80 * FIXED_ONE + FIXED_ONE / 2,
-            i64::from(py) * FIXED_ONE + FIXED_ONE / 2,
+            i64::from(leaf_y) * FIXED_ONE + FIXED_ONE / 2,
             i64::from(PARVIS_Z) * FIXED_ONE,
         ];
         assert!(
@@ -96,12 +107,12 @@ fn five_cm_body_walks_from_parvis_through_all_three_west_portals_to_crossing() {
         let mut state = CharacterState::new(Fixed3(start_foot));
 
         // Walk due East up the Parvis threshold steps (`z = -6 -> 0`), through the splayed
-        // West Portal (`x in 0..40`), down the Nave / Inner Aisle to `x = CROSSING_MID_X` (`1,416`).
+        // West Portal leaf (`x in 0..40`), down the Nave / Inner Aisle to `x = CROSSING_MID_X` (`1,416`).
         walk_to_xy(
             &world,
             &ctrl,
             &mut state,
-            [CROSSING_MID_X, py],
+            [CROSSING_MID_X, leaf_y],
             2000,
             portal_name,
         );
@@ -115,18 +126,16 @@ fn five_cm_body_walks_from_parvis_through_all_three_west_portals_to_crossing() {
         );
 
         // Converge onto the exact liturgical center of the Crossing `(1416, 0, 0)`.
-        if py != 0 {
-            walk_to_xy(
-                &world,
-                &ctrl,
-                &mut state,
-                [CROSSING_MID_X, 0],
-                360,
-                portal_name,
-            );
-            assert_eq!(state.foot.0[2], 0);
-            assert!(state.grounded);
-        }
+        walk_to_xy(
+            &world,
+            &ctrl,
+            &mut state,
+            [CROSSING_MID_X, 0],
+            420,
+            portal_name,
+        );
+        assert_eq!(state.foot.0[2], 0);
+        assert!(state.grounded);
     }
 }
 
