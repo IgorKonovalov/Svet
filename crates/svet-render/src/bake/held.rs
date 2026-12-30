@@ -114,7 +114,7 @@ impl<'a> Opaque<'a> {
             (lo, hi) = far_extent(lo, hi, c, cell);
         }
         let store = world.store();
-        let mut chunks: BTreeMap<[i32; 3], Option<Arc<std::sync::RwLock<Chunk>>>> = BTreeMap::new();
+        let mut chunks: BTreeMap<[i32; 3], Option<svet_world::ChunkHandle>> = BTreeMap::new();
         Self::from_bricks(lo, hi, move |g| {
             let cc = g.map(|v| v.div_euclid(8));
             let Some(h) = chunks
@@ -123,7 +123,7 @@ impl<'a> Opaque<'a> {
             else {
                 return [0; 8];
             };
-            let chunk = h.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let chunk = h.read();
             let brick = &chunk.bricks()[brick_slot(g.map(|v| v.rem_euclid(8)))];
             class_masks(brick, classes).0
         })

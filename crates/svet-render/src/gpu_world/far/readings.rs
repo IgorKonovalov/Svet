@@ -214,7 +214,7 @@ impl GpuWorld {
             if h.entry == EMPTY_BIT || h.entry & CLIP_UNIFORM_BIT != 0 {
                 continue;
             }
-            let Some(chunk) = world.clip(*at) else {
+            let Some(chunk) = world.materialize_clip(*at) else {
                 continue;
             };
             let l = usize::from(at.level) - 1;
@@ -227,7 +227,7 @@ impl GpuWorld {
                 |axis, dir| {
                     let mut c = at.chunk.0;
                     c[axis] += if dir == 0 { -1 } else { 1 };
-                    world.clip(ClipCoord::new(at.level, c))
+                    world.materialize_clip(ClipCoord::new(at.level, c))
                 },
                 |id| id != AIR && !table.is_translucent(id),
                 |id| table.is_liquid(id),
@@ -248,11 +248,12 @@ pub(crate) fn clip_quads(world: &World, at: ClipCoord) -> Option<usize> {
 
 /// [`clip_quads`]' quads, in the order the pool holds them.
 pub(crate) fn clip_quad_words(world: &World, at: ClipCoord) -> Option<Vec<[u32; 2]>> {
-    let chunk = world.clip(at)?;
+    let chunk = world.materialize_clip(at)?;
     let table = world.materials();
     let air = |m: MaterialId| m == AIR || table.is_translucent(m);
     Some(match &*chunk {
         ClipChunk::Cells(_) => mesh_alone(world, &chunk),
+        ClipChunk::Uploaded { .. } => Vec::new(),
         ClipChunk::Uniform(m) if air(*m) => Vec::new(),
         ClipChunk::Uniform(m) => {
             let shown = beside(at).iter().any(|n| {

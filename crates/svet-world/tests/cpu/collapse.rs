@@ -1038,7 +1038,7 @@ fn assert_same_bricks(a: &World, b: &World, what: &str) {
     for c in a.store().coords() {
         let x = a.store().get(c).unwrap();
         let y = b.store().get(c).unwrap();
-        let (x, y) = (x.read().unwrap(), y.read().unwrap());
+        let (x, y) = (x.read(), y.read());
         for slot in 0..CHUNK_BRICKS {
             assert_eq!(x.brick(slot), y.brick(slot), "{what}: {c:?} slot {slot}");
         }

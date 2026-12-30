@@ -1,8 +1,8 @@
 # ADR-0152: ChunkStore hands out read-only chunk handles, batches monotonic change-feed pulls and drops clean clip cells after upload
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-12-30
-> **Related plan(s):** [Plan 0216](../plans/0216-read-only-chunk-handle-and-streaming-clip-retention.md)
+> **Related plan(s):** [Plan 0216](../plans/done/0216-read-only-chunk-handle-and-streaming-clip-retention.md)
 
 ## Context
 
@@ -39,4 +39,4 @@ Keeping every generated coarse `Chunk` in `World::clips` makes `patch_clips` and
 
 ## Outcome
 
-_(Appended only at acceptance if implementation falsified something above; dated; never rewrite.)_
+- **2026-12-30 ([Plan 0216](../plans/done/0216-read-only-chunk-handle-and-streaming-clip-retention.md), `9390e43fc`):** Implemented with three concrete refinements from Phase 4 profiling: (1) `ChangeFeed`'s ring stores `VecDeque<(u64, ChunkCoord, ChunkState)>` (`24 B`/entry, `5.98 MiB` at `57,777` entries vs `7.34 MiB` `BTreeMap` baseline) so `pull_into` reads inline state without secondary `HashMap` lookups; (2) `World::release_clean_clips` compacts clean `Cells` to zero-heap `ClipChunk::Uploaded { non_empty }` singletons only after both `FarState` mesh/record upload and `LevelColumnCache` flush complete (with `World::materialize_clip` restoring evicted draws on demand), cutting `notre-dame` `World::clips` heap `211.63 -> 12.33 MiB` (`-94.18%`, `0` clean `Cells`); and (3) `FeedCaps::DEFAULT.gone = 8,192`, `EVICT_MAX_PER_POLL = 8,192`, `DEFAULT_PULL_MAX = 16,384` and worker-drained `Queue::trash` eliminated continuous `FullRescan` overflow and main-thread `Chunk::drop` bursts at `r_full = 32` `96 m/s`, cutting `notre-dame --glide 1920` combined `take arrivals + pull` p50 `-54.65%` (`27.355 -> 12.407 ms`, `pull` `-93.3%` to `0.785 ms`) and flight `VmHWM` `-0.98 GB` (`7.70 -> 6.73 GB`).

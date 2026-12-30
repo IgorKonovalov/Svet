@@ -666,7 +666,8 @@ fn assert_level_table(
                 let at = lod::ClipCoord::new(1, [x, y, z]);
                 let wr = [x, y, z].map(|c| c.rem_euclid(w));
                 let e = rb.table[base + (wr[0] + w * (wr[1] + w * wr[2])) as usize];
-                match world.clip(at).as_deref() {
+                let mat = world.materialize_clip(at);
+                match mat.as_deref() {
                     None => {
                         assert_eq!(e, ABSENT, "{at:?}");
                         kinds[0] += 1;
@@ -678,6 +679,9 @@ fn assert_level_table(
                     Some(lod::ClipChunk::Uniform(m)) => {
                         assert_eq!(e, CLIP_UNIFORM_BIT | u32::from(*m), "{at:?}");
                         kinds[2] += 1;
+                    }
+                    Some(lod::ClipChunk::Uploaded { .. }) => {
+                        unreachable!("materialize_clip resolves Uploaded stubs")
                     }
                     Some(lod::ClipChunk::Cells(ch)) => {
                         use svet_render::internals::{TRANSLUCENT_BIT, UNIT_WORDS};

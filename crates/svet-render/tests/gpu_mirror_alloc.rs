@@ -133,7 +133,6 @@ fn sync_uploads_dirty_bricks_once() {
         .get(ChunkCoord([1, 0, 0]))
         .unwrap()
         .read()
-        .unwrap()
         .brick(0)
         .solid_bits();
     assert_eq!(bits[..3], [u64::MAX; 3]);
@@ -740,7 +739,7 @@ fn bin_churn_reuses_empty_pages_and_moves_no_live_brick() {
         .iter()
         .map(|&c| {
             let chunk = world.store().get(c).unwrap();
-            let mips = ChunkMips::build(&chunk.read().unwrap());
+            let mips = ChunkMips::build(&chunk.read());
             (c, Arc::new(mips))
         })
         .collect();
@@ -859,7 +858,7 @@ fn an_emptied_page_is_issued_to_another_bin() {
     let mixed = World::generate(world.extent(), &Mixed, &mixed_table());
     for &c in &coords {
         let chunk = mixed.store().get(c).unwrap();
-        world.insert_lod(c, Arc::new(ChunkMips::build(&chunk.read().unwrap())));
+        world.insert_lod(c, Arc::new(ChunkMips::build(&chunk.read())));
     }
     sync_now(&mut gpu, &world).unwrap();
     let rb = Readback::new(&device, &queue, &gpu);
@@ -955,7 +954,7 @@ fn every_staged_slot_decodes_to_its_brick() {
     let coord = ChunkCoord([0, 0, 0]);
     rb.assert_chunk(&gpu, &world, coord);
     let chunk = world.store().get(coord).unwrap();
-    let chunk = chunk.read().unwrap();
+    let chunk = chunk.read();
     let (mut translucent_bricks, mut over_16, mut glass_units) = (0, 0, 0);
     for (slot, brick) in chunk.bricks().iter().enumerate().take(256) {
         let Brick::Full(p) = brick else {

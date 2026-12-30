@@ -40,7 +40,7 @@ fn snapshot(world: &World) -> BTreeMap<ChunkCoord, Chunk> {
         .store()
         .coords()
         .into_iter()
-        .map(|c| (c, world.store().get(c).unwrap().read().unwrap().clone()))
+        .map(|c| (c, world.store().get(c).unwrap().read().clone()))
         .collect()
 }
 
@@ -316,4 +316,518 @@ fn the_gone_cap_bounds_the_unread_entries_and_reports_its_trims() {
     let rest = drain(&world, &mut slow);
     assert!(!rest.removals_lost, "reported once");
     assert_eq!(world.unread(&slow), 0);
+}
+
+/// Exact B-tree reference model of ADR-0106's `ChangeFeed` specification, verifying the
+/// monotonic `VecDeque<(u64, ChunkCoord)>` ring and `changes_into` to the unit.
+#[derive(Default)]
+struct RefFeed {
+    generation: u64,
+    caps: FeedCaps,
+    order: BTreeMap<u64, ChunkCoord>,
+    slots: HashMap<ChunkCoord, (u64, u64, ChunkState)>,
+    gone: BTreeSet<u64>,
+    trimmed: u64,
+    ring: std::collections::VecDeque<(u64, ChunkCoord, [u64; 8])>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct RefCursor {
+    generation: u64,
+    lost_upto: u64,
+}
+
+impl RefFeed {
+    fn with_caps(caps: FeedCaps) -> Self {
+        Self {
+            caps,
+            ..Self::default()
+        }
+    }
+
+    fn bump(&mut self, c: ChunkCoord, state: ChunkState) -> &mut (u64, u64, ChunkState) {
+        self.generation += 1;
+        let g = self.generation;
+        let slot = self.slots.entry(c).or_insert((0, g, state));
+        if slot.0 != 0 {
+            self.order.remove(&slot.0);
+        }
+        if slot.2 == ChunkState::Gone {
+            self.gone.remove(&slot.0);
+        }
+        slot.0 = g;
+        slot.2 = state;
+        self.order.insert(g, c);
+        slot
+    }
+
+    fn resident(&mut self, c: ChunkCoord, state: ChunkState) {
+        let slot = self.bump(c, state);
+        slot.1 = slot.0;
+    }
+
+    fn edited(&mut self, c: ChunkCoord, bricks: [u64; 8]) {
+        let g = self.bump(c, ChunkState::Full).0;
+        self.ring.push_back((g, c, bricks));
+        while self.ring.len() > self.caps.ring {
+            if let Some((eg, ec, _)) = self.ring.pop_front()
+                && let Some(s) = self.slots.get_mut(&ec)
+            {
+                s.1 = s.1.max(eg);
+            }
+        }
+    }
+
+    fn gone(&mut self, c: ChunkCoord) {
+        if !self.slots.get(&c).is_some_and(|s| s.2 != ChunkState::Gone) {
+            return;
+        }
+        let g = self.bump(c, ChunkState::Gone).0;
+        self.gone.insert(g);
+        while self.gone.len() > self.caps.gone {
+            if let Some(tg) = self.gone.pop_first() {
+                if let Some(tc) = self.order.remove(&tg) {
+                    self.slots.remove(&tc);
+                }
+                self.trimmed = tg;
+            }
+        }
+    }
+
+    fn pull(&self, cursor: &mut RefCursor, max: usize) -> Changes {
+        let from = cursor.generation;
+        let mut out = Changes::default();
+        if from == 0 {
+            cursor.lost_upto = self.trimmed;
+        } else if from < self.trimmed && cursor.lost_upto < self.trimmed {
+            cursor.lost_upto = self.trimmed;
+            out.removals_lost = true;
+        }
+        let mut unions: HashMap<ChunkCoord, usize> = HashMap::new();
+        for (&g, &c) in self.order.range(from + 1..).take(max) {
+            let &(_, whole_after, state) = &self.slots[&c];
+            let whole = state != ChunkState::Full || whole_after > from;
+            if !whole {
+                unions.insert(c, out.entries.len());
+            }
+            out.entries.push(svet_world::layout::Change {
+                chunk: c,
+                state,
+                bricks: if whole {
+                    Bricks::WholeChunk
+                } else {
+                    Bricks::Union([0; 8])
+                },
+            });
+            cursor.generation = g;
+        }
+        if !unions.is_empty() {
+            let start = self.ring.partition_point(|&(eg, _, _)| eg <= from);
+            for &(_, ec, eb) in self.ring.range(start..) {
+                if let Some(&i) = unions.get(&ec)
+                    && let Bricks::Union(u) = &mut out.entries[i].bricks
+                {
+                    for (w, b) in u.iter_mut().zip(eb) {
+                        *w |= b;
+                    }
+                }
+            }
+        }
+        out.more = self.order.range(cursor.generation + 1..).next().is_some();
+        out
+    }
+
+    fn unread(&self, cursor: &RefCursor) -> usize {
+        self.order.range(cursor.generation + 1..).count()
+    }
+}
+
+#[test]
+fn cursor_equivalence_matches_reference_model_to_the_unit() {
+    let caps = FeedCaps { gone: 10, ring: 12 };
+    let (mut writer, _residency) = World::new(&test_table()).with_feed_caps(caps).into_writer();
+    let world = Arc::clone(writer.world());
+    let mut reference = RefFeed::with_caps(caps);
+    let mut live_full: Vec<ChunkCoord> = Vec::new();
+    let mut live_lod: Vec<ChunkCoord> = Vec::new();
+
+    let mut fast = (ChangeCursor::new(), RefCursor::default());
+    let mut medium = (ChangeCursor::new(), RefCursor::default());
+    let mut slow = (ChangeCursor::new(), RefCursor::default());
+    let mut scratch = Changes::default();
+    let mut rng = SplitMix64(0x0216_FEED_0002);
+
+    for step in 0..320usize {
+        let action = rng.range(0, 9);
+        match action {
+            // Batch Full + Lod residency inserts.
+            0..=2 => {
+                let n = rng.range(1, 6) as usize;
+                let mut ops = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let c = ChunkCoord([
+                        rng.range(-4, 4) as i32,
+                        rng.range(-4, 4) as i32,
+                        rng.range(-2, 2) as i32,
+                    ]);
+                    let state = if rng.range(0, 3) == 0 {
+                        ChunkState::Lod
+                    } else {
+                        ChunkState::Full
+                    };
+                    ops.push((c, state));
+                }
+                world.bench_apply_residency(&ops, 3);
+                for (c, state) in ops {
+                    live_full.retain(|&x| x != c);
+                    live_lod.retain(|&x| x != c);
+                    if state == ChunkState::Full {
+                        live_full.push(c);
+                    } else {
+                        live_lod.push(c);
+                    }
+                    reference.resident(c, state);
+                }
+            }
+            // Batch removals pushing past `caps.gone` (`removals_lost` / FullRescan overflow).
+            3..=4 => {
+                let n = rng.range(1, 8) as usize;
+                let mut ops = Vec::new();
+                for _ in 0..n {
+                    if !live_full.is_empty() && (live_lod.is_empty() || rng.range(0, 1) == 0) {
+                        let idx = rng.range(0, live_full.len() as i64 - 1) as usize;
+                        let c = live_full.swap_remove(idx);
+                        ops.push((c, ChunkState::Gone));
+                    } else if !live_lod.is_empty() {
+                        let idx = rng.range(0, live_lod.len() as i64 - 1) as usize;
+                        let c = live_lod.swap_remove(idx);
+                        ops.push((c, ChunkState::Gone));
+                    }
+                }
+                world.bench_apply_residency(&ops, 3);
+                for (c, _) in ops {
+                    reference.gone(c);
+                }
+            }
+            // Coalesced single-chunk and multi-chunk brick edits (carve / fill).
+            _ => {
+                if let Some(&c) = live_full.first() {
+                    let burst = if step.is_multiple_of(40) {
+                        90
+                    } else {
+                        rng.range(1, 4) as usize
+                    };
+                    for b in 0..burst {
+                        let base = c.min_voxel().0;
+                        let at = [
+                            base[0] + 4 + ((b as i32 * 7) % 56),
+                            base[1] + 4 + ((b as i32 * 11) % 56),
+                            base[2] + 4 + ((b as i32 * 13) % 56),
+                        ];
+                        let mode = if (step + b).is_multiple_of(2) {
+                            Mode::Carve
+                        } else {
+                            Mode::Fill(2)
+                        };
+                        let before = world.store().get(c).unwrap().read().clone();
+                        let res = writer
+                            .apply(&EditOp::sphere(center_of_voxel(at), 2 * FIXED_ONE, mode))
+                            .unwrap();
+                        if res.touched.contains(&c) {
+                            let after = world.store().get(c).unwrap().read().clone();
+                            let mask = differing(&before, &after);
+                            assert_ne!(mask, [0; 8]);
+                            reference.edited(c, mask);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Stats and unread counts match to the unit at every step.
+        let st = world.feed_stats();
+        assert_eq!(st.entries, reference.order.len(), "step {step}: entries");
+        assert_eq!(st.gone, reference.gone.len(), "step {step}: gone");
+        assert_eq!(st.ring, reference.ring.len(), "step {step}: ring");
+        assert_eq!(
+            world.unread(&fast.0),
+            reference.unread(&fast.1),
+            "step {step}: fast unread"
+        );
+        assert_eq!(
+            world.unread(&medium.0),
+            reference.unread(&medium.1),
+            "step {step}: medium unread"
+        );
+        assert_eq!(
+            world.unread(&slow.0),
+            reference.unread(&slow.1),
+            "step {step}: slow unread"
+        );
+
+        // Fresh cursor Equivalence at every step.
+        let (mut fresh_w, mut fresh_r) = (ChangeCursor::new(), RefCursor::default());
+        loop {
+            world.changes_into(&mut fresh_w, 7, &mut scratch);
+            let want = reference.pull(&mut fresh_r, 7);
+            assert_eq!(scratch, want, "step {step}: fresh cursor");
+            assert_eq!(fresh_w.generation(), fresh_r.generation);
+            if !want.more {
+                break;
+            }
+        }
+
+        // Fast incremental cursor (`max = 3` every step).
+        world.changes_into(&mut fast.0, 3, &mut scratch);
+        let want_fast = reference.pull(&mut fast.1, 3);
+        assert_eq!(scratch, want_fast, "step {step}: fast cursor");
+        assert_eq!(fast.0.generation(), fast.1.generation);
+
+        // Medium incremental cursor (`max = 9` every 4 steps).
+        if step.is_multiple_of(4) {
+            let got_med = world.changes(&mut medium.0, 9);
+            let want_med = reference.pull(&mut medium.1, 9);
+            assert_eq!(got_med, want_med, "step {step}: medium cursor");
+            assert_eq!(medium.0.generation(), medium.1.generation);
+        }
+
+        // Slow cursor (`max = 64` every 25 steps, repeatedly hitting `removals_lost` + `WholeChunk`).
+        if step % 25 == 24 {
+            world.changes_into(&mut slow.0, 64, &mut scratch);
+            let want_slow = reference.pull(&mut slow.1, 64);
+            assert_eq!(scratch, want_slow, "step {step}: slow cursor");
+            assert_eq!(slow.0.generation(), slow.1.generation);
+        }
+    }
+}
+
+#[test]
+fn single_chunk_edit_spam_compacts_monotonic_ring_bounded_to_max_tracked() {
+    let caps = FeedCaps { gone: 32, ring: 64 };
+    let (mut writer, _residency) = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &UniformSource(3),
+        &test_table(),
+    )
+    .with_feed_caps(caps)
+    .into_writer();
+    let world = Arc::clone(writer.world());
+    let mut cur = ChangeCursor::new();
+    drain(&world, &mut cur);
+
+    for i in 0..4_000i32 {
+        let mode = if i % 2 == 0 {
+            Mode::Carve
+        } else {
+            Mode::Fill(3)
+        };
+        let v = [8 + (i % 48), 8 + ((i / 48) % 48), 16];
+        let r = writer
+            .apply(&EditOp::sphere(center_of_voxel(v), FIXED_ONE, mode))
+            .unwrap();
+        assert_eq!(r.touched, [ChunkCoord([0, 0, 0])]);
+    }
+
+    let st = world.feed_stats();
+    assert_eq!(st.entries, 1);
+    assert_eq!(st.ring, 64);
+    assert!(
+        st.bytes <= 32 * 1024,
+        "monotonic ring must compact stale duplicates in place: {st:?}"
+    );
+    let pulled = drain(&world, &mut cur);
+    assert_eq!(pulled.entries.len(), 1);
+    assert_eq!(pulled.entries[0].chunk, ChunkCoord([0, 0, 0]));
+    assert_eq!(pulled.entries[0].bricks, Bricks::WholeChunk);
+}
+
+#[test]
+fn concurrent_reader_and_writer_threads_converge_to_exact_world_state() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let caps = FeedCaps { gone: 16, ring: 24 };
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()).with_feed_caps(caps));
+    let world = Arc::clone(writer.world());
+    let mut s = streamer(2, 3);
+    s.update(&[far(0)]);
+    s.wait_idle(&mut res);
+
+    let done = Arc::new(AtomicBool::new(false));
+    std::thread::scope(|scope| {
+        let reader = |max_pull: usize| {
+            let world = Arc::clone(&world);
+            let done = Arc::clone(&done);
+            scope.spawn(move || {
+                let mut cursor = ChangeCursor::new();
+                let mut out = Changes::default();
+                let mut shadow: BTreeSet<ChunkCoord> = BTreeSet::new();
+                let mut prev_gen = 0u64;
+                let step_once = |world: &World,
+                                 cursor: &mut ChangeCursor,
+                                 out: &mut Changes,
+                                 shadow: &mut BTreeSet<ChunkCoord>,
+                                 prev_gen: &mut u64| {
+                    world.changes_into(cursor, max_pull, out);
+                    assert!(cursor.generation() >= *prev_gen);
+                    *prev_gen = cursor.generation();
+                    if out.removals_lost {
+                        shadow.retain(|&c| world.store().contains(c) || world.lod(c).is_some());
+                    }
+                    for e in &out.entries {
+                        match e.state {
+                            ChunkState::Full | ChunkState::Lod => {
+                                shadow.insert(e.chunk);
+                            }
+                            ChunkState::Gone => {
+                                shadow.remove(&e.chunk);
+                            }
+                        }
+                    }
+                };
+                while !done.load(Ordering::Acquire) {
+                    step_once(&world, &mut cursor, &mut out, &mut shadow, &mut prev_gen);
+                }
+                loop {
+                    step_once(&world, &mut cursor, &mut out, &mut shadow, &mut prev_gen);
+                    if !out.more {
+                        break;
+                    }
+                }
+                // Reconcile any transient in-flight demotion (`Full` in feed until mips land)
+                // once streaming has settled.
+                shadow.retain(|&c| world.store().contains(c) || world.lod(c).is_some());
+                shadow
+            })
+        };
+
+        let r_small = reader(5);
+        let r_large = reader(64);
+
+        let edit_done = Arc::clone(&done);
+        let editor = scope.spawn(move || {
+            let mut rng = SplitMix64(0x0216_ED17);
+            let mut applied = 0usize;
+            while !edit_done.load(Ordering::Acquire) {
+                let c = [
+                    rng.range(-64, 320) as i32,
+                    rng.range(-32, 32) as i32,
+                    rng.range(-32, 32) as i32,
+                ];
+                let mode = if applied.is_multiple_of(2) {
+                    Mode::Carve
+                } else {
+                    Mode::Fill(2)
+                };
+                if writer
+                    .apply(&EditOp::sphere(center_of_voxel(c), 3 * FIXED_ONE, mode))
+                    .is_ok()
+                {
+                    applied += 1;
+                }
+            }
+            applied
+        });
+
+        for x in (0..=18).chain((0..18).rev()) {
+            s.update(&[far(x)]);
+            s.wait_idle(&mut res);
+        }
+        done.store(true, Ordering::Release);
+        let _applied = editor.join().unwrap();
+        let got_small = r_small.join().unwrap();
+        let got_large = r_large.join().unwrap();
+        let actual: BTreeSet<ChunkCoord> = world
+            .store()
+            .coords()
+            .into_iter()
+            .chain(world.lod_coords())
+            .collect();
+        assert_eq!(got_small, actual);
+        assert_eq!(got_large, actual);
+    });
+}
+
+#[test]
+fn batch_commit_of_1600_chunks_locks_feed_at_most_twice_and_pull_into_allocates_zero() {
+    let (mut writer, _residency) = World::new(&test_table()).into_writer();
+    let world = Arc::clone(writer.world());
+
+    let batch_1600: Vec<(ChunkCoord, ChunkState)> = (0..1_600i32)
+        .map(|i| {
+            (
+                ChunkCoord([i % 16, (i / 16) % 10, i / 160]),
+                ChunkState::Full,
+            )
+        })
+        .collect();
+    let locks_before = world.feed_lock_count();
+    world.bench_apply_residency(&batch_1600, 3);
+    let insert_locks = world.feed_lock_count() - locks_before;
+    assert!(
+        insert_locks <= 2,
+        "1,600-chunk residency insert batch acquired Mutex<Feed> {insert_locks} times (want <= 2)"
+    );
+
+    // Warm up `Changes` and `Feed::union_scratch` capacities across both residency + multi-brick edits.
+    let mut cursor = ChangeCursor::new();
+    let mut out = Changes::default();
+    world.changes_into(&mut cursor, 2048, &mut out);
+    assert_eq!(out.entries.len(), 1_600);
+
+    for i in 0..32i32 {
+        let base = batch_1600[i as usize].0.min_voxel().0;
+        writer
+            .apply(&EditOp::sphere(
+                center_of_voxel([base[0] + 16, base[1] + 16, base[2] + 16]),
+                3 * FIXED_ONE,
+                Mode::Carve,
+            ))
+            .unwrap();
+    }
+    world.changes_into(&mut cursor, 2048, &mut out);
+    assert_eq!(out.entries.len(), 32);
+
+    // Steady-state multi-chunk edit pull must perform zero heap allocations (`0` HashMap / Vec allocs).
+    for i in 0..16i32 {
+        let base = batch_1600[i as usize].0.min_voxel().0;
+        let res = writer
+            .apply(&EditOp::sphere(
+                center_of_voxel([base[0] + 16, base[1] + 16, base[2] + 16]),
+                2 * FIXED_ONE,
+                Mode::Fill(2),
+            ))
+            .unwrap();
+        assert!(!res.touched.is_empty());
+    }
+    let alloc_before = crate::thread_allocs();
+    world.changes_into(&mut cursor, 2048, &mut out);
+    let alloc_delta = crate::thread_allocs().since(alloc_before);
+    assert_eq!(out.entries.len(), 16);
+    assert_eq!(
+        alloc_delta.alloc_count, 0,
+        "warmed changes_into allocated heap memory: {alloc_delta:?}"
+    );
+
+    // 1,600-chunk eviction batch also acquires `Mutex<Feed>` at most twice (`<= 2` vs `1,600` before),
+    // and steady-state 1,600-entry residency pull performs 0 heap allocations.
+    let evict_1600: Vec<(ChunkCoord, ChunkState)> = batch_1600
+        .iter()
+        .map(|&(c, _)| (c, ChunkState::Gone))
+        .collect();
+    let locks_before_evict = world.feed_lock_count();
+    world.bench_apply_residency(&evict_1600, 3);
+    let evict_locks = world.feed_lock_count() - locks_before_evict;
+    assert!(
+        evict_locks <= 2,
+        "1,600-chunk eviction batch acquired Mutex<Feed> {evict_locks} times (want <= 2)"
+    );
+
+    let alloc_before_evict_pull = crate::thread_allocs();
+    world.changes_into(&mut cursor, 2048, &mut out);
+    let alloc_evict_pull = crate::thread_allocs().since(alloc_before_evict_pull);
+    assert_eq!(out.entries.len(), 1_600);
+    assert_eq!(
+        alloc_evict_pull.alloc_count, 0,
+        "warmed 1,600-entry residency changes_into allocated heap memory: {alloc_evict_pull:?}"
+    );
 }

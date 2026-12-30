@@ -32,8 +32,10 @@ use crate::{CellCoord, VoxelCoord, World};
 /// assert_eq!(world.store().len(), 0);
 /// ```
 ///
-/// A reader cannot edit: the edit entry points are the writer's alone, so the same op on the
-/// shared world does not compile, with or without the feature `test-support`.
+/// A reader cannot edit: the edit entry points are the writer's alone, and
+/// [`ChunkStore::get`](crate::layout::ChunkStore::get) hands out a read-only [`crate::ChunkHandle`]
+/// (ADR-0152), so neither applying an op on `&World` nor calling `.write()` on a fetched chunk
+/// compiles.
 ///
 /// ```compile_fail,E0624
 /// use svet_world::*;

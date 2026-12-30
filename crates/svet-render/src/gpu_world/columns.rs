@@ -567,6 +567,7 @@ pub(super) fn clip_sheet(
         svet_world::lod::ClipChunk::Uniform(m) => {
             flags.opaque[usize::from(*m)].then_some(ClipSheet::Uniform(base + 64 * cell - 1, *m))
         }
+        svet_world::lod::ClipChunk::Uploaded { .. } => None,
         svet_world::lod::ClipChunk::Cells(ch) => {
             let (s, mat) = if flags.has_liquid {
                 let (s, m) = full_sheet_with_mat(ch.bricks(), flags)?;

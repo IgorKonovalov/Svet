@@ -170,7 +170,7 @@ the status.
 | [0149](0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md) | Token-themed dual-audience site, zero-egress interactive explainers and guide routes | accepted 2026-12-29 (Plans 0210, 0211); extends ADR-0147 |
 | [0150](0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md) | Device-scoped pipeline cache, Frame-0 pass warm-up and frustum-first clip priority | accepted 2026-12-29 (Plan 0212); reopens ADR-0087; refines ADR-0059, ADR-0091, ADR-0097, ADR-0116, ADR-0119 |
 | [0151](0151-diegetic-spatial-audio-submerged-hydrophone-filter-and-consumer-thunder-samples.md) | Diegetic spatial audio uses a callback hydrophone filter, consumer-supplied thunder PCM banks and client-side foley | proposed (Plan 0215) |
-| [0152](0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md) | ChunkStore hands out read-only chunk handles, batches monotonic change-feed pulls and drops clean clip cells after upload | proposed (Plan 0216) |
+| [0152](0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md) | ChunkStore hands out read-only chunk handles, batches monotonic change-feed pulls and drops clean clip cells after upload | accepted 2026-12-30 (Plan 0216), Outcome |
 | [0153](0153-ephemeral-single-file-bug-ledger-and-on-demand-cli.md) | Ephemeral single-file bug ledger and on-demand CLI | accepted 2026-12-30 (Plan 0225) |
 <!-- roster:end -->
 

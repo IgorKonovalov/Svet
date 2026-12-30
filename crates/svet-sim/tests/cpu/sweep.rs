@@ -130,17 +130,27 @@ fn a_body_that_starts_overlapping_does_not_move() {
 /// not canonical (it would be `Uniform`); the mask-only box with every bit set, which an edit
 /// holds for a moment before it carves, is the one way to build it.
 fn f1_expanded() -> World {
-    let w = f1();
-    for c in [[-1, -1, -1], [0, -1, -1], [-1, 0, -1], [0, 0, -1]] {
-        let chunk = w.store().get(ChunkCoord(c)).unwrap();
-        let mut chunk = chunk.write().unwrap();
-        for slot in 0..CHUNK_BRICKS {
-            if brick_of_slot(slot)[2] == 7 {
-                chunk.set_brick(slot, Brick::Full(Packed::expand_uniform(ROCK)));
+    struct ExpandedF1;
+    impl WorldSource for ExpandedF1 {
+        fn chunk(&self, coord: ChunkCoord, out: &mut svet_world::layout::Chunk) {
+            FnSource(|[_, _, z]: [i32; 3]| if z < 0 { ROCK } else { AIR }).chunk(coord, out);
+            if matches!(
+                coord.0,
+                [-1, -1, -1] | [0, -1, -1] | [-1, 0, -1] | [0, 0, -1]
+            ) {
+                for slot in 0..CHUNK_BRICKS {
+                    if brick_of_slot(slot)[2] == 7 {
+                        out.set_brick(slot, Brick::Full(Packed::expand_uniform(ROCK)));
+                    }
+                }
             }
         }
     }
-    w
+    World::generate(
+        ChunkExtent::new([-2, -2, -2], [2, 2, 2]),
+        &ExpandedF1,
+        &[Material::named("rock")].into_iter().collect(),
+    )
 }
 
 #[test]

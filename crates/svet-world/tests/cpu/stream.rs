@@ -163,7 +163,7 @@ fn streamed_chunks_equal_generated_chunks() {
             "{c:?}"
         );
         let chunk = world.store().get(c).unwrap();
-        let chunk = chunk.read().unwrap();
+        let chunk = chunk.read();
         mixed += usize::from(chunk.bricks().iter().any(Brick::is_full));
     }
     // The source is not trivially uniform: most chunks hold Full bricks.
@@ -347,14 +347,8 @@ fn an_evicted_chunk_held_elsewhere_keeps_its_bricks() {
     let mut still_full = 0;
     for (c, chunk) in &held {
         assert!(!world.store().contains(*c), "{c:?} still resident");
-        assert_eq!(Arc::strong_count(chunk), 1, "{c:?}");
-        still_full += chunk
-            .read()
-            .unwrap()
-            .bricks()
-            .iter()
-            .filter(|b| b.is_full())
-            .count();
+        assert_eq!(chunk.strong_count(), 1, "{c:?}");
+        still_full += chunk.read().bricks().iter().filter(|b| b.is_full()).count();
     }
     assert_eq!(still_full, f);
 }
