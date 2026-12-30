@@ -226,7 +226,11 @@ fn convolve(input: &[f32], h_reversed: &[f32], out: &mut [f32]) {
         return;
     }
     let n = out.len();
-    assert!(input.len() >= n + taps - 1);
+    debug_assert!(input.len() >= n + taps - 1);
+    if input.len() < n + taps - 1 {
+        out.fill(0.0);
+        return;
+    }
     let full = n / LANES * LANES;
     for base in (0..full).step_by(LANES) {
         let win = &input[base..base + taps + LANES - 1];
@@ -259,15 +263,20 @@ fn convolve_stereo(
     out_r: &mut [f32],
 ) {
     let taps = h_left.len();
-    assert_eq!(h_right.len(), taps);
+    debug_assert_eq!(h_right.len(), taps);
     let n = out_l.len();
-    assert_eq!(out_r.len(), n);
-    if taps == 0 {
+    debug_assert_eq!(out_r.len(), n);
+    if taps == 0 || h_right.len() != taps || out_r.len() != n {
         out_l.fill(0.0);
         out_r.fill(0.0);
         return;
     }
-    assert!(input.len() >= n + taps - 1);
+    debug_assert!(input.len() >= n + taps - 1);
+    if input.len() < n + taps - 1 {
+        out_l.fill(0.0);
+        out_r.fill(0.0);
+        return;
+    }
     let full = n / LANES * LANES;
     for base in (0..full).step_by(LANES) {
         let win = &input[base..base + taps + LANES - 1];

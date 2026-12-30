@@ -11,6 +11,7 @@ use crate::media::{
 };
 
 pub(crate) const FROXEL_INTEGRATE_WGSL: &str = include_str!("../shaders/froxel_integrate.wgsl");
+pub(crate) const FROXEL_COMMON_WGSL: &str = include_str!("../shaders/froxel_common.wgsl");
 pub(crate) const FROXEL_WGSL: &str = include_str!("../shaders/froxel.wgsl");
 
 /// Froxel compute workgroup edge along X, Y and Z for `froxel_scatter`.

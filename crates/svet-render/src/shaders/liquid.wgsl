@@ -432,13 +432,19 @@ fn liquid_walk_clip_level(
                 if (brick_entry == 0u) {
                     size = 8;
                 } else if ((brick_entry & FULL_BIT) == 0u) {
-                    let mat = select(0u, liquid_clip_level_material(k, v), resolve_mat);
+                    var mat = 0u;
+                    if (resolve_mat) {
+                        mat = liquid_clip_level_material(k, v);
+                    }
                     return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
                 } else if (coarse && k >= 2u && tk >= 12.0) {
                     // Past the near-origin zone (`t >= 12 * cell_vox`), coarse reflections treat
                     // distant L2..L5 mixed bricks as solid without decoding `brick_mask4` while
                     // keeping upward rays near `t = 0` free of water/bed self-hits (Plan 0201).
-                    let mat = select(0u, liquid_clip_level_material(k, v), resolve_mat);
+                    var mat = 0u;
+                    if (resolve_mat) {
+                        mat = liquid_clip_level_material(k, v);
+                    }
                     return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
                 } else {
                     let l = vec3<u32>(lc - b * 8);
@@ -463,7 +469,10 @@ fn liquid_walk_clip_level(
                         } else if ((mask[l.z & 3u] & (1u << (idx & 31u))) == 0u) {
                             size = 1;
                         } else {
-                            let mat = select(0u, liquid_clip_level_material(k, v), resolve_mat);
+                            var mat = 0u;
+                            if (resolve_mat) {
+                                mat = liquid_clip_level_material(k, v);
+                            }
                             return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
                         }
                     }
@@ -624,10 +633,16 @@ fn liquid_trace_world_hit(
             }
             stage = select(select(3u, 2u, need_surf_sun), 1u, need_refl_sun);
         } else if (stage == 1u) {
-            kv = select(liquid_cloud_bsm(hit_p), 0.0, found);
+            kv = 0.0;
+            if (!found) {
+                kv = liquid_cloud_bsm(hit_p);
+            }
             stage = select(3u, 2u, need_surf_sun);
         } else {
-            surf_kv = select(liquid_cloud_bsm(surf_p), 0.0, found);
+            surf_kv = 0.0;
+            if (!found) {
+                surf_kv = liquid_cloud_bsm(surf_p);
+            }
             stage = 3u;
         }
     }
@@ -763,7 +778,10 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         }
         let sun_is_key = key_active && dot(sky.key_dir, sky.sun_dir) > 0.99;
-        let sun_glint_vis = select(liquid_cloud_bsm(p_s), kv_surf, sun_is_key);
+        var sun_glint_vis = kv_surf;
+        if (!sun_is_key) {
+            sun_glint_vis = liquid_cloud_bsm(p_s);
+        }
         var l_refl = vec3<f32>(0.0);
         if (refl_mode == WATER_REFL_SKY || !trace_res.found) {
             l_refl = liquid_sky_and_glint(trace_rd, m, gid.xy, sun_glint_vis);

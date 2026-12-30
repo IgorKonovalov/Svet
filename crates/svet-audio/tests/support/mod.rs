@@ -25,8 +25,8 @@ thread_local! {
 }
 
 fn bump(counter: &'static std::thread::LocalKey<Cell<u64>>) {
-    if COUNTING.with(Cell::get) {
-        counter.with(|c| c.set(c.get() + 1));
+    if COUNTING.try_with(Cell::get) == Ok(true) {
+        let _ = counter.try_with(|c| c.set(c.get() + 1));
     }
 }
 

@@ -141,9 +141,42 @@ pub struct ReverbSettings {
 impl ReverbSettings {
     /// The pre-delay in whole frames, clamped to `[0, REVERB_MAX_PREDELAY_FRAMES]`.
     pub fn predelay_frames(&self) -> usize {
-        (self.predelay_s.max(0.0) * RATE as f32)
+        let s = if self.predelay_s.is_finite() {
+            self.predelay_s.max(0.0)
+        } else {
+            0.0
+        };
+        (s * RATE as f32)
             .round()
             .min(REVERB_MAX_PREDELAY_FRAMES as f32) as usize
+    }
+
+    pub(crate) fn sanitized(self) -> Self {
+        let defaults = Self::default();
+        Self {
+            hf_ratio: if self.hf_ratio.is_finite() {
+                self.hf_ratio.clamp(0.01, 1.0)
+            } else {
+                defaults.hf_ratio
+            },
+            level: if self.level.is_finite() {
+                self.level.max(0.0)
+            } else {
+                0.0
+            },
+            level_by_room: self.level_by_room,
+            max_t60_s: if self.max_t60_s.is_finite() {
+                self.max_t60_s.max(0.05)
+            } else {
+                defaults.max_t60_s
+            },
+            lines: self.lines,
+            predelay_s: if self.predelay_s.is_finite() {
+                self.predelay_s.max(0.0)
+            } else {
+                0.0
+            },
+        }
     }
 }
 

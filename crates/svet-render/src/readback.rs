@@ -119,8 +119,11 @@ pub fn read_rgba32f(
     texture: &wgpu::Texture,
 ) -> Vec<[f32; 4]> {
     read_texels(device, queue, texture, 16)
-        .chunks(16)
-        .map(|p| [0, 1, 2, 3].map(|k| f32::from_le_bytes(p[4 * k..4 * k + 4].try_into().unwrap())))
+        .chunks_exact(16)
+        .map(|p| {
+            [0, 1, 2, 3]
+                .map(|k| f32::from_le_bytes([p[4 * k], p[4 * k + 1], p[4 * k + 2], p[4 * k + 3]]))
+        })
         .collect()
 }
 

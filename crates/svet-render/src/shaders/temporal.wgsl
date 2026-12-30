@@ -407,10 +407,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (dig_held && (params.lighting & LIGHTING_FILTER_OFF) != 0u) {
                 lit = max(lit - sky_pair_term(sky_e, seed.x, vis.a, rec.n), vec3<f32>(0.0));
             }
-            textureStore(accum_out, px, min(vec4<f32>(lit, fresh_w), vec4<f32>(HDR_MAX)));
+            textureStore(accum_out, px, min(vec4<f32>(scrub_non_finite3(lit), fresh_w), vec4<f32>(HDR_MAX)));
             textureStore(direct_out, px, vec4<f32>(0.0));
             textureStore(moments_out, px, vec4<f32>(0.0, 0.0, held, select(1.0, 2.0, dig_held) + pass_mark + source_fraction(source, on_entity)));
-            textureStore(pair_out, px, seed);
+            textureStore(pair_out, px, scrub_non_finite4(seed));
             return;
         }
     }
@@ -736,13 +736,13 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let l2 = min(l + luminance(t), MOMENT_LUM_MAX);
         moments = mix(m_hist, vec2<f32>(l2, l2 * l2), a_mom);
     }
-    textureStore(pair_out, px, pair);
-    accum.w = select(0.0, 1.0, fresh);
+    textureStore(pair_out, px, scrub_non_finite4(pair));
+    accum = vec4<f32>(scrub_non_finite3(accum.xyz), select(0.0, 1.0, fresh));
     textureStore(accum_out, px, min(accum, vec4<f32>(HDR_MAX)));
-    textureStore(direct_out, px, min(acc_direct, vec4<f32>(HDR_MAX)));
+    textureStore(direct_out, px, min(scrub_non_finite4(acc_direct), vec4<f32>(HDR_MAX)));
     // The moments of a luminance at most MOMENT_LUM_MAX: the rescaled history can carry them
     // past it, and the second moment's bound, 65 025, is still a finite half.
     let m_max = vec2<f32>(MOMENT_LUM_MAX, MOMENT_LUM_MAX * MOMENT_LUM_MAX);
     let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, stored));
-    textureStore(moments_out, px, vec4<f32>(min(moments, m_max), age, kind + pass_mark + source_fraction(source, on_entity)));
+    textureStore(moments_out, px, vec4<f32>(min(scrub_non_finite2(moments), m_max), age, kind + pass_mark + source_fraction(source, on_entity)));
 }

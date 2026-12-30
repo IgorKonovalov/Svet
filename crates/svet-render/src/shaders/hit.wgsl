@@ -1015,7 +1015,9 @@ fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> 
     }
     var out = surface_normal(v, o, d, h);
     if (b > 0.0) {
-        out = normalize(mix(out, far_normal_read(p, nf, d, 1u, h.t, 0.0), b));
+        let m = mix(out, far_normal_read(p, nf, d, 1u, h.t, 0.0), b);
+        let l2 = dot(m, m);
+        out = select(out, m * inverseSqrt(max(l2, 1e-12)), l2 > 1e-12);
     }
     return out;
 }
