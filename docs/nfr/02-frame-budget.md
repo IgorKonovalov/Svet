@@ -3095,12 +3095,12 @@ Moved here from `../nfr.md` §2 on 2026-12-30 so `nfr.md` holds current `v0.104.
   - Floating Timing HUD (`220b082e`, Plan 0186): hidden **`+0.0 ms`** / `0` polls, expanded **`+0.136 ms`** UI (`gpu:egui` **`+0.006 ms`** `< +0.10 ms`).
   - Creative belt (`0c6a9385`, Plan 0198) & `Tab::Specimens` (`bc7c5a8d3`, Plan 0199): `flythrough` `gpu:hud` **`0.0512 ms`** (`< 0.10 ms`, `0` allocs); `svet-editor` `egui` GPU **`0.040–0.042 ms`** p50 (`frame CPU` `+0.061..+0.239 ms`, `+0.000 ms` `Tab::Specimens` open delta).
 
-## Post-M10 shader math hot paths and capability-driven `SHADER_F16` ([Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md), ADR-0088, 2026-12-30)
+## Post-M10 shader math hot paths and capability-driven `SHADER_F16` ([Plan 0110](../plans/done/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md), ADR-0088, 2026-12-30)
 
 Release build (`--features profiler`, branch `plan-0110` over `ab4f12741` `v0.104.0`), ROG Zephyrus
 G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, Vulkan driver
 `615.78.08`, `1740–1755 MHz P0`, `batch-lib.sh` unbroken `exclusive` perf lock + 30-frame P0
-warmup, 1-min load `6.90–13.99` loaded: indicative; [`docs/plans/logs/0110.md`](../plans/logs/0110.md)):
+warmup, 1-min load `6.90–13.99` loaded: indicative; [`docs/plans/logs/0110.md`](../plans/done/logs/0110.md)):
 
 - **Phase 1 (`override STORE_FADING = false` + `f32` hot-path rewrites, 2-pair ABBA `ruins --shot lake --time 12:00 --settle-far --frames 120`, `1920x1080` FSR 2 scale 2; `3fe4683b6` vs `ab4f12741`):**
 

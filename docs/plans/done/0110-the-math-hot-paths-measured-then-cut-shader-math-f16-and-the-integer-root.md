@@ -1,18 +1,18 @@
 # 0110: Post-M10 shader math hot paths and f16
 
-> **Status:** in-progress 2026-12-30
+> **Status:** done 2026-12-30 (override STORE_FADING, hot f32 cuts, capability-gated f16 bloom, Rich warmup, +0 knobs)
 > **Created:** 2026-11-27
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0088 (proposed), ADR-0077, ADR-0108, ADR-0130, ADR-0136
+> **Related ADRs:** ADR-0088 (accepted), ADR-0077, ADR-0108, ADR-0130, ADR-0136
 > **Runs:** GPU tail optimization lane, deferred until after Plan 0190 and M10 Look (`0173`, `0180`, `0187`, `0036`, `0181`, `0182`, `0127`, `0174`) close
 
 ## TL;DR
 
-Run a measurement-gated shader optimization pass once all M10 Look shaders settle ([ADR-0088](../adrs/0088-half-precision-shader-math-from-one-source-built-per-adapter.md), [ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)): specialize `temporal.wgsl` with `override TABLE_FADING: bool` to skip steady-state landing-fade double-taps, apply `f32` transcendental/invariant rewrites in hot M10 passes (`shade`, `composite`, `froxel_*`, `cloud_*`), and evaluate capability-driven `Features::SHADER_F16` (`enable f16; alias hf = f16;` vs `alias hf = f32;`) with **`+0` CLI flags and `+0` `RenderSettings` rows** — keeping only rewrites and `hf` conversions that save `>= 5 %` of their pass on RTX 3080 ABBA (retiring `ADR-0088` if `< 5 %`).
+Run a measurement-gated shader optimization pass once all M10 Look shaders settle ([ADR-0088](../../adrs/0088-half-precision-shader-math-from-one-source-built-per-adapter.md), [ADR-0136](../../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)): specialize `temporal.wgsl` with `override TABLE_FADING: bool` to skip steady-state landing-fade double-taps, apply `f32` transcendental/invariant rewrites in hot M10 passes (`shade`, `composite`, `froxel_*`, `cloud_*`), and evaluate capability-driven `Features::SHADER_F16` (`enable f16; alias hf = f16;` vs `alias hf = f32;`) with **`+0` CLI flags and `+0` `RenderSettings` rows** — keeping only rewrites and `hf` conversions that save `>= 5 %` of their pass on RTX 3080 ABBA (retiring `ADR-0088` if `< 5 %`).
 
 ## Context & decision
 
-Deferred after M10 Look per owner decision (`2026-11-27`, reconfirmed Q2 `2026-12-25`), while [Plan 0190](done/0190-lossless-render-and-wgsl-speed-and-safety.md) and [Plan 0191](done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) already take the lossless WGSL/spider fixes on today's tree and [ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) retires RADV RENOIR sysfs clock sweeps and RENOIR timing bars. Gating `hf` purely on `device.features().contains(Features::SHADER_F16)` keeps knob growth at `+0` and requires every `hf` module to pass `gpu_shader_portability` (offline Naga WGSL -> MSL 2.4 under [ADR-0130](../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)).
+Deferred after M10 Look per owner decision (`2026-11-27`, reconfirmed Q2 `2026-12-25`), while [Plan 0190](0190-lossless-render-and-wgsl-speed-and-safety.md) and [Plan 0191](0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) already take the lossless WGSL/spider fixes on today's tree and [ADR-0136](../../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) retires RADV RENOIR sysfs clock sweeps and RENOIR timing bars. Gating `hf` purely on `device.features().contains(Features::SHADER_F16)` keeps knob growth at `+0` and requires every `hf` module to pass `gpu_shader_portability` (offline Naga WGSL -> MSL 2.4 under [ADR-0130](../../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)).
 
 ## Implementation phases
 
@@ -54,7 +54,7 @@ override TABLE_FADING: bool = true;
 
 ## Risks & open questions
 
-- **`f16` range overflow (`65504`) or temporal flicker:** Positions, distances, ray `t`, depths, pre-exposure radiance above `1.0`, accumulation and temporal history buffers stay strictly `f32` ([ADR-0088](../adrs/0088-half-precision-shader-math-from-one-source-built-per-adapter.md)).
+- **`f16` range overflow (`65504`) or temporal flicker:** Positions, distances, ray `t`, depths, pre-exposure radiance above `1.0`, accumulation and temporal history buffers stay strictly `f32` ([ADR-0088](../../adrs/0088-half-precision-shader-math-from-one-source-built-per-adapter.md)).
 - **Naga MSL 2.4 `f16` codegen quirks:** Caught immediately offline in Phase 2 by `gpu_shader_portability`.
 
 ## What this plan does NOT do

@@ -100,7 +100,7 @@ Against [docs/nfr.md](../../nfr.md) section 2 (1080p internal -> 1440p FSR 2 Qua
 ## What this plan does NOT do
 
 - CPU mirror sync, `PoolAlloc` page bitsets, `sync_far` 1-bit masks, `lights.rs` binned 1D eviction, `Residency` CoW outside `write_lock`, and merging `Frame`'s compute passes into one `ComputePass` / single `device.poll` — those are **Audit Unit E** (next on the GPU perf track after `0149`).
-- Algorithmic shader approximations (`fast_acos`, `f16` ALU by adapter) — those stay in [0110](../0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md).
+- Algorithmic shader approximations (`fast_acos`, `f16` ALU by adapter) — those stay in [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md).
 - Replacing `.replace()` WGSL constant surgery across all shaders with pipeline `override`s beyond `far_raster.wgsl`'s `RING_CLIP` — that is **Audit Unit G**.
 
 ## What this removes
@@ -141,4 +141,4 @@ Against [docs/nfr.md](../../nfr.md) section 2 (1080p internal -> 1440p FSR 2 Qua
 ## Followups
 
 - **Audit Unit E:** mirror sync, `PoolAlloc` bitsets, `sync_far` masks, `lights.rs` eviction, single `ComputePass` and single `device.poll`.
-- **[0110](../0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md):** non-exact shader math approximations (`fast_acos`, `f16` ALU where supported) measured on top of `0143` + `0149`.
+- **[0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md):** non-exact shader math approximations (`fast_acos`, `f16` ALU where supported) measured on top of `0143` + `0149`.

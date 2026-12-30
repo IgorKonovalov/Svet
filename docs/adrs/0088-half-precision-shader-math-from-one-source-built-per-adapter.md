@@ -2,7 +2,7 @@
 
 > **Status:** accepted (2026-12-30, Plan 0110)
 > **Date:** 2026-11-27
-> **Related plan(s):** [Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
+> **Related plan(s):** [Plan 0110](../plans/done/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
 
 ## Context
 
