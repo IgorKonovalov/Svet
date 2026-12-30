@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0174`, `0214`, `0217`, `0224`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0214`, `0217`, `0224`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -14,7 +14,7 @@ Transient scorch, blood, crack, impact and chalk marks cannot multiply `Material
 
 ## Scene look presets and golden-hour atmosphere grade (Archreon, 2026-12-01)
 
-With red-first water absorption ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)), canyon haze (`HAZE_PEAK = 50.0`, [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md)), per-crown foliage variation ([Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)) shipped and wildflower accents ([Plan 0127](../plans/done/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)) plus humidity haze ([Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)) taken, what remains is per-scene TOML atmosphere/look preset files layered over `ADR-0055` profiles and an optional `4x` angular sun disc for golden-hour aerial backlight.
+With red-first water absorption ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)), canyon haze (`HAZE_PEAK = 50.0`, [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md)), per-crown foliage variation ([Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)), wildflower accents ([Plan 0127](../plans/done/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)) and humidity haze ([Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)) shipped, what remains is per-scene TOML atmosphere/look preset files layered over `ADR-0055` profiles and an optional `4x` angular sun disc for golden-hour aerial backlight.
 **Pick up:** owner look window (ripe now; [Plan 0073](../plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) closed).
 
 ## A narrow far-normal band stalls the bake queue (architect, 2026-12-06)
@@ -35,17 +35,17 @@ Bounce light restricted to chosen sources (torches, campfires, dungeon braziers;
 ## General gameplay VFX particles and game-HUD compositing hook (owner, 2026-12-19, updated 2026-12-25)
 
 `ADR-0127` Slice 2 covers GPU micro-rubble and projected decals sit above, while games also need general cosmetic particles (sparks, sliding-impact bounce trails, held-torch embers, dust puffs, tiered-fountain & waterfall spray droplets, rain splashes, slow indoor sunbeam dust motes, night meadow fireflies, muzzle flashes; `@mogmek` *Waterfall Dreams* & `Voxelite` `51U_x3UWURw` references) and a documented way to composite custom 2D game UI over `Presenter`. Share one client-side `f32` WGSL compute particle kernel with Tier 3 micro-rubble that collides hundreds of thousands of cosmetic chips and droplets directly against `GpuWorld`'s existing 64-byte brick occupancy bitmasks (`mirror.wgsl`) in the same frame an edit lands (zero `svet-world` writes or determinism cost), fed by a game-writable spawn list, and document a `Presenter` overlay pass in `docs/consumer-guide.md`.
-**Pick up:** alongside `ADR-0127` Physics Slice 2 (GPU micro-rubble) or when the playable starter-game example needs gameplay VFX and HUD compositing.
+**Pick up:** building on [Plan 0196](../plans/done/0196-gpu-micro-rubble-litter-and-contact-events.md)'s Tier 3 GPU micro-rubble kernel when the playable starter-game example needs gameplay VFX and HUD compositing.
 
 ## Water 2: flow-aligned rivers, waterfalls and cellular fluids (deferred from Plan 0034, 2026-12-21)
 
 [Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) (Water 1) ships static-basin lakes and rivers (`apps/ruins` and `5 cm` Seine) with analytic waves, 4-corner tints, reflection, refraction and underwater fog; [Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) ([ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)) ships rigid-body Archimedes buoyancy, hydrodynamic drag and the lazy toroidal GPU 2D shallow-water heightfield; and [Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md) ([ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md)) ships grazing-foreshortened finite-crest ocean waves, `cloud_bsm` water shadows, sea-stack wraparound surf foam, gentle-slope beach swash, seabed caustics, submerged wave-slope sun shafts and Snell's-window virtual-depth motion vectors. Remaining for Water 2: surface flow vectors aligning wave motion along river channels (paired with `world-and-streaming.md`'s generation drainage), sloped water surfaces and vertical waterfall risers with cascade/plunge-pool foam (`Voxelite` `51U_x3UWURw` reference), and [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) deterministic cellular fluid spreading and levelling.
-**Pick up:** paired with river drainage generation or [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) Physics Slice 6 after [Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md) closes.
+**Pick up:** paired with river drainage generation or [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) Physics Slice 6 ([Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md) closed).
 
 ## Night Sky Part 2: 3D marched aurora curtain shell after Clouds 1 (deferred from Plan 0037, 2026-12-21)
 
 [Plan 0037](../plans/done/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) (Night Sky Part 1) builds flux-conserving stars, procedural Milky Way, phased moon with maria, 3D moonlight shadows, sky bodies, airglow in `sky_view`/`E_sky` and the Purkinje night tint. Deferred to Part 2: the `90–320 km` 3D marched emissive aurora curtain shell (`aurora.wgsl`, quarter-res temporal history reusing [Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md)'s amortised update/reconstruction and cloud-occlusion skip) plus a hemisphere `night_light` map feeding `E_sky` and `cloud_sky`.
-**Pick up:** after Clouds 1 ([Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)) lands so aurora shares cloud reconstruction and occlusion cleanly.
+**Pick up:** ready now (Clouds 1 shipped in [Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)) so aurora shares cloud reconstruction and occlusion cleanly.
 
 ## Thin exterior wall bright floor seam from 8-voxel brick-straddling interpolation (owner, 2026-12-21, window `0176`)
 
@@ -60,7 +60,7 @@ From `@jj3maj`'s `jovanj.com` viewer (`orbit.js`): darken voxel face margins by 
 ## Backlit foliage subsurface transmission on `STYLE_ABSORB` crowns and sub-voxel grass (owner, 2026-12-23)
 
 Visual reference (`@CorporateShark` / `lightweightvk_ai` backlit woodland shot, `2026-12-23`): sun-facing canopy interiors and foreground grass tips glow warm yellow-green via thin-leaf subsurface transmission (`pow(max(dot(V, -L), 0), p)` + wrapped warm-tinted diffuse) against deep shadowed trunks and volumetric sunbeams. Today `hit.wgsl` does backlit forward scatter for stained glass (`Plan 0155`) while `sky_light.wgsl`'s `sun_visibility_3d` early-outs whenever `dot(n, key_dir) <= 0`, leaving back-facing `STYLE_ABSORB` leaves and grass flat dark; allow porous foliage hits to reuse `exp(-absorb_tau)` sun transmittance for a bounded backlit chlorophyll transmission lobe on `10 cm` crowns and `ADR-0129` sub-voxel grass/leaf fringes. Match effective optical transmittance across `2.5–5 cm` sub-voxels -> `10 cm` crowns -> far clipmap levels and taper wind-shear amplitude to `0` ahead of ring edge `R` so distant canopies do not darken or shimmer across LOD boundaries ([`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)).
-**Pick up:** alongside [Plan 0174](../plans/done/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) / [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (froxel shafts + sub-voxel canopy) when tuning backlit forest look.
+**Pick up:** ready now ([Plan 0174](../plans/done/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) and [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) closed) when tuning backlit forest look.
 
 ## Analytical capsule ambient "body shade" for dynamic entities (owner, 2026-12-23)
 
@@ -80,12 +80,12 @@ From the `2026-12-25` `@FrostPunchDev` Neushade reference (`~/Work/svet-live-arc
 ## Rare transient full-white or full-black sky flash during high-speed turbo flight (owner, 2026-12-26, window 0183)
 
 During `Shift+Ctrl` `32x` (`96 m/s`) turbo flight in `--source beach` (`svet live session 2` Run 1), the sky portion of the viewport rarely flashed pure white or pure black for a moment while terrain stayed intact. Audit `SkyLuts` (`sky_view` / `sky_aerial` camera-altitude or sun-angle parameter edge cases, `0.0 / 0.0` `NaN` propagation into sky pixels, or uninitialized/mid-write LUT bind during rapid altitude transitions) and `AutoExposure` histogram clamping under extreme sky luminance spikes.
-**Pick up:** next `svet-render` sky / atmosphere pass (e.g. alongside [Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) or standalone bug spike).
+**Pick up:** next `svet-render` sky / atmosphere pass or standalone bug spike.
 
 ## Indoor small-aperture cathedral and cavern `bake::Store` Monte-Carlo variance and portal guidance (owner, 2026-12-27, session 4 Run 7)
 
 Observed inside `5 cm` `--source notre-dame` crossing piers (`~/Work/svet-live-archive/owner-stills/plan-0178/s4-run7-notre-dame-pier-bake-noise.jpg`): dark cathedral piers lit primarily through narrow high-contrast clerestory lancets and rose windows exhibit mottled brick-scale `bake::Store` sky-visibility blotches at tier-0 `coarse` (`256` cosine-weighted hemisphere samples) and slow convergence up to `4,096` samples. Beyond [Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md)'s `64`-slot `JobLoop` accelerating `256 -> 4,096` refinement, evaluate per-chunk directional sky-portal importance guidance (or low-sample indoor variance-clamped multi-brick smoothing in `bake/smooth.rs`) so dark vaults with small bright window apertures converge cleanly without mottled blotches.
-**Pick up:** after [Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md) and [Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`notre-dame` stained glass) land.
+**Pick up:** ready now ([Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) and [Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md) closed; daytime vault bounce also targeted in [Plan 0224](../plans/0224-notre-dame-glass-optics-day-bounce-and-uplights.md)).
 
 ## Near-camera sub-voxel procedural micro-relief inside hit voxel faces (owner, 2026-12-27)
 
