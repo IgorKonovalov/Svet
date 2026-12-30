@@ -94,8 +94,8 @@ override TABLE_FADING: bool = true;
 ### Close triggers
 
 - **Public API changed:** optional `wgpu::Features::SHADER_F16` device request in `svet-app` / `svet-render` when adapter supports it (`+0` knobs)
-- **Budget readings:** RTX 3080 Laptop 1080p `Floor` & `Rich` ABBA pass timings (`docs/nfr.md` §2) and cold startup (`§7`)
-- **Tip check:** pending
+- **Budget readings:** RTX 3080 Laptop 1080p `Floor` & `Rich` ABBA pass timings (`docs/nfr.md` §2, `docs/nfr/02-frame-budget.md`) and warm/cold `ShaderCache` startup (`§7`)
+- **Tip check:** passed (`scripts/lane.sh tip` exit `0` at `53de14cc7`, `23/23` `ci-cheap.mjs --no-cargo`, `RUSTDOCFLAGS=-D warnings cargo doc` clean)
 - **Outstanding `human` phases:** none (Phase 3 done)
 
 ## Followups
