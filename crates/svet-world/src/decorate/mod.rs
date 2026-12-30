@@ -956,11 +956,11 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
                 a.rot
             );
             let key = (a.id, a.rot.index());
-            if !turned.contains_key(&key) {
+            if let std::collections::btree_map::Entry::Vacant(e) = turned.entry(key) {
                 let Some(p) = self.prefabs.get(a.id) else {
                     continue;
                 };
-                turned.insert(key, Arc::new(p.rotated(a.rot)));
+                e.insert(Arc::new(p.rotated(a.rot)));
             }
             let prefab = &turned[&key];
             let lo = a.at.map(i64::from);

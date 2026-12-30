@@ -43,6 +43,7 @@ mod pipelines;
 mod probe_channel;
 mod readback_ring;
 pub(crate) mod readings;
+mod record;
 mod reload;
 mod settings;
 mod sky;
@@ -79,7 +80,7 @@ pub(crate) use self::marcher::*;
 #[cfg(test)]
 pub(crate) use self::media::FroxelUniform;
 use self::media::MediaState;
-pub(crate) use self::media::{FROXEL_INTEGRATE_WGSL, FROXEL_WGSL};
+pub(crate) use self::media::{FROXEL_COMMON_WGSL, FROXEL_INTEGRATE_WGSL, FROXEL_WGSL};
 pub(crate) use self::night::NIGHT_WGSL;
 use self::night::NightState;
 pub(crate) use self::pass_specs::*;

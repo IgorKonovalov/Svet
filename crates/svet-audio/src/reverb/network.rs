@@ -371,7 +371,7 @@ impl Network {
     pub(super) fn input_gain(&self, t60: f32, settings: &ReverbSettings, band_cos: &[f32]) -> f32 {
         let level = settings.level * self.room_level;
         let e = self.energy * level * level;
-        if !(e > 0.0) || !e.is_finite() {
+        if !e.is_finite() || e <= 0.0 {
             return 0.0;
         }
         let filters = self.length.map(|m| line_filter(m, t60, settings.hf_ratio));

@@ -514,6 +514,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         "froxel_integrate.wgsl",
         include_str!("../shaders/froxel_integrate.wgsl"),
     ),
+    (
+        "froxel_common.wgsl",
+        include_str!("../shaders/froxel_common.wgsl"),
+    ),
     ("froxel.wgsl", include_str!("../shaders/froxel.wgsl")),
     (
         "thermal_draw.wgsl",

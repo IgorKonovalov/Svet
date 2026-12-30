@@ -128,6 +128,143 @@ fn strip_comment(raw: &str) -> &str {
     raw.split_once('#').map_or(raw, |(b, _)| b)
 }
 
+fn apply_statement(
+    m: &mut Material,
+    row_idx: usize,
+    line: usize,
+    body: &str,
+    (kw, args): (&str, &[&str]),
+    named_debris: &mut Vec<(usize, usize, String)>,
+) -> Result<(), MaterialFileError> {
+    match kw {
+        "color" => m.albedo = color(line, args)?,
+        "albedo" => {
+            let v = floats(line, kw, args)?;
+            if v.iter().any(|&x| x < 0.0) {
+                return Err(err(line, "`albedo` components must be >= 0"));
+            }
+            m.albedo = v;
+        }
+        "roughness" => {
+            let [v] = floats(line, kw, args)?;
+            if !(0.0..=1.0).contains(&v) {
+                return Err(err(line, "`roughness` must be in 0..=1"));
+            }
+            m.roughness = v;
+        }
+        "metallic" => {
+            let [v] = floats(line, kw, args)?;
+            if !(0.0..=1.0).contains(&v) {
+                return Err(err(line, "`metallic` must be in 0..=1"));
+            }
+            m.metallic = if v == 0.0 { 0.0 } else { v };
+        }
+        "emission" => {
+            let v = floats(line, kw, args)?;
+            if v.iter().any(|&x| x < 0.0) {
+                return Err(err(line, "`emission` components must be >= 0"));
+            }
+            m.emission = v;
+        }
+        "opacity" => {
+            let [v] = floats(line, kw, args)?;
+            if !(0.0..=1.0).contains(&v) {
+                return Err(err(line, "`opacity` must be in 0..=1"));
+            }
+            m.opacity = v;
+        }
+        "hardness" => m.hardness = parse_uint(line, kw, args)?,
+        "acoustic" => {
+            let v = floats(line, kw, args)?;
+            if v.iter().any(|&x| !(0.0..=1.0).contains(&x)) {
+                return Err(err(line, "`acoustic` components must be in 0..=1"));
+            }
+            m.acoustic = v;
+        }
+        "payload" => m.payload = parse_uint(line, kw, args)?,
+        "density" => m.density = parse_uint(line, kw, args)?,
+        "friction" => m.friction = parse_uint(line, kw, args)?,
+        "restitution" => m.restitution = parse_uint(line, kw, args)?,
+        "compressive_strength" => m.compressive_strength = parse_uint(line, kw, args)?,
+        "tensile_strength" => m.tensile_strength = parse_uint(line, kw, args)?,
+        "debris" => {
+            let rest = body
+                .trim_start()
+                .strip_prefix("debris")
+                .unwrap_or("")
+                .trim();
+            if rest.starts_with('"') {
+                if rest.len() < 2 || !rest.ends_with('"') {
+                    return Err(err(line, "`debris` quoted name is unterminated"));
+                }
+                let target = &rest[1..rest.len() - 1];
+                if target.is_empty() || target.contains('"') {
+                    return Err(err(
+                        line,
+                        "`debris` quoted name must be non-empty without embedded quotes",
+                    ));
+                }
+                named_debris.push((row_idx, line, target.to_owned()));
+            } else {
+                m.debris = parse_uint(line, kw, args)?;
+            }
+        }
+        "flags" => {
+            let mut f = MaterialFlags::empty();
+            for t in args {
+                let (_, bit) = FLAGS.iter().find(|(n, _)| n == t).ok_or_else(|| {
+                    err(
+                        line,
+                        format!("unknown flag `{t}`: one of indestructible, translucent, liquid"),
+                    )
+                })?;
+                f = f | *bit;
+            }
+            if f.contains(MaterialFlags::LIQUID) {
+                f = f | MaterialFlags::TRANSLUCENT;
+                m.liquid.get_or_insert_with(LiquidOptics::default);
+            }
+            m.flags = f;
+        }
+        "absorption" => {
+            let v = floats(line, kw, args)?;
+            if v.iter().any(|&x| x < 0.0) {
+                return Err(err(line, "`absorption` components must be >= 0"));
+            }
+            m.liquid
+                .get_or_insert_with(LiquidOptics::default)
+                .absorption_m = v;
+        }
+        "scattering" => {
+            let [v] = floats(line, kw, args)?;
+            if v < 0.0 {
+                return Err(err(line, "`scattering` must be >= 0"));
+            }
+            m.liquid
+                .get_or_insert_with(LiquidOptics::default)
+                .scattering_m = v;
+        }
+        "ior" => {
+            let [v] = floats(line, kw, args)?;
+            if v < 1.0 {
+                return Err(err(line, "`ior` must be >= 1"));
+            }
+            m.liquid.get_or_insert_with(LiquidOptics::default).ior = v;
+        }
+        "wave_scale" => {
+            let [v] = floats(line, kw, args)?;
+            if v < 0.0 {
+                return Err(err(line, "`wave_scale` must be >= 0"));
+            }
+            m.liquid
+                .get_or_insert_with(LiquidOptics::default)
+                .wave_scale = v;
+        }
+        _ => return Err(err(line, format!("unknown statement `{kw}`"))),
+    }
+    Ok(())
+}
+
 impl MaterialFile {
     /// Parses a material file. A field before any `material`, an unknown statement or flag, a
     /// malformed number or colour, an empty name or two rows of one name is an error naming
@@ -164,134 +301,14 @@ impl MaterialFile {
             let Some(m) = rows.last_mut() else {
                 return Err(err(line, format!("`{kw}` before any `material`")));
             };
-            match kw {
-                "color" => m.albedo = color(line, args)?,
-                "albedo" => {
-                    let v = floats(line, kw, args)?;
-                    if v.iter().any(|&x| x < 0.0) {
-                        return Err(err(line, "`albedo` components must be >= 0"));
-                    }
-                    m.albedo = v;
-                }
-                "roughness" => {
-                    let [v] = floats(line, kw, args)?;
-                    if !(0.0..=1.0).contains(&v) {
-                        return Err(err(line, "`roughness` must be in 0..=1"));
-                    }
-                    m.roughness = v;
-                }
-                "metallic" => {
-                    let [v] = floats(line, kw, args)?;
-                    if !(0.0..=1.0).contains(&v) {
-                        return Err(err(line, "`metallic` must be in 0..=1"));
-                    }
-                    m.metallic = if v == 0.0 { 0.0 } else { v };
-                }
-                "emission" => {
-                    let v = floats(line, kw, args)?;
-                    if v.iter().any(|&x| x < 0.0) {
-                        return Err(err(line, "`emission` components must be >= 0"));
-                    }
-                    m.emission = v;
-                }
-                "opacity" => {
-                    let [v] = floats(line, kw, args)?;
-                    if !(0.0..=1.0).contains(&v) {
-                        return Err(err(line, "`opacity` must be in 0..=1"));
-                    }
-                    m.opacity = v;
-                }
-                "hardness" => m.hardness = parse_uint(line, kw, args)?,
-                "acoustic" => {
-                    let v = floats(line, kw, args)?;
-                    if v.iter().any(|&x| !(0.0..=1.0).contains(&x)) {
-                        return Err(err(line, "`acoustic` components must be in 0..=1"));
-                    }
-                    m.acoustic = v;
-                }
-                "payload" => m.payload = parse_uint(line, kw, args)?,
-                "density" => m.density = parse_uint(line, kw, args)?,
-                "friction" => m.friction = parse_uint(line, kw, args)?,
-                "restitution" => m.restitution = parse_uint(line, kw, args)?,
-                "compressive_strength" => m.compressive_strength = parse_uint(line, kw, args)?,
-                "tensile_strength" => m.tensile_strength = parse_uint(line, kw, args)?,
-                "debris" => {
-                    let rest = body
-                        .trim_start()
-                        .strip_prefix("debris")
-                        .unwrap_or("")
-                        .trim();
-                    if rest.starts_with('"') {
-                        if rest.len() < 2 || !rest.ends_with('"') {
-                            return Err(err(line, "`debris` quoted name is unterminated"));
-                        }
-                        let target = &rest[1..rest.len() - 1];
-                        if target.is_empty() || target.contains('"') {
-                            return Err(err(
-                                line,
-                                "`debris` quoted name must be non-empty without embedded quotes",
-                            ));
-                        }
-                        named_debris.push((row_idx.expect("row exists"), line, target.to_owned()));
-                    } else {
-                        m.debris = parse_uint(line, kw, args)?;
-                    }
-                }
-                "flags" => {
-                    let mut f = MaterialFlags::empty();
-                    for t in args {
-                        let (_, bit) = FLAGS.iter().find(|(n, _)| n == t).ok_or_else(|| {
-                            err(
-                                line,
-                                format!(
-                                    "unknown flag `{t}`: one of indestructible, translucent, liquid"
-                                ),
-                            )
-                        })?;
-                        f = f | *bit;
-                    }
-                    if f.contains(MaterialFlags::LIQUID) {
-                        f = f | MaterialFlags::TRANSLUCENT;
-                        m.liquid.get_or_insert_with(LiquidOptics::default);
-                    }
-                    m.flags = f;
-                }
-                "absorption" => {
-                    let v = floats(line, kw, args)?;
-                    if v.iter().any(|&x| x < 0.0) {
-                        return Err(err(line, "`absorption` components must be >= 0"));
-                    }
-                    m.liquid
-                        .get_or_insert_with(LiquidOptics::default)
-                        .absorption_m = v;
-                }
-                "scattering" => {
-                    let [v] = floats(line, kw, args)?;
-                    if v < 0.0 {
-                        return Err(err(line, "`scattering` must be >= 0"));
-                    }
-                    m.liquid
-                        .get_or_insert_with(LiquidOptics::default)
-                        .scattering_m = v;
-                }
-                "ior" => {
-                    let [v] = floats(line, kw, args)?;
-                    if v < 1.0 {
-                        return Err(err(line, "`ior` must be >= 1"));
-                    }
-                    m.liquid.get_or_insert_with(LiquidOptics::default).ior = v;
-                }
-                "wave_scale" => {
-                    let [v] = floats(line, kw, args)?;
-                    if v < 0.0 {
-                        return Err(err(line, "`wave_scale` must be >= 0"));
-                    }
-                    m.liquid
-                        .get_or_insert_with(LiquidOptics::default)
-                        .wave_scale = v;
-                }
-                _ => return Err(err(line, format!("unknown statement `{kw}`"))),
-            }
+            apply_statement(
+                m,
+                row_idx.expect("row exists"),
+                line,
+                body,
+                (kw, args),
+                &mut named_debris,
+            )?;
         }
         for (idx, line, target) in named_debris {
             let pos = rows
