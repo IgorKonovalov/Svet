@@ -115,9 +115,9 @@ pub fn ashlar_skin_at(x: i32, y: i32, z: i32, skin_d: i32, sheltered: bool, rows
 
 ### Close triggers
 
-- **Public API changed:** new `notre_dame::SHOT_NAMES` entries (`colonnade`, `chimera-roof`, `east-apse`) and 8 appended material rows in `notre_dame::ROW_NAMES` / `Rows`
-- **Budget readings:** `masonry.rs` `600`-chunk `Brick::Uniform` early-out `%` (`> 85 %`), total `.vox` bytes (`< 5 MiB`) and runtime `Prefab` RAM (`< 16 MiB`) in `docs/plans/logs/0222.md`
-- **Tip check:** pending
+- **Public API changed:** new `notre_dame::SHOT_NAMES` entries (`colonnade`, `chimera-roof`, `east-apse`), 8 appended material rows in `notre_dame::ROW_NAMES` / `Rows`, new `notre_dame::{ashlar, towers, sacristy, landmarks}` submodules, and `charlemagne_statue.vox` in `RAW_PREFAB_ASSETS` / `PrefabLibrary` / `SculptureManifest` (`+0` `flythrough` or engine knobs)
+- **Budget readings:** `masonry.rs` `600`-chunk `Brick::Uniform` early-out `86.56 %` (`265,942 / 307,200 > 85.00 %`), `234` standalone material rows (`<= 234 <= 256`), `2,315,060 B` (`2.21 MiB < 5.00 MiB`) committed `.vox` bytes, and `393,452 B` (`0.38 MiB < 16.00 MiB`) runtime `Prefab` RAM in `docs/plans/logs/0222.md`
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `bee68eb00` (`live/tip-gate.log`)
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups
