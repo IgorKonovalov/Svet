@@ -84,15 +84,18 @@ Seed entries for Phase 2 (`BUG-0001..0018`):
 |---|---|---|
 | 1: `docs/bugs.md`, `scripts/bugs.mjs` CLI/gate and silent `close-plan.mjs` cleanup | dev | done |
 | 2: Seed `BUG-0001..0018` in `docs/bugs.md` and prune 7 defects from `docs/backlog/` | dev | done |
-| 3: Wire minimal on-demand `LLM_Skills` pointers (`+0` cap raises, `0` startup reads) | dev | not started |
+| 3: Wire minimal on-demand `LLM_Skills` pointers (`+0` cap raises, `0` startup reads) | dev | done |
 
 ### Notes
+
+- Phase 2 seeded exact `BUG-0001..0018` (`next-bug: 0019`, `17` `open` + `BUG-0004` `taken:plan:0217`, `4` lines/stanza `<= 8`) and copied 9 available shoot/fault stills into `~/Work/svet-live-archive/owner-stills/bugs/`; items #12..#15 appended later to `2026-12-30-x-clips-field-test-notes.md` (`--pan` headless `dt`, `FarField` ring pop, `LoadGraph` castle slate roof fracture, `x-post.sh` `setsid`) were left out of the 18-entry seed to preserve Phase 2's exact count bar and surfaced for post-merge `bugs.mjs add`.
+- Phase 3 landed in `~/Work/LLM_Skills` commit `896fa2ddc` (`rules: 183/183`, `skills/architect: 465/472`, `skills/content: 112/114`, `skills/dev: 136/150` untouched, `skills/orchestrate: 214/220`, `+0` `harness-budget.json` raises) and synced via `link.sh` across `main` and all active worktrees.
 
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `node scripts/ci-cheap.mjs --no-cargo` (`bugs.mjs check` `< 20 ms` and `docs/backlog.md` word count) + `node ~/Work/LLM_Skills/projects/voxel-engine/hooks/harness-budget.mjs` (`+0` cap raises) in `docs/plans/logs/0225.md`
-- **Tip check:** pending
+- **Budget readings:** `node scripts/bugs.mjs check` `3.2 ms < 20 ms` (`18` active, `1,304 / 2,500` words), `docs/backlog.md` `2,296 < 2,400 <= 3,000` words, `node ~/Work/LLM_Skills/projects/voxel-engine/hooks/harness-budget.mjs` exit `0` (`+0` cap raises, `0` lines added to `skills/dev/SKILL.md`), `node --test "~/Work/LLM_Skills/projects/voxel-engine/hooks/*.test.mjs"` `416/416` pass (`docs/plans/logs/0225.md`)
+- **Tip check:** `node scripts/ci-cheap.mjs --no-cargo` exit `0` (`24/24` cheap steps; `0` Rust and `0` WGSL files touched)
 - **Outstanding `human` phases:** none
 
 ## Followups
