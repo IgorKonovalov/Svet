@@ -236,7 +236,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 
 | Group | What it controls | Representative flags |
 |-------|------------------|----------------------|
-| Run | Help/key/library queries, seed, output size, frame cap, pacing, stills, offline takes, streaming budgets, profiling | `--help`, `--keys`, `--library`, `--check-args`, `--seed`, `--render`, `--frames`, `--pace`, `--dig-at`, `--sync-ms`, `--workers`, `--mirror-pack`, `--residency`, `--still`, `--still-at`, `--still-dir`, `--settled-start`, `--settle-far`, `--take`, `--profiler-dump` |
+| Run | Help/key/library queries, seed, output size, frame cap, pacing, stills, mode-text dumps, offline takes, streaming budgets, profiling | `--help`, `--keys`, `--library`, `--check-args`, `--seed`, `--render`, `--frames`, `--pace`, `--dig-at`, `--sync-ms`, `--workers`, `--mirror-pack`, `--residency`, `--still`, `--mode-text`, `--still-at`, `--still-dir`, `--settled-start`, `--settle-far`, `--take`, `--profiler-dump` |
 | Session | Headless mode, adapter pick, HUD, save/replay logs, logic host, camera paths, reports, tester mode, gamepad | `--headless`, `--adapter`, `--hud`, `--save`, `--replay`, `--logic`, `--path`, `--path-mode`, `--report`, `--tester`, `--pad` |
 | World | Scene source, bounded level/room, named shots/poses, walk/glide start, vault and castle | `--source`, `--level`, `--room`, `--shot`, `--pose`, `--walk`, `--glide`, `--vault`, `--castle`, `--castle-shot` |
 | Outdoors and the sky | Outdoor spawn, clock, sky, moon, far field, grown trees/woods/vines, sub-voxel grass & wind, aerial haze, mist, water reflections/foam/caustics, volumetric clouds, entity sun shadow | `--spawn`, `--time`, `--day-length`, `--sky`, `--moon-phase`, `--far-field`, `--trees`, `--woods`, `--vines`, `--grass`, `--wind`, `--aerial`, `--mist`, `--water-reflection`, `--water-foam`, `--water-caustics`, `--clouds`, `--entity-sun-shadow` |
@@ -246,7 +246,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 | Model viewer and assets | `.rig` viewer, live WGSL shader watch, material file, `.vox` startup stamps and asset folders | `--model`, `--clip`, `--watch-shaders`, `--materials`, `--vox`, `--vox-clear`, `--library-dir`, `--structures-dir` |
 | Audio | Sound device, acoustic profile and room mix | `--audio`, `--acoustics`, `--flat-mix`, `--direct-delay` |
 | Loading | Loading screen toggle during startup and in-process rebuilds | `--loading-screen` |
-| Diagnostics | Stepped pre-roll, loading slice and mode text | `--load-slice`, `--pre-roll-stepped`, `--mode-text` |
+| Diagnostics | Loading slice, loading-frame quit and stepped pre-roll | `--load-slice`, `--quit-at-loading-frame`, `--pre-roll-stepped` |
 | Render settings | Named quality profiles, `--settings` dump, bake tiers and dual-filter bloom | `--settings`, `--profile`, `--bake-tiers`, `--bloom`, `--bloom-threshold`, `--bloom-knee`, `--bloom-strength` |
 | Inspector | Loopback control socket for agents and `svet-editor` | `--inspect [ADDR]` |
 
@@ -307,7 +307,7 @@ quality profiles (`floor`, `portable`, `performance`, `high`, `rich`, ADR-0055, 
 - **`--settings`** prints the resolved config path, effective profile, and one row per
   `RenderSettings::FIELDS` leaf with its apply class (`live`, `settle`, `rebuild`), `[source]`
   tag (`[profile]`, `[file]`, `[flag]`, `[window]`), value, and metric `[metres]` distances (for
-  example, `[102 m full, 154 m lod]` on `build.residency` and `[1024 m far limit]` on
+  example, `[102 m full, 154 m lod]` on `build.residency` and `[4096 m far limit]` on
   `build.far_draw` at `Floor`). `inspect/tree.rs` reads the same shared field table.
 - **Per-OS default paths** (windowed interactive runs only):
   - Linux: `$XDG_CONFIG_HOME/svet-flythrough/settings.toml` (falling back to
@@ -335,7 +335,7 @@ profile / view`, play/pause, step) on top, live scene hierarchy on the left, vie
 toggleable `egui` pills (clickable top-right FPS/CPU/Bake/GPU timing pill + overlay bar + axis
 gizmo, plus a contextual bottom placement bar shown only while placing a structure, entity or
 light) in the centre, searchable inspector on the right, dock (`Project`, `Console`, `Log`,
-`Readings`, `Profiler`) below, and a status bar at the bottom. Active frames default to
+`Readings`, `Profiler`, `Specimens`) below, and a status bar at the bottom. Active frames default to
 `Pacing::Compositor` (unless `--pace` overrides) and throttle to a 1 Hz heartbeat once settled.
 It takes every fly-through flag and adds none:
 
@@ -422,6 +422,11 @@ formats and `nc` examples.
 | `pause` / `play` / `step` | Hold, resume or advance one tick |
 | `watch\tglance` / `watch\tnotices` | Stream per-frame glance or notice updates (`unwatch` stops) |
 | `rows\tPAGE` | Read a stats page's formatted rows (`place`, `perf`, `light`, `memory`, `notice`) |
+| `contour[\tSIZE[\tSTEP]]` | Sample a top-down elevation grid (`SIZE x SIZE`, default `48`, spaced by `STEP` voxels, default `8`) around the camera |
+| `dump-profile[\tROOT]` | Atomically write the latest profiler spike bundle (`trace.json`, `tree.txt`, `frame.png`, `pose.json`) into `live/profiles/latest/` (or `ROOT/latest/`) |
+| `belt` / `belt\tassign\|select\|pick` | List 9-slot creative belt rows, assign/clear a slot (`1..9`), arm/holster placement (`1..9\|off`), or eyedropper-pick at the crosshair |
+| `specimen\tlist\|load\|set\|reset\|layout` | Drive `--source specimens` / `Tab::Specimens` presets, live knob restamping, default reset and `single`/`lifecycle`/`gallery` layout |
+| `media\tlist\|add\|move\|set\|remove` | Inspect or mutate live `MediaVolume` / `ThermalEmitter` instances (`fog`, `smoke`, `fire`, up to `MAX_MEDIA_VOLUMES = 32`) without reloading the world |
 
 ## Recording clips
 

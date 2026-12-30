@@ -81,8 +81,11 @@ key 30 head rot x 10
   (`model`). `pivot` is the point it turns about, in its own model voxels. `parent` and `at`
   hang it: `at` is the pivot's rest place from the parent's pivot, in the parent's model voxels
   (for the root, from the entity's origin). Lengths are decimals in steps of 1/256.
-- **`material`** maps each palette index the parts use to a row of the consumer's material
-  table, by name. An index a part uses with no `material` line is an error.
+- **`material`** maps a palette index to a row of the consumer's material table by name (or
+  `air`, `skip`, or `auto`). Under `Rig::build` (ADR-0065), any palette index omitted or marked
+  `auto` resolves automatically from the `.vox` palette entry and `MATL` properties through
+  `PaletteRows` (appending a row to the table the first time it is seen); `Rig::build_mapped`
+  without `PaletteRows` refuses undecided indices.
 - **`clip`** and **`key`**: a clip is keys at integer ticks, per part: `rot <x|y|z> <degrees>`
   (whole degrees, several composing in the order written), `move x y z` (an offset from the
   rest place), and `scale u` (uniform) or `scale x y z` (per-axis in `[0.25, 4]`, multiples of
@@ -181,10 +184,12 @@ diggable, collidable, baked-lit world voxels with zero ongoing entity-trace cost
    with `cargo run -p svet-assets --example voxtext -- to-vox x.voxtext x.vox` (or `from-vox`).
    Keep each part within the size cap and z up; the library's models face -y.
 2. **Write the rig.** A `part` line per part with its pivot (where the joint is, in the part's
-   voxels) and its `at` (where that joint sits on the parent's pivot); a `material` line for
-   every palette index the parts use, naming a row of the table it will be drawn under. A
-   missing one is refused as
-   ``rig line N: part `X` uses palette indices [..] with no `material` line``.
+   voxels) and its `at` (where that joint sits on the parent's pivot); optional `material`
+   lines bind palette indices to named rows of the consumer's material table (or `air` / `skip`).
+   Under `Rig::build` (ADR-0065), indices with no `material` line (or `material N auto`) resolve
+   automatically from the `.vox` palette and `MATL` properties via `PaletteRows`; an unknown
+   named material or an undecided index under a strict `Rig::build_mapped` table is refused
+   with a `rig line N: ...` error.
 3. **Look at it live.** `flythrough --source showcase --model path/x.rig --clip walk`, then
    `` ` `` opens the chooser with the model selected, `Enter` takes it into placement mode and
    a left click places it at the aim (or `--entities N` places a ring); `Left` and `Right`
