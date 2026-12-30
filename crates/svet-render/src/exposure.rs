@@ -42,9 +42,15 @@ pub(crate) use contract::*;
 /// The exposure pass's modules after the prelude.
 const EXPOSURE_MODULES: &[&str] = &[EXPOSURE_WGSL];
 
-/// The exposure pass's composed source: the prelude, then [`EXPOSURE_WGSL`].
+/// The exposure pass's composed source: the precision prelude, then [`EXPOSURE_WGSL`].
+pub(crate) fn exposure_source_for(shader_f16: bool) -> String {
+    crate::frame::compose_for(EXPOSURE_MODULES, shader_f16)
+}
+
+/// The exposure pass's composed source under `alias hf = f32;`.
+#[cfg(test)]
 pub(crate) fn exposure_source() -> String {
-    crate::frame::compose(EXPOSURE_MODULES)
+    exposure_source_for(false)
 }
 
 /// Pixels on a meter tile's edge: the composite's workgroup.
@@ -511,7 +517,7 @@ impl ExposurePass {
         let pipeline = compute_pipeline(
             device,
             "exposure",
-            exposure_source(),
+            exposure_source_for(crate::frame::device_has_f16(device)),
             &[Some(&layout)],
             "exposure",
         );
@@ -582,7 +588,11 @@ impl ExposurePass {
         if !crate::frame::joins(EXPOSURE_MODULES, changed) {
             return Ok(None);
         }
-        let composed = crate::frame::compose_over(EXPOSURE_MODULES, overrides);
+        let composed = crate::frame::compose_over_for(
+            EXPOSURE_MODULES,
+            overrides,
+            crate::frame::device_has_f16(device),
+        );
         crate::frame::checked_pipeline(
             device,
             "exposure",

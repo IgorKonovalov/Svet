@@ -175,7 +175,7 @@ impl Marcher {
         checked_pipeline(
             device,
             Self::label(entities),
-            &compose_over(HIT_MODULES, overrides),
+            &compose_over_for(HIT_MODULES, overrides, device_has_f16(device)),
             &[Some(world_layout), Some(out_layout)],
             "main",
             &Self::constants(entities),

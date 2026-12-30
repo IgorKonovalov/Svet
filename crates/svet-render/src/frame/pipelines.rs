@@ -54,7 +54,8 @@ pub struct FrameWarmup {
     pub froxels: bool,
     /// Cosmetic weather passes (`fall map trace/close/scatter`, `precip`, `lightning`).
     pub weather: bool,
-    /// Dynamic-light probe passes (`gather`, `probe_trace`, `probe_blend`).
+    /// Dynamic-light probe passes (`gather`, `probe_trace`, `probe_blend`); always warmed by
+    /// [`Frame::prepare_startup`] so live profile/lamp toggles incur zero main-thread compiles.
     pub probes: bool,
     /// Store-read counting temporal pass (`temporal counting`).
     pub count_store: bool,
@@ -512,7 +513,7 @@ fn try_build_pass(
     checked_pipeline(
         device,
         spec.label,
-        &compose_over(spec.modules, overrides),
+        &compose_over_for(spec.modules, overrides, device_has_f16(device)),
         groups,
         spec.entry,
         spec.constants,
@@ -532,13 +533,14 @@ pub(super) fn pipeline_over(
     entry: &str,
     constants: &[(&str, f64)],
 ) -> wgpu::ComputePipeline {
+    let f16 = device_has_f16(device);
     if touches(modules, overrides) {
-        let composed = compose_over(modules, overrides);
+        let composed = compose_over_for(modules, overrides, f16);
         if let Ok(pipe) = checked_pipeline(device, label, &composed, layouts, entry, constants) {
             return pipe;
         }
     }
-    let source = compose_over(modules, &NO_OVERRIDES).source;
+    let source = compose_over_for(modules, &NO_OVERRIDES, f16).source;
     compute_pipeline_with(device, label, source, layouts, entry, constants)
 }
 
@@ -630,35 +632,58 @@ impl Frame {
             }
         };
 
+        // Schedule the heaviest cold-compile passes first (longest-processing-time order) across
+        // the parallel startup workers: both active and opposite `rich` light pairs for the
+        // current `arms` mode (so live `Floor <-> High <-> Rich` switches never lazily compile
+        // `P_LIGHT_RICH*` on the UI thread), followed by `liquid`, `hit entities`, `temporal
+        // fading`, `froxel scatter` and the probe passes (Plan 0110, ADR-0150).
+        let rich = self.state.water_reflection == settings::WaterReflection::FullTrace;
+        let arms = self.light_arms();
+        let (light_ent, light_bare, alt_ent, alt_bare) = match (rich, arms) {
+            (false, false) => (P_LIGHT, P_LIGHT_BARE, P_LIGHT_RICH, P_LIGHT_RICH_BARE),
+            (true, false) => (P_LIGHT_RICH, P_LIGHT_RICH_BARE, P_LIGHT, P_LIGHT_BARE),
+            (false, true) => (
+                P_LIGHT_ARMS,
+                P_LIGHT_BARE_ARMS,
+                P_LIGHT_RICH_ARMS,
+                P_LIGHT_RICH_BARE_ARMS,
+            ),
+            (true, true) => (
+                P_LIGHT_RICH_ARMS,
+                P_LIGHT_RICH_BARE_ARMS,
+                P_LIGHT_ARMS,
+                P_LIGHT_BARE_ARMS,
+            ),
+        };
+        if warmup.entities {
+            push_pass(&mut jobs, light_ent);
+        }
+        push_pass(&mut jobs, light_bare);
+        if warmup.entities {
+            push_pass(&mut jobs, alt_ent);
+        }
+        push_pass(&mut jobs, alt_bare);
+        if warmup.has_liquid {
+            push_pass(&mut jobs, P_LIQUID);
+        }
         if warmup.entities && !self.pipes.hit.entities_built() {
             jobs.push(StartupJob::HitEntities);
         }
+        push_pass(&mut jobs, P_TEMPORAL_FADING);
+        if warmup.froxels && self.media.quality != crate::VolumetricQuality::Off {
+            push_pass(&mut jobs, P_FROXEL_SCATTER);
+        }
+        for p in [P_PROBE_TRACE, P_PROBE_BLEND, P_GATHER] {
+            push_pass(&mut jobs, p);
+        }
         if warmup.steps_view && !self.pipes.hit.counting_built() {
             jobs.push(StartupJob::HitCounting);
-        }
-
-        let rich = self.state.water_reflection == settings::WaterReflection::FullTrace;
-        let arms = self.light_arms();
-        let (light_ent, light_bare) = match (rich, arms) {
-            (false, false) => (P_LIGHT, P_LIGHT_BARE),
-            (true, false) => (P_LIGHT_RICH, P_LIGHT_RICH_BARE),
-            (false, true) => (P_LIGHT_ARMS, P_LIGHT_BARE_ARMS),
-            (true, true) => (P_LIGHT_RICH_ARMS, P_LIGHT_RICH_BARE_ARMS),
-        };
-        push_pass(&mut jobs, light_bare);
-        if warmup.entities {
-            push_pass(&mut jobs, light_ent);
         }
         if warmup.steps_view {
             push_pass(&mut jobs, P_LIGHT_STEPS);
         }
         if warmup.count_store {
             push_pass(&mut jobs, P_TEMPORAL_COUNTING);
-        }
-        if warmup.probes || self.state.lighting.lamp {
-            for p in [P_GATHER, P_PROBE_TRACE, P_PROBE_BLEND] {
-                push_pass(&mut jobs, p);
-            }
         }
         if warmup.sky {
             for i in 0..SKY_PASSES.len() {
@@ -714,12 +739,12 @@ impl Frame {
             push_pass(&mut jobs, P_FAR_SKIRT);
         }
         if warmup.has_liquid {
-            for p in [P_LIQUID, P_WATER_BATHY, P_WATER_WAVE] {
+            for p in [P_WATER_BATHY, P_WATER_WAVE] {
                 push_pass(&mut jobs, p);
             }
         }
         if warmup.froxels && self.media.quality != crate::VolumetricQuality::Off {
-            for p in [P_FROXEL_DEPTH, P_FROXEL_SCATTER, P_FROXEL_INTEGRATE] {
+            for p in [P_FROXEL_DEPTH, P_FROXEL_INTEGRATE] {
                 push_pass(&mut jobs, p);
             }
         }

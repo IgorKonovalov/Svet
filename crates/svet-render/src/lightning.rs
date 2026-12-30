@@ -13,7 +13,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::frame::{
-    ModuleOverrides, Params, ShaderError, TONE_MAP_WGSL, compose_over, joins, locate_message,
+    ModuleOverrides, Params, ShaderError, TONE_MAP_WGSL, compose_over_for, joins, locate_message,
 };
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
@@ -77,9 +77,14 @@ pub(crate) struct LightningUniform {
 const _: () = assert!(size_of::<LightningUniform>() == 128);
 const _: () = assert!(align_of::<LightningUniform>() == 4);
 
-/// Composed WGSL source for `lightning.wgsl` (prelude + tone_map + module).
-pub(crate) fn lightning_source() -> String {
-    compose_over(&[TONE_MAP_WGSL, LIGHTNING_WGSL], &ModuleOverrides::new()).source
+/// Composed WGSL source for `lightning.wgsl` (precision prelude + tone_map + module).
+pub(crate) fn lightning_source_for(shader_f16: bool) -> String {
+    compose_over_for(
+        &[TONE_MAP_WGSL, LIGHTNING_WGSL],
+        &ModuleOverrides::new(),
+        shader_f16,
+    )
+    .source
 }
 
 fn lightning_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -125,7 +130,11 @@ fn build_lightning_pipeline(
     layout: &wgpu::BindGroupLayout,
     overrides: &ModuleOverrides,
 ) -> Result<wgpu::RenderPipeline, String> {
-    let composed = compose_over(&[TONE_MAP_WGSL, LIGHTNING_WGSL], overrides);
+    let composed = compose_over_for(
+        &[TONE_MAP_WGSL, LIGHTNING_WGSL],
+        overrides,
+        crate::frame::device_has_f16(device),
+    );
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("lightning"),

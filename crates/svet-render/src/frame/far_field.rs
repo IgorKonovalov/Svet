@@ -8,9 +8,15 @@ use crate::gpu_world::{DrawChunk, MeshPool};
 /// The raster pass's modules after the prelude.
 const FAR_RASTER_MODULES: &[&str] = &[FAR_RASTER_WGSL];
 
-/// The raster pass's source: the prelude (`ABSENT`), then `far_raster.wgsl`.
+/// The raster pass's source: the precision prelude (`ABSENT`), then `far_raster.wgsl`.
+pub(crate) fn raster_source_for(shader_f16: bool) -> String {
+    super::compose::compose_for(FAR_RASTER_MODULES, shader_f16)
+}
+
+/// The raster pass's source under `alias hf = f32;`.
+#[cfg(test)]
 pub(crate) fn raster_source() -> String {
-    super::compose::compose(FAR_RASTER_MODULES)
+    raster_source_for(false)
 }
 
 /// Number of clip levels (`1..=CLIP_LEVELS`).
@@ -549,7 +555,7 @@ impl FarField {
         if !joins(FAR_RASTER_MODULES, changed) {
             return Ok(Vec::new());
         }
-        let composed = compose_over(FAR_RASTER_MODULES, overrides);
+        let composed = compose_over_for(FAR_RASTER_MODULES, overrides, device_has_f16(device));
         let mut out = Vec::new();
         for counting in [false, true] {
             for ring_clip in [false, true] {
@@ -716,7 +722,7 @@ fn raster_pipeline(
         device,
         layout,
         raster_label(count, ring_clip),
-        &raster_source(),
+        &raster_source_for(device_has_f16(device)),
         count,
         ring_clip,
     )
@@ -746,7 +752,7 @@ fn raster_pipeline_over(
     overrides: &ModuleOverrides,
 ) -> wgpu::RenderPipeline {
     if touches(FAR_RASTER_MODULES, overrides) {
-        let composed = compose_over(FAR_RASTER_MODULES, overrides);
+        let composed = compose_over_for(FAR_RASTER_MODULES, overrides, device_has_f16(device));
         if let Ok(pipe) = checked_raster_pipeline(
             device,
             layout,

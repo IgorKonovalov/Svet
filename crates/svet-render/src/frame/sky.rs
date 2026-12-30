@@ -254,7 +254,7 @@ impl SkyState {
                 let pipe = checked_pipeline(
                     device,
                     label,
-                    &compose_over(modules, overrides),
+                    &compose_over_for(modules, overrides, device_has_f16(device)),
                     &groups,
                     entry,
                     &[],

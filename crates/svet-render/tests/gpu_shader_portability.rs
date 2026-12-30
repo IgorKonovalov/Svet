@@ -8,16 +8,18 @@ use naga::{
     TypeInner, back::msl,
 };
 
-/// Every shader the renderer compiles: the composed compute sources from the renderer's own
-/// list (`internals::shader_sources`, built from the pass tables and the bake's composer), and
-/// every `.wgsl` file under `src/shaders/` (subdirectories included) whose text no composed
-/// source holds, read alone (the HUD's, the loading frame's and the present pass's render
-/// sources). A new module that no pass composes is read alone too, and fails to parse without
-/// its prelude, so no shader file is missed.
-fn shaders() -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = svet_render::internals::shader_sources()
+/// Every shader the renderer compiles for `shader_f16` (`alias hf = f32;` when false,
+/// `enable f16; alias hf = f16;` when true, ADR-0088): the composed sources from the
+/// renderer's own list (`internals::shader_sources_for`), and every `.wgsl` file under
+/// `src/shaders/` (subdirectories included) whose text no composed source holds, read alone
+/// (the HUD's, the loading frame's and the present pass's render sources). A new module that
+/// no pass composes is read alone too, and fails to parse without its prelude, so no shader
+/// file is missed.
+fn shaders_for(shader_f16: bool) -> Vec<(String, String)> {
+    let tag = if shader_f16 { "f16" } else { "f32" };
+    let mut out: Vec<(String, String)> = svet_render::internals::shader_sources_for(shader_f16)
         .into_iter()
-        .map(|s| (format!("{} ({})", s.label, s.entry), s.source))
+        .map(|s| (format!("{} ({}) [{tag}]", s.label, s.entry), s.source))
         .collect();
     let mut files = Vec::new();
     shader_files(
@@ -39,6 +41,13 @@ fn shaders() -> Vec<(String, String)> {
     out
 }
 
+/// Both precision builds `(shader_f16, naga validation capabilities)` checked by portability
+/// gates (ADR-0088, Plan 0110 Phase 2).
+const PRECISION_MODES: [(bool, naga::valid::Capabilities); 2] = [
+    (false, naga::valid::Capabilities::empty()),
+    (true, naga::valid::Capabilities::SHADER_FLOAT16),
+];
+
 /// Every `.wgsl` file under `dir`, recursively, in a fixed order.
 fn shader_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
@@ -59,70 +68,97 @@ fn shader_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 /// field's raster among them, ADR-0095): every other shader file is held by a composed source.
 #[test]
 fn every_shader_file_is_composed_or_read_alone() {
-    let composed = svet_render::internals::shader_sources().len();
-    let alone: Vec<String> = shaders()
-        .into_iter()
-        .skip(composed)
-        .map(|(name, _)| {
-            std::path::Path::new(&name)
-                .file_name()
-                .expect("a file name")
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    assert_eq!(alone, ["hud.wgsl", "loading.wgsl", "present.wgsl"]);
+    for shader_f16 in [false, true] {
+        let composed = svet_render::internals::shader_sources_for(shader_f16).len();
+        let alone: Vec<String> = shaders_for(shader_f16)
+            .into_iter()
+            .skip(composed)
+            .map(|(name, _)| {
+                std::path::Path::new(&name)
+                    .file_name()
+                    .expect("a file name")
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(
+            alone,
+            ["hud.wgsl", "loading.wgsl", "present.wgsl"],
+            "shader_f16={shader_f16}"
+        );
+    }
 }
 
 /// FXC, the D3D12 HLSL compiler, rejects a store to a vector component chosen at run time
 /// (`v[k] = x`) with "array reference cannot be used as an l-value; not natively
-/// addressable". Every shader writes such a component through a whole-vector `select`.
+/// addressable". Every shader writes such a component through a whole-vector `select`,
+/// validated under both `alias hf = f32;` and `enable f16; alias hf = f16;` (ADR-0088).
 #[test]
 fn no_shader_stores_through_a_runtime_vector_index() {
-    let mut offenders = Vec::new();
-    for (name, source) in shaders() {
-        let module =
-            naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let info = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::default(),
-        )
-        .validate(&module)
-        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        let functions = module
-            .functions
-            .iter()
-            .map(|(handle, f)| (f, &info[handle]))
-            .chain(
-                module
-                    .entry_points
-                    .iter()
-                    .enumerate()
-                    .map(|(i, ep)| (&ep.function, info.get_entry_point(i))),
-            );
-        for (function, function_info) in functions {
-            let mut stores = Vec::new();
-            collect_stores(&function.body, &mut stores);
-            for pointer in stores {
-                let Expression::Access { base, .. } = function.expressions[pointer] else {
-                    continue;
-                };
-                let is_vector = match *function_info[base].ty.inner_with(&module.types) {
-                    TypeInner::Pointer { base, .. } => {
-                        matches!(module.types[base].inner, TypeInner::Vector { .. })
+    let offenders: Vec<String> = std::thread::scope(|s| {
+        let handles: Vec<_> = PRECISION_MODES
+            .into_iter()
+            .map(|(shader_f16, caps)| {
+                s.spawn(move || {
+                    let mut local = Vec::new();
+                    let mut seen = BTreeSet::new();
+                    for (name, source) in shaders_for(shader_f16) {
+                        if !seen.insert(source.clone()) {
+                            continue;
+                        }
+                        let module = naga::front::wgsl::parse_str(&source)
+                            .unwrap_or_else(|e| panic!("{name}: {e}"));
+                        let info =
+                            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps)
+                                .validate(&module)
+                                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+                        let functions = module
+                            .functions
+                            .iter()
+                            .map(|(handle, f)| (f, &info[handle]))
+                            .chain(
+                                module
+                                    .entry_points
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, ep)| (&ep.function, info.get_entry_point(i))),
+                            );
+                        for (function, function_info) in functions {
+                            let mut stores = Vec::new();
+                            collect_stores(&function.body, &mut stores);
+                            for pointer in stores {
+                                let Expression::Access { base, .. } = function.expressions[pointer]
+                                else {
+                                    continue;
+                                };
+                                let is_vector = match *function_info[base]
+                                    .ty
+                                    .inner_with(&module.types)
+                                {
+                                    TypeInner::Pointer { base, .. } => {
+                                        matches!(module.types[base].inner, TypeInner::Vector { .. })
+                                    }
+                                    TypeInner::ValuePointer { size, .. } => size.is_some(),
+                                    _ => false,
+                                };
+                                if is_vector {
+                                    local.push(format!(
+                                        "{name}: fn {}",
+                                        function.name.as_deref().unwrap_or("?")
+                                    ));
+                                }
+                            }
+                        }
                     }
-                    TypeInner::ValuePointer { size, .. } => size.is_some(),
-                    _ => false,
-                };
-                if is_vector {
-                    offenders.push(format!(
-                        "{name}: fn {}",
-                        function.name.as_deref().unwrap_or("?")
-                    ));
-                }
-            }
-        }
-    }
+                    local
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("portability worker"))
+            .collect()
+    });
     assert!(
         offenders.is_empty(),
         "runtime-indexed vector component stores: {offenders:?}"
@@ -261,19 +297,19 @@ fn assign_metal_slots(
 
 /// Translates entry point `(stage, ep_name)` of `module` to MSL 2.4 after resolving pipeline
 /// overrides, asserts every Metal per-stage resource table limit and returns its slot usage.
-fn translate_entry_point_to_msl(
+fn translate_entry_point_to_msl_with(
     name: &str,
     module: &naga::Module,
     info: &naga::valid::ModuleInfo,
     stage: ShaderStage,
     ep_name: &str,
+    constants: &naga::back::PipelineConstants,
 ) -> MetalSlotUsage {
-    let constants = naga::back::PipelineConstants::default();
     let (resolved, resolved_info) = naga::back::pipeline_constants::process_overrides(
         module,
         info,
         Some((stage, ep_name)),
-        &constants,
+        constants,
     )
     .unwrap_or_else(|e| panic!("{name} ({stage:?} {ep_name}): override resolution failed: {e}"));
     let ep_index = resolved
@@ -341,54 +377,106 @@ fn translate_entry_point_to_msl(
 }
 
 /// Every composed compute/render entry point and standalone render shader translates cleanly
-/// to MSL 2.4 via `naga::back::msl` with explicit per-entry-point resource bindings (no faked
-/// missing bindings) and fits within Metal's per-stage argument table caps (`<= 31` buffers
-/// including storage, uniform and `sizes_buffer`, `<= 128` textures, `<= 16` samplers, `<= 8`
-/// write storage textures).
+/// to MSL 2.4 via `naga::back::msl` under both `alias hf = f32;` (`Capabilities::empty()`)
+/// and `enable f16; alias hf = f16;` (`Capabilities::SHADER_FLOAT16`, ADR-0088, ADR-0130) with
+/// explicit per-entry-point resource bindings (no faked missing bindings) and fits within
+/// Metal's per-stage argument table caps (`<= 31` buffers including storage, uniform and
+/// `sizes_buffer`, `<= 128` textures, `<= 16` samplers, `<= 8` write storage textures).
 #[test]
 fn every_shader_translates_to_msl_within_metal_limits() {
-    let mut seen = BTreeSet::new();
-    let mut translated = 0usize;
-    let mut max_buffers = 0u32;
-    let mut max_textures = 0u32;
-    let mut max_samplers = 0u32;
-    let mut max_write_storage_textures = 0u32;
+    let results: Vec<(usize, u32, u32, u32, u32)> = std::thread::scope(|s| {
+        let handles: Vec<_> = PRECISION_MODES
+            .into_iter()
+            .map(|(shader_f16, caps)| {
+                s.spawn(move || {
+                    let mut seen = BTreeSet::new();
+                    let mut translated = 0usize;
+                    let mut max_buffers = 0u32;
+                    let mut max_textures = 0u32;
+                    let mut max_samplers = 0u32;
+                    let mut max_write_storage_textures = 0u32;
+                    for (name, source) in shaders_for(shader_f16) {
+                        let module = naga::front::wgsl::parse_str(&source)
+                            .unwrap_or_else(|e| panic!("{name}: {e}"));
+                        let info =
+                            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps)
+                                .validate(&module)
+                                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
 
-    for (name, source) in shaders() {
-        let module =
-            naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let info = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::default(),
-        )
-        .validate(&module)
-        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+                        assert!(
+                            !module.entry_points.is_empty(),
+                            "{name}: module has no entry points"
+                        );
 
-        assert!(
-            !module.entry_points.is_empty(),
-            "{name}: module has no entry points"
-        );
+                        for ep in &module.entry_points {
+                            if !seen.insert((source.clone(), ep.stage, ep.name.clone())) {
+                                continue;
+                            }
+                            let defaults = naga::back::PipelineConstants::default();
+                            let usage = translate_entry_point_to_msl_with(
+                                &name, &module, &info, ep.stage, &ep.name, &defaults,
+                            );
+                            max_buffers = max_buffers.max(usage.buffers);
+                            max_textures = max_textures.max(usage.textures);
+                            max_samplers = max_samplers.max(usage.samplers);
+                            max_write_storage_textures =
+                                max_write_storage_textures.max(usage.write_storage_textures);
+                            translated += 1;
 
-        for ep in &module.entry_points {
-            if !seen.insert((source.clone(), ep.stage, ep.name.clone())) {
-                continue;
-            }
-            let usage = translate_entry_point_to_msl(&name, &module, &info, ep.stage, &ep.name);
-            max_buffers = max_buffers.max(usage.buffers);
-            max_textures = max_textures.max(usage.textures);
-            max_samplers = max_samplers.max(usage.samplers);
-            max_write_storage_textures =
-                max_write_storage_textures.max(usage.write_storage_textures);
-            translated += 1;
-        }
-    }
+                            // Verify steady-state `STORE_FADING = false` specialization (Plan 0110 Phase 1).
+                            if ep.name == "temporal" {
+                                let mut steady = naga::back::PipelineConstants::default();
+                                steady.insert("STORE_FADING".to_owned(), 0.0);
+                                let usage_steady = translate_entry_point_to_msl_with(
+                                    &format!("{name} [STORE_FADING=false]"),
+                                    &module,
+                                    &info,
+                                    ep.stage,
+                                    &ep.name,
+                                    &steady,
+                                );
+                                max_buffers = max_buffers.max(usage_steady.buffers);
+                                max_textures = max_textures.max(usage_steady.textures);
+                                max_samplers = max_samplers.max(usage_steady.samplers);
+                                max_write_storage_textures = max_write_storage_textures
+                                    .max(usage_steady.write_storage_textures);
+                                translated += 1;
+                            }
+                        }
+                    }
+                    (
+                        translated,
+                        max_buffers,
+                        max_textures,
+                        max_samplers,
+                        max_write_storage_textures,
+                    )
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("msl worker"))
+            .collect()
+    });
+
+    let translated = [results[0].0, results[1].0];
+    let max_buffers = results[0].1.max(results[1].1);
+    let max_textures = results[0].2.max(results[1].2);
+    let max_samplers = results[0].3.max(results[1].3);
+    let max_write_storage_textures = results[0].4.max(results[1].4);
 
     println!(
-        "MSL 2.4 translated {translated} entry points; peaks: buffers {max_buffers}/{METAL_MAX_BUFFERS}, textures {max_textures}/{METAL_MAX_TEXTURES}, samplers {max_samplers}/{METAL_MAX_SAMPLERS}, write_storage_textures {max_write_storage_textures}/{METAL_MAX_WRITE_STORAGE_TEXTURES}"
+        "MSL 2.4 translated {} f32 + {} f16 entry points; peaks: buffers {max_buffers}/{METAL_MAX_BUFFERS}, textures {max_textures}/{METAL_MAX_TEXTURES}, samplers {max_samplers}/{METAL_MAX_SAMPLERS}, write_storage_textures {max_write_storage_textures}/{METAL_MAX_WRITE_STORAGE_TEXTURES}",
+        translated[0], translated[1]
     );
     assert!(
-        translated >= 20,
-        "expected every composed and standalone shader entry point, got {translated}"
+        translated[0] >= 20 && translated[1] >= 20,
+        "expected every composed and standalone shader entry point in both modes, got {translated:?}"
+    );
+    assert_eq!(
+        translated[0], translated[1],
+        "f32 and f16 builds must translate the exact same entry-point count"
     );
 }
 
@@ -487,83 +575,132 @@ fn expand_call_graph(
 /// budgets after pipeline-override resolution.
 #[test]
 fn every_shader_stays_within_call_graph_inlining_budget() {
-    let mut seen = BTreeSet::new();
-    let mut checked = 0usize;
-    let mut max_loops = (0usize, String::new());
-    let mut max_image_ops = (0usize, String::new());
-    let mut offenders = Vec::new();
-    let constants = naga::back::PipelineConstants::default();
-
-    for (name, source) in shaders() {
-        let module =
-            naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let info = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::default(),
-        )
-        .validate(&module)
-        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
-
-        for ep in &module.entry_points {
-            if !seen.insert((source.clone(), ep.stage, ep.name.clone())) {
-                continue;
-            }
-            let (resolved, _) = naga::back::pipeline_constants::process_overrides(
-                &module,
-                &info,
-                Some((ep.stage, &ep.name)),
-                &constants,
-            )
-            .unwrap_or_else(|e| panic!("{name} ({}): overrides: {e}", ep.name));
-            let ep_resolved = resolved
-                .entry_points
-                .iter()
-                .find(|e| e.stage == ep.stage && e.name == ep.name)
-                .unwrap_or_else(|| panic!("{name} ({}): missing entry point", ep.name));
-
-            let all: BTreeMap<_, _> = resolved
-                .functions
-                .iter()
-                .map(|(h, f)| (h, call_graph_func(f)))
-                .collect();
-            let ep_stats = call_graph_func(&ep_resolved.function);
-            let mut memo = BTreeMap::new();
-            let mut total = ExpandedOps {
-                loops: ep_stats.loops,
-                image_ops: ep_stats.image_ops,
-            };
-            for &callee in &ep_stats.calls {
-                let sub = expand_call_graph(callee, &all, &mut memo);
-                total.loops += sub.loops;
-                total.image_ops += sub.image_ops;
-            }
-
-            let tag = format!("{name}::{}", ep.name);
-            let combined = total.loops + total.image_ops;
-            if total.loops > max_loops.0 {
-                max_loops = (total.loops, tag.clone());
-            }
-            if total.image_ops > max_image_ops.0 {
-                max_image_ops = (total.image_ops, tag.clone());
-            }
-            if ep.name == "composite" {
-                println!(
-                    "  {tag}: loops={}, image_ops={}, combined={combined}",
-                    total.loops, total.image_ops
-                );
-            }
-            if total.loops > METAL_MAX_INLINED_LOOPS
-                || total.image_ops > METAL_MAX_INLINED_IMAGE_OPS
-                || combined > METAL_MAX_INLINED_COMBINED
-            {
-                offenders.push(format!(
-                    "{tag}: loops={} (cap {METAL_MAX_INLINED_LOOPS}), image_ops={} (cap {METAL_MAX_INLINED_IMAGE_OPS}), combined={combined} (cap {METAL_MAX_INLINED_COMBINED})",
-                    total.loops, total.image_ops
-                ));
-            }
-            checked += 1;
-        }
+    struct InliningBudgetRun {
+        checked: usize,
+        max_loops: (usize, String),
+        max_image_ops: (usize, String),
+        offenders: Vec<String>,
     }
+    let results: Vec<InliningBudgetRun> = std::thread::scope(|s| {
+        let handles: Vec<_> = PRECISION_MODES
+                .into_iter()
+                .map(|(shader_f16, caps)| {
+                    s.spawn(move || {
+                        let mut seen = BTreeSet::new();
+                        let mut checked = 0usize;
+                        let mut max_loops = (0usize, String::new());
+                        let mut max_image_ops = (0usize, String::new());
+                        let mut offenders = Vec::new();
+                        let constants = naga::back::PipelineConstants::default();
+                        for (name, source) in shaders_for(shader_f16) {
+                            let module = naga::front::wgsl::parse_str(&source)
+                                .unwrap_or_else(|e| panic!("{name}: {e}"));
+                            let info = naga::valid::Validator::new(
+                                naga::valid::ValidationFlags::all(),
+                                caps,
+                            )
+                            .validate(&module)
+                            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+
+                            for ep in &module.entry_points {
+                                if !seen.insert((source.clone(), ep.stage, ep.name.clone())) {
+                                    continue;
+                                }
+                                let mut variants: Vec<(String, naga::back::PipelineConstants)> =
+                                    vec![(format!("{name}::{}", ep.name), constants.clone())];
+                                if ep.name == "temporal" {
+                                    let mut steady = naga::back::PipelineConstants::default();
+                                    steady.insert("STORE_FADING".to_owned(), 0.0);
+                                    variants.push((
+                                        format!("{name}[STORE_FADING=false]::{}", ep.name),
+                                        steady,
+                                    ));
+                                }
+                                for (tag, var_constants) in variants {
+                                    let (resolved, _) =
+                                        naga::back::pipeline_constants::process_overrides(
+                                            &module,
+                                            &info,
+                                            Some((ep.stage, &ep.name)),
+                                            &var_constants,
+                                        )
+                                        .unwrap_or_else(|e| panic!("{tag}: overrides: {e}"));
+                                    let ep_resolved = resolved
+                                        .entry_points
+                                        .iter()
+                                        .find(|e| e.stage == ep.stage && e.name == ep.name)
+                                        .unwrap_or_else(|| panic!("{tag}: missing entry point"));
+
+                                    let all: BTreeMap<_, _> = resolved
+                                        .functions
+                                        .iter()
+                                        .map(|(h, f)| (h, call_graph_func(f)))
+                                        .collect();
+                                    let ep_stats = call_graph_func(&ep_resolved.function);
+                                    let mut memo = BTreeMap::new();
+                                    let mut total = ExpandedOps {
+                                        loops: ep_stats.loops,
+                                        image_ops: ep_stats.image_ops,
+                                    };
+                                    for &callee in &ep_stats.calls {
+                                        let sub = expand_call_graph(callee, &all, &mut memo);
+                                        total.loops += sub.loops;
+                                        total.image_ops += sub.image_ops;
+                                    }
+
+                                    let combined = total.loops + total.image_ops;
+                                    if total.loops > max_loops.0 {
+                                        max_loops = (total.loops, tag.clone());
+                                    }
+                                    if total.image_ops > max_image_ops.0 {
+                                        max_image_ops = (total.image_ops, tag.clone());
+                                    }
+                                    if ep.name == "composite" {
+                                        println!(
+                                            "  {tag}: loops={}, image_ops={}, combined={combined}",
+                                            total.loops, total.image_ops
+                                        );
+                                    }
+                                    if total.loops > METAL_MAX_INLINED_LOOPS
+                                        || total.image_ops > METAL_MAX_INLINED_IMAGE_OPS
+                                        || combined > METAL_MAX_INLINED_COMBINED
+                                    {
+                                        offenders.push(format!(
+                                            "{tag}: loops={} (cap {METAL_MAX_INLINED_LOOPS}), image_ops={} (cap {METAL_MAX_INLINED_IMAGE_OPS}), combined={combined} (cap {METAL_MAX_INLINED_COMBINED})",
+                                            total.loops, total.image_ops
+                                        ));
+                                    }
+                                    checked += 1;
+                                }
+                            }
+                        }
+                        InliningBudgetRun {
+                            checked,
+                            max_loops,
+                            max_image_ops,
+                            offenders,
+                        }
+                    })
+                })
+                .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("inlining budget worker"))
+            .collect()
+    });
+
+    let checked = results[0].checked + results[1].checked;
+    let max_loops = if results[0].max_loops.0 >= results[1].max_loops.0 {
+        results[0].max_loops.clone()
+    } else {
+        results[1].max_loops.clone()
+    };
+    let max_image_ops = if results[0].max_image_ops.0 >= results[1].max_image_ops.0 {
+        results[0].max_image_ops.clone()
+    } else {
+        results[1].max_image_ops.clone()
+    };
+    let offenders: Vec<String> = results.into_iter().flat_map(|r| r.offenders).collect();
 
     println!(
         "inlined call-graph budget checked {checked} entry points; peaks: loops={} ({}), image_ops={} ({})",

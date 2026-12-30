@@ -39,9 +39,15 @@ pub(crate) struct PassSpec {
 }
 
 impl PassSpec {
-    /// The pass's source: the prelude and its modules ([`compose`]).
+    /// The pass's source: the precision prelude and its modules ([`compose_for`]).
+    pub(crate) fn source_for(&self, shader_f16: bool) -> String {
+        compose_for(self.modules, shader_f16)
+    }
+
+    /// The pass's source under `alias hf = f32;` ([`compose`]).
+    #[cfg(test)]
     pub(crate) fn source(&self) -> String {
-        compose(self.modules)
+        self.source_for(false)
     }
 }
 
@@ -93,6 +99,24 @@ pub(super) const P_FAR_SKIRT: usize = 36;
 pub(super) const P_SUBVOXEL_CLAMP: usize = 37;
 pub(super) const P_SUBVOXEL_CLEAR: usize = 38;
 pub(super) const P_SUBVOXEL_FILL: usize = 39;
+pub(super) const P_TEMPORAL_FADING: usize = 40;
+
+/// Temporal pass modules shared by steady-state (`P_TEMPORAL`, `STORE_FADING = false`), active
+/// landing-fade (`P_TEMPORAL_FADING`, `STORE_FADING = true`) and counting (`P_TEMPORAL_COUNTING`)
+/// pipelines (`temporal.wgsl`, ADR-0108, Plan 0110 Phase 1).
+const TEMPORAL_MODULES: &[&str] = &[
+    COMMON_WGSL,
+    MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
+    HITREC_WGSL,
+    EDITS_WGSL,
+    SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL,
+    PAIR_WGSL,
+    KEY_HORIZON_WGSL,
+    STORE_READ_WGSL,
+    TEMPORAL_WGSL,
+];
 
 /// Toroidal sub-voxel vegetation fill & clear compute modules (`subvoxel_fill.wgsl`, ADR-0129).
 const SUBVOXEL_FILL_MODULES: &[&str] = &[
@@ -200,24 +224,14 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 40] = [
+pub(crate) const PASSES: [PassSpec; 41] = [
+    // Steady-state temporal pass with `STORE_FADING` specialized false (Plan 0110 Phase 1) so
+    // landing-fade double-taps fold out when `bake::Store` holds zero fading blocks.
     PassSpec {
         label: "temporal",
-        modules: &[
-            COMMON_WGSL,
-            MIRROR_WGSL,
-            LOD_ORIGIN_CAMERA_WGSL,
-            HITREC_WGSL,
-            EDITS_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            PAIR_WGSL,
-            KEY_HORIZON_WGSL,
-            STORE_READ_WGSL,
-            TEMPORAL_WGSL,
-        ],
+        modules: TEMPORAL_MODULES,
         entry: "temporal",
-        constants: &[],
+        constants: &[("STORE_FADING", 0.0)],
         groups: &[
             W,
             E,
@@ -245,23 +259,11 @@ pub(crate) const PASSES: [PassSpec; 40] = [
         ],
         lazy: false,
     },
-    // The temporal pass with `COUNT_STORE` on, built on the first encode that counts
-    // ([`LightStoreMut::set_count_store`]).
+    // The temporal pass with `COUNT_STORE` on (and default `STORE_FADING = true`), built on the
+    // first encode that counts ([`LightStoreMut::set_count_store`]).
     PassSpec {
         label: "temporal counting",
-        modules: &[
-            COMMON_WGSL,
-            MIRROR_WGSL,
-            LOD_ORIGIN_CAMERA_WGSL,
-            HITREC_WGSL,
-            EDITS_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            PAIR_WGSL,
-            KEY_HORIZON_WGSL,
-            STORE_READ_WGSL,
-            TEMPORAL_WGSL,
-        ],
+        modules: TEMPORAL_MODULES,
         entry: "temporal",
         constants: &[("COUNT_STORE", 1.0)],
         groups: &[W, E, Group::SharedWith(P_TEMPORAL)],
@@ -860,6 +862,17 @@ pub(crate) const PASSES: [PassSpec; 40] = [
         entry: "subvoxel_fill",
         constants: &[],
         groups: &[W, E, Group::SharedWith(P_SUBVOXEL_CLAMP)],
+        lazy: true,
+    },
+    // Active-fade temporal pass (`STORE_FADING = true`, ADR-0108, Plan 0110 Phase 1): dispatched
+    // while `bake::Store` holds at least one fading block, warmed by [`Frame::prepare_startup`]
+    // or built lazily on first active fade.
+    PassSpec {
+        label: "temporal fading",
+        modules: TEMPORAL_MODULES,
+        entry: "temporal",
+        constants: &[],
+        groups: &[W, E, Group::SharedWith(P_TEMPORAL)],
         lazy: true,
     },
 ];
