@@ -235,3 +235,94 @@ fn five_cm_body_climbs_north_tower_stair_to_46m_chimera_gallery_without_embeddin
     );
     assert!(state.grounded);
 }
+
+/// Plan 0222 Phase 3 Done-when (c):
+/// Parvis holds *Point Zéro* flush at `[-560, 0, PARVIS_Z - 1]` and the bronze Charlemagne
+/// equestrian monument on its south pedestal (`[-260, -500]`) without obstructing `5 cm` walks.
+#[test]
+fn parvis_point_zero_and_charlemagne_monument_preserve_walkability() {
+    use notre_dame::landmarks::{
+        CHARLEMAGNE_PEDESTAL_CENTER, CHARLEMAGNE_PEDESTAL_TOP_Z, POINT_ZERO_XY,
+    };
+    use svet_world::AIR;
+
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. *Point Zero* bronze medallion & gilded 8-point compass star flush at `[-560, 0, PARVIS_Z - 1]`:
+    assert_eq!(POINT_ZERO_XY, [-560, 0]);
+    assert_eq!(src.material([-560, 0, PARVIS_Z - 1]), rows.bronze);
+    assert_eq!(src.material([-556, 0, PARVIS_Z - 1]), rows.gilt);
+    assert_eq!(src.material([-550, 0, PARVIS_Z - 1]), rows.trim);
+    assert_eq!(src.material([-560, 0, PARVIS_Z]), AIR);
+
+    // 2. Moulded stone pedestal + bronze/gilt Charlemagne equestrian monument on the South Parvis:
+    let [cx, cy] = CHARLEMAGNE_PEDESTAL_CENTER;
+    assert!(rows.is_stone(src.material([cx, cy, CHARLEMAGNE_PEDESTAL_TOP_Z - 2])));
+    let mut bronze_vox = 0usize;
+    let mut gilt_vox = 0usize;
+    for z in (CHARLEMAGNE_PEDESTAL_TOP_Z..CHARLEMAGNE_PEDESTAL_TOP_Z + 86).step_by(2) {
+        for dy in (-22..=22).step_by(2) {
+            for dx in (-36..=36).step_by(2) {
+                let m = src.material([cx + dx, cy + dy, z]);
+                if m == rows.bronze || m == rows.verdigris_dark || m == rows.verdigris {
+                    bronze_vox += 1;
+                } else if m == rows.gilt {
+                    gilt_vox += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        bronze_vox >= 800 && gilt_vox >= 8,
+        "Charlemagne equestrian statue missing bronze ({bronze_vox}) or gilt crown/sceptre ({gilt_vox})"
+    );
+
+    // 3. Walk a `5 cm` character straight across *Point Zero* (`[-610, 0] -> [-510, 0]`) and
+    // past the Charlemagne monument esplanade (`[-340, -456] -> [-180, -456]`) with zero overlap:
+    let ctrl = CharacterController::new(ControllerSettings::for_voxel_size(0.05));
+
+    let pz_world = World::generate(
+        ChunkExtent::new([-10, -1, -1], [-8, 1, 1]),
+        &src,
+        &materials(),
+    )
+    .with_voxel_size(0.05);
+    let mut pz_state = CharacterState::new(Fixed3([
+        -610 * FIXED_ONE + FIXED_ONE / 2,
+        FIXED_ONE / 2,
+        i64::from(PARVIS_Z) * FIXED_ONE,
+    ]));
+    walk_to_xy(
+        &pz_world,
+        &ctrl,
+        &mut pz_state,
+        [-510, 0],
+        240,
+        "Point Zero walk",
+    );
+    assert_eq!(pz_state.foot.0[2], i64::from(PARVIS_Z) * FIXED_ONE);
+    assert!(pz_state.grounded);
+
+    let ch_world = World::generate(
+        ChunkExtent::new([-6, -9, -1], [-2, -6, 3]),
+        &src,
+        &materials(),
+    )
+    .with_voxel_size(0.05);
+    let mut ch_state = CharacterState::new(Fixed3([
+        -340 * FIXED_ONE + FIXED_ONE / 2,
+        -456 * FIXED_ONE + FIXED_ONE / 2,
+        i64::from(PARVIS_Z) * FIXED_ONE,
+    ]));
+    walk_to_xy(
+        &ch_world,
+        &ctrl,
+        &mut ch_state,
+        [-180, -456],
+        320,
+        "Charlemagne esplanade walk",
+    );
+    assert_eq!(ch_state.foot.0[2], i64::from(PARVIS_Z) * FIXED_ONE);
+    assert!(ch_state.grounded);
+}

@@ -104,13 +104,14 @@ pub fn ashlar_skin_at(x: i32, y: i32, z: i32, skin_d: i32, sheltered: bool, rows
 |---|---|---|
 | 1: Coursed Lutetian ashlar, `9.6 m` West Rose, tower *Grande Galerie* colonnades and `4`-order belfries | dev | done (deviations: split `src/ashlar.rs` & `src/towers.rs` to keep all `src/*.rs` `<= 925` lines; added `TOURELLE_TOP_Z` in `src/plan.rs`; stepped `tests/cpu/walk.rs` through trumeau door leaves) |
 | 2: Gable quatrefoil oculi, ridge statues, St. Thomas *flèche* turn, buttress tabernacles and gargoyles | dev | done (deviations: updated `src/plan.rs`, `src/bays.rs` and `src/towers.rs` z-bands/envelope & chimera pedestals for exact chunk/point parity) |
-| 3: Pre-2019 Neo-Gothic Sacristy, Square Jean-XXIII parterres, Île-de-la-Cité prow, Parvis and Haussmann facades | dev | not started |
+| 3: Pre-2019 Neo-Gothic Sacristy, Square Jean-XXIII parterres, Île-de-la-Cité prow, Parvis and Haussmann facades | dev | done (deviations: split `src/sacristy.rs` & `src/landmarks.rs` to keep all `src/*.rs` `<= 900` lines; extended `CATHEDRAL_MIN[1]` in `src/plan.rs` & checked `tests/cpu/sculptures.rs` `<= 234` rows) |
 | 4: Owner exterior and site architectural check | human | not started |
 
 ### Notes
 
 - Phase 1: Extracted `apps/notre-dame/src/ashlar.rs` (`ROW_NAMES`, `Rows`, `ashlar_skin_at`) and `apps/notre-dame/src/towers.rs` (stairwell, `4`-order `36`-voxel belfry splays, corner *tourelles*, re-exported from `lib.rs`/`facade.rs`) so every `src/*.rs` file stays `<= 925` lines (`lib.rs` `1,019 -> 878`, `facade.rs` `765`, `bays.rs` `874`); defined `TOURELLE_TOP_Z = 1422` in `src/plan.rs`; updated `tests/cpu/walk.rs` to walk through the `>= 44`-voxel portal door leaves flanking the new central trumeau piers.
 - Phase 2: Updated `CATHEDRAL_MAX` in `src/plan.rs`, `cathedral_z_bands_for_xy_box` in `src/bays.rs`, and `chimera_pedestal_at` in `src/towers.rs` alongside `roof.rs`, `fleche.rs`, `buttresses.rs`, `chapels.rs`, `facade.rs`, `sculptures.rs`, and `shots.rs` (`colonnade`, `chimera-roof`) so `40`-voxel buttress gargoyles, gable-apex statues, *Porte Rouge* and North Tower gallery pedestals preserve exact `chunk == src.material(p)` parity.
+- Phase 3: Extracted `apps/notre-dame/src/sacristy.rs` (`585` lines: 1850 south-choir Neo-Gothic Sacristy) and `apps/notre-dame/src/landmarks.rs` (`840` lines: Square Jean-XXIII `nd-boxwood` parterres, *Fontaine de la Vierge*, `nd-autumn-1..2` horse-chestnuts, *Mémorial* prow slit, *Pont de la Tournelle* `15 m` Ste-Geneviève pylon, Parvis *Point Zéro* / *Crypte* / Charlemagne pedestal, and Haussmann balcony/dormer/chimney helpers) so every `apps/notre-dame/src/*.rs` file stays `<= 900` lines; extended `CATHEDRAL_MIN[1]` to `-880` in `src/plan.rs` and added `charlemagne_statue.vox` (`118,832 B`) + `--shot east-apse`.
 
 ### Close triggers
 

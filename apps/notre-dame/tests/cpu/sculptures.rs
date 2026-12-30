@@ -41,11 +41,11 @@ fn vox_prefabs_under_5_mib_shared_arc_reuse_under_16_mib_ram_and_shots_in_air() 
         "total committed .vox prefab bytes ({total_vox_bytes} B) exceeded 5 MiB budget"
     );
 
-    // 2. Material table stays `<= 256` (`<= MAX_MATERIALS`).
+    // 2. Material table stays `<= 234` (`<= 256`, `<= MAX_MATERIALS`).
     let table = materials();
     assert!(
-        table.len() <= 256 && table.len() <= MAX_MATERIALS,
-        "material count {} exceeds 256 ceiling",
+        table.len() <= 234 && table.len() <= MAX_MATERIALS,
+        "material count {} exceeds Plan 0222 234-row ceiling",
         table.len()
     );
 
@@ -97,15 +97,27 @@ fn vox_prefabs_under_5_mib_shared_arc_reuse_under_16_mib_ram_and_shots_in_air() 
         1,
         "6 votive stands must share 1 Arc<Prefab>"
     );
+    assert_eq!(m.charlemagne.len(), 1);
 
     let runtime_ram = m.library.total_ram_bytes();
+    println!(
+        "notre-dame budgets: rows={}/234 (<=256), total_vox_bytes={total_vox_bytes} B (<5 MiB), prefab_ram={runtime_ram} B (<16 MiB)",
+        table.len()
+    );
     assert!(
         runtime_ram > 0 && runtime_ram < 16 * 1024 * 1024,
         "runtime Prefab RAM ({runtime_ram} B) must be < 16 MiB"
     );
 
-    // 4. Phase 2 shots (`organ`, `chimeras`, `chimera-roof`, `colonnade`, `choir`) resolve and stand in AIR.
-    for name in ["organ", "chimeras", "chimera-roof", "colonnade", "choir"] {
+    // 4. Phase 2 & 3 shots (`organ`, `chimeras`, `chimera-roof`, `colonnade`, `east-apse`, `choir`) resolve in AIR.
+    for name in [
+        "organ",
+        "chimeras",
+        "chimera-roof",
+        "colonnade",
+        "east-apse",
+        "choir",
+    ] {
         let s = shot(name).unwrap_or_else(|| panic!("missing shot `{name}`"));
         assert_eq!(
             src.material(s.eye),

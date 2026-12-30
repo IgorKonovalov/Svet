@@ -255,8 +255,8 @@ fn cathedral_chunk_slice_exceeds_85_percent_brick_uniform_early_outs_and_matches
     // sexpartite vaults, two-tier `15 m` flying buttress + pinnacle, North Tower helical stair,
     // `69 m` Bell Tower louvers, Bent Choir and Semicircular Chevet).
     let probe_chunks = [
-        ChunkCoord([0, 2, 1]),   // West Front + North Portal
-        ChunkCoord([0, 0, 7]),   // 12.9 m West Rose bar tracery (`z = 448..512`)
+        ChunkCoord([0, 2, 1]),    // West Front + North Portal
+        ChunkCoord([0, 0, 7]),    // 12.9 m West Rose bar tracery (`z = 448..512`)
         ChunkCoord([2, 5, 14]), // North Tower helical stair exit + 46 m Chimera Gallery (`z = 896..960`)
         ChunkCoord([1, 4, 21]), // 69 m North Bell Tower crown balustrade (`z = 1344..1408`)
         ChunkCoord([0, 5, 22]), // 71.1 m North Bell Tower corner tourelle cap (`z = 1408..1472`)
@@ -264,6 +264,8 @@ fn cathedral_chunk_slice_exceeds_85_percent_brick_uniform_early_outs_and_matches
         ChunkCoord([7, 0, 10]), // 33 m Sexpartite Rib Vault crown (`z = 640..704`)
         ChunkCoord([9, 5, 8]),  // Two-tier 15 m Flying Buttress arches (`z = 512..576`)
         ChunkCoord([28, 2, 2]), // Bent Choir arcade arches
+        ChunkCoord([28, -13, 2]), // 1850 Neo-Gothic Sacristy vaults & lancets
+        ChunkCoord([28, -10, 1]), // 1850 Neo-Gothic Sacristy open courtyard & arcade
         ChunkCoord([36, -4, 1]), // Semicircular Ambulatory + Radiating Chevet Chapel
     ];
     for coord in probe_chunks {
@@ -797,4 +799,287 @@ fn four_order_belfry_splays_corner_tourelles_virgin_gable_and_portal_trumeaux() 
             "{label} portal door leaves ({left_leaf}, {right_leaf}) must each be >= 44 voxels wide"
         );
     }
+}
+
+fn assert_chunk_column_halo_parity(src: &NotreDameSource, coord: ChunkCoord) {
+    use svet_world::{VoxelCoord, decorate::Halo};
+
+    let mut chunk = Chunk::uniform(AIR);
+    src.chunk(coord, &mut chunk);
+    let base = coord.min_voxel().0;
+    let mut halo = Halo::with_box(
+        VoxelCoord([base[0] + 8, base[1] + 8, base[2] + 8]),
+        [24, 24, 24],
+    );
+    src.halo(&mut halo);
+    let mut col_buf = [AIR; 64];
+    for dy in (0..64).step_by(4) {
+        for dx in (0..64).step_by(4) {
+            src.column(
+                [base[0] + dx, base[1] + dy],
+                base[2]..base[2] + 64,
+                &mut col_buf,
+            );
+            for dz in (0..64).step_by(2) {
+                let p = [base[0] + dx, base[1] + dy, base[2] + dz];
+                let expected = src.material(p);
+                let slot = brick_slot([dx / 8, dy / 8, dz / 8]);
+                let vi = ((dx % 8) + 8 * (dy % 8) + 64 * (dz % 8)) as usize;
+                assert_eq!(
+                    chunk.brick(slot).get(vi),
+                    expected,
+                    "chunk != material at {p:?} in {coord:?}"
+                );
+                assert_eq!(
+                    col_buf[dz as usize], expected,
+                    "column != material at {p:?} in {coord:?}"
+                );
+                if (8..32).contains(&dx) && (8..32).contains(&dy) && (8..32).contains(&dz) {
+                    assert_eq!(
+                        halo.get(VoxelCoord(p)),
+                        expected,
+                        "halo != material at {p:?} in {coord:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Plan 0222 Phase 3 Done-when (a):
+/// South-choir Neo-Gothic Sacristy (`x in [1600, 2060), y in [-860, -488)`) encloses vaulted
+/// rooms, an open-sky central cloister courtyard and `55 deg` (`10 / 7` slope) pitched roofs
+/// with exact `chunk == column == halo == src.material(p)` parity.
+#[test]
+fn sacristy_vaulted_rooms_open_courtyard_55_deg_roofs_and_chunk_column_halo_parity() {
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. Three interconnected vaulted rooms (`y = -786`) + twin ambulatory cloister wings:
+    for room_x in [1690, 1830, 1960] {
+        assert_ne!(
+            src.material([room_x, -786, -1]),
+            AIR,
+            "Sacristy room x={room_x} missing floor"
+        );
+        assert_eq!(
+            src.material([room_x, -786, 40]),
+            AIR,
+            "Sacristy room x={room_x} interior obstructed"
+        );
+        let vaulted = (150..196).any(|z| rows.is_stone(src.material([room_x, -786, z])));
+        assert!(
+            vaulted,
+            "Sacristy room x={room_x} missing rib-vaulted ceiling"
+        );
+    }
+    for wing_x in [1724, 1936] {
+        assert_eq!(src.material([wing_x, -610, 32]), AIR);
+        assert!(rows.is_stone(src.material([wing_x, -610, 146])));
+    }
+
+    // 2. Central cloister courtyard (`x in [1780, 1880), y in [-700, -520)`) is open to the sky:
+    for y in (-690..=-530).step_by(32) {
+        for x in (1784..=1876).step_by(24) {
+            assert_ne!(
+                src.material([x, y, -1]),
+                AIR,
+                "courtyard garth missing at ({x},{y})"
+            );
+            for z in (4..310).step_by(18) {
+                assert_eq!(
+                    src.material([x, y, z]),
+                    AIR,
+                    "Sacristy central courtyard must stay open to sky at ({x},{y},{z})"
+                );
+            }
+        }
+    }
+
+    // 3. Steep `55 deg` (`10 / 7` slope) pitched slate/lead roof over main range (`y_mid = -786`)
+    // and transverse `55 deg` Chapter cross-gable (`x_mid = 1830`):
+    for dy in [8, 28, 48] {
+        let y = -786 - dy;
+        let expected_top = 196 + ((68 - dy) * 10) / 7;
+        let m_roof = src.material([1705, y, expected_top - 2]);
+        assert!(
+            m_roof == rows.slate || m_roof == rows.lead_batten,
+            "Sacristy 55-deg roof missing at dy={dy}, z={} (got {m_roof})",
+            expected_top - 2
+        );
+        assert_eq!(
+            src.material([1705, y, expected_top + 4]),
+            AIR,
+            "Sacristy 55-deg roof profile exceeded slope at dy={dy}"
+        );
+    }
+    for dx in [8, 24] {
+        let expected_cross_top = 196 + ((44 - dx) * 10) / 7;
+        let m_cross = src.material([1830 + dx, -848, expected_cross_top - 2]);
+        assert!(
+            m_cross == rows.slate || m_cross == rows.lead_batten,
+            "Sacristy 55-deg cross-gable missing at dx={dx}"
+        );
+        assert_eq!(src.material([1830 + dx, -848, expected_cross_top + 4]), AIR);
+    }
+    assert_eq!(src.material([1700, -786, 298]), rows.lead_crest);
+
+    // 4. Exact `chunk == column == halo` parity across Sacristy floor, vaults, courtyard & roof,
+    // plus Fontaine de la Vierge, Memorial prow, Ste-Genevieve pylon and Charlemagne pedestal:
+    for coord in [
+        ChunkCoord([26, -14, -1]),
+        ChunkCoord([27, -13, 0]),
+        ChunkCoord([28, -13, 3]),
+        ChunkCoord([28, -13, 4]),
+        ChunkCoord([28, -10, 0]),
+        ChunkCoord([46, 4, 1]),
+        ChunkCoord([65, 3, -2]),
+        ChunkCoord([78, 4, 2]),
+        ChunkCoord([-5, -8, 0]),
+    ] {
+        assert_chunk_column_halo_parity(&src, coord);
+    }
+}
+
+/// Plan 0222 Phase 3 Done-when (b) and (d):
+/// - Square Jean-XXIII `nd-boxwood` hedges, octagonal *Fontaine de la Vierge* spire, green +
+///   `nd-autumn-1..2` tree crowns, and unobstructed sightlines from `--shot east-apse` to both
+///   the sunken *Mémorial* iron-barred prow slit and the `15 m` Ste-Geneviève pylon.
+/// - Haussmannian blocks carry `nd-iron` balcony rails, mansard dormers and chimney pots.
+#[test]
+fn square_jean_xxiii_boxwood_fountain_autumn_trees_memorial_prow_and_haussmann_facades() {
+    use notre_dame::landmarks::{
+        FONTAINE_VIERGE_CENTER, MEMORIAL_PROW_X, STE_GENEVIEVE_PYLON_CENTER,
+    };
+
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. Square Jean-XXIII `nd-boxwood` parterre hedges & *Fontaine de la Vierge* octagonal spire:
+    assert_eq!(src.material([2786, 260, 8]), rows.boxwood);
+    assert_eq!(
+        src.material([FONTAINE_VIERGE_CENTER[0] + 28, FONTAINE_VIERGE_CENTER[1], 2]),
+        rows.water
+    );
+    assert_eq!(
+        src.material([FONTAINE_VIERGE_CENTER[0], FONTAINE_VIERGE_CENTER[1], 64]),
+        rows.marble
+    );
+    assert_eq!(
+        src.material([FONTAINE_VIERGE_CENTER[0], FONTAINE_VIERGE_CENTER[1], 160]),
+        rows.trim
+    );
+    assert_eq!(
+        src.material([FONTAINE_VIERGE_CENTER[0], FONTAINE_VIERGE_CENTER[1], 208]),
+        rows.gilt
+    );
+
+    // 2. Both green (`leaf_1..3` / `willow_1..3`) and russet/ochre (`autumn_1..2`) tree crowns:
+    let mut saw_green = false;
+    let mut saw_autumn_1 = false;
+    let mut saw_autumn_2 = false;
+    for (x, y) in [(2920, 440), (2160, -780), (2340, -760)] {
+        for z in (90..190).step_by(6) {
+            for dy in (-36..=36).step_by(8) {
+                for dx in (-36..=36).step_by(8) {
+                    let m = src.material([x + dx, y + dy, z]);
+                    saw_green |= m == rows.leaf_1 || m == rows.leaf_2 || m == rows.leaf_3;
+                    saw_autumn_1 |= m == rows.autumn_1;
+                    saw_autumn_2 |= m == rows.autumn_2;
+                }
+            }
+        }
+    }
+    assert!(
+        saw_green && saw_autumn_1 && saw_autumn_2,
+        "Square Jean-XXIII must hold green + nd-autumn-1..2 crowns ({saw_green}, {saw_autumn_1}, {saw_autumn_2})"
+    );
+
+    // 3. Sunken *Mémorial* iron-barred prow slit & `15 m` Ste-Geneviève pylon visible from `--shot east-apse`:
+    let mut slit_iron = 0usize;
+    let mut slit_air = 0usize;
+    for y in 196..=224 {
+        let m = src.material([4179, y, -88]);
+        if m == rows.iron {
+            slit_iron += 1;
+        } else if m == AIR {
+            slit_air += 1;
+        }
+    }
+    assert!(
+        slit_iron >= 8 && slit_air >= 12,
+        "Memorial prow slit missing alternating iron bars & open chamber ({slit_iron}, {slit_air})"
+    );
+    assert_eq!(
+        src.material([4080, 210, -80]),
+        AIR,
+        "Memorial sunken court must be open"
+    );
+    assert!(
+        rows.is_stone(src.material([
+            STE_GENEVIEVE_PYLON_CENTER[0],
+            STE_GENEVIEVE_PYLON_CENTER[1],
+            184
+        ])),
+        "Ste-Genevieve pylon top sculpture missing"
+    );
+
+    let east_shot = shot("east-apse").expect("east-apse shot exists");
+    assert_eq!(src.material(east_shot.eye), AIR);
+    for (label, goal) in [
+        ("Memorial prow slit", [MEMORIAL_PROW_X + 1, 210, -86]),
+        (
+            "Ste-Genevieve pylon",
+            [
+                STE_GENEVIEVE_PYLON_CENTER[0] + 15,
+                STE_GENEVIEVE_PYLON_CENTER[1],
+                164,
+            ],
+        ),
+    ] {
+        for step in 1..64 {
+            let p =
+                [0, 1, 2].map(|k| east_shot.eye[k] + ((goal[k] - east_shot.eye[k]) * step) / 64);
+            assert_eq!(
+                src.material(p),
+                AIR,
+                "`--shot east-apse` sightline to {label} occluded at {p:?}"
+            );
+        }
+    }
+
+    // 4. Haussmannian north-Parvis flank (`x in [-1500, -1150], y in [620, 670]`) carries `nd-iron`
+    // balcony rails, stone-framed Mansard dormers and terracotta chimney pots:
+    let mut iron_hits = 0usize;
+    let mut dormer_air = 0usize;
+    let mut chimney_pots = 0usize;
+    for x in (-1500..=-1150).step_by(2) {
+        let col = notre_dame::site_column(x, 620);
+        if col.bldg_roof_z > 0 {
+            for z in [col.ground_z + 86, col.bldg_wall_z - 60] {
+                if src.material([x, 620, z]) == rows.iron {
+                    iron_hits += 1;
+                }
+            }
+        }
+        let dcol = notre_dame::site_column(x, 624);
+        if (dcol.bldg_flags & (1 << 13)) != 0
+            && src.material([x, 624, dcol.bldg_wall_z + 20]) == AIR
+            && src.material([x, 628, dcol.bldg_wall_z + 20]) == rows.slate
+        {
+            dormer_air += 1;
+        }
+        for y in (660..=670).step_by(2) {
+            let ccol = notre_dame::site_column(x, y);
+            if (ccol.bldg_flags & (1 << 15)) != 0
+                && src.material([x, y, ccol.bldg_wall_z + 120]) == rows.autumn_1
+            {
+                chimney_pots += 1;
+            }
+        }
+    }
+    assert!(
+        iron_hits >= 40 && dormer_air >= 10 && chimney_pots >= 12,
+        "Haussmann facade missing iron rails ({iron_hits}), dormers ({dormer_air}) or chimney pots ({chimney_pots})"
+    );
 }

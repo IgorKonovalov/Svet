@@ -28,6 +28,7 @@ use crate::roof::{
     ROOF_CREST_TOP_Z, ROOF_PARAPET_HALF_W, TRANSEPT_PARAPET_HALF_W, WEST_GABLE_STATUE_TOP_Z,
     roof_at,
 };
+use crate::sacristy::{sacristy_at, sacristy_floor_at, sacristy_z_bands};
 use crate::vaults::{HIGH_EXTRADO_TOP_Z, TRIBUNE_ROOF_TOP_Z, upper_vessel_and_vaults_at};
 use svet_world::{AIR, MaterialId};
 
@@ -120,9 +121,12 @@ pub fn inside_cathedral_footprint(x: i32, y: i32) -> bool {
     apse_two_r(x, y) < OUTER_WALL_A_HI + 32
 }
 
-/// Evaluates the Gothic paved limestone floor (`z in -16..0`) inside the cathedral footprint.
+/// Evaluates the Gothic paved limestone floor (`z in -16..0`) inside the cathedral and Sacristy.
 #[inline]
 pub fn cathedral_floor_at(x: i32, y: i32, z: i32, rows: &Rows) -> Option<MaterialId> {
+    if let Some(m) = sacristy_floor_at(x, y, z, rows) {
+        return Some(m);
+    }
     if !(-16..0).contains(&z) || !inside_cathedral_footprint(x, y) {
         return None;
     }
@@ -574,12 +578,15 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
                 return Some(m);
             }
         }
-        return flying_buttresses_at(x, y, tdy, tr, z, pad, rows);
+        if let Some(m) = flying_buttresses_at(x, y, tdy, tr, z, pad, rows) {
+            return Some(m);
+        }
+        return sacristy_at(x, y, z, pad, rows);
     }
 
     // Upper stories (`z >= 236`): West Facade & `69 m` Towers + corner tourelles, Transept Roses,
     // Vaulted Tribunes, Clerestory Bar Tracery, `33 m` Sexpartite Rib Vaults, La Foret Oak
-    // Carpentry, and Two-Tier `15 m` Flying Buttresses.
+    // Carpentry, Two-Tier `15 m` Flying Buttresses, and Neo-Gothic Sacristy `55 deg` pitched roof.
     if let Some(m) = west_facade_upper_at(x, y, z, pad, rows) {
         return Some(m);
     }
@@ -598,7 +605,10 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
     if let Some(m) = carpentry_at(x, y, tdy, tr, z, pad, rows) {
         return Some(m);
     }
-    flying_buttresses_at(x, y, tdy, tr, z, pad, rows)
+    if let Some(m) = flying_buttresses_at(x, y, tdy, tr, z, pad, rows) {
+        return Some(m);
+    }
+    sacristy_at(x, y, z, pad, rows)
 }
 
 fn straight_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
@@ -827,8 +837,9 @@ pub fn cathedral_z_bands_for_xy_box(
 
     let high_vault_band = band_mask(480 - pad, HIGH_EXTRADO_TOP_Z + pad);
     let clerestory_band = band_mask(GROUND_STORY_TOP_Z, HIGH_EXTRADO_TOP_Z + pad);
-    let touches_floor = x1 >= WEST_OUTER_X && y1 >= -548 && y0 <= 548;
-    let mut mask = ZBandMask::EMPTY;
+    let (sac_mask, sac_floor) = sacristy_z_bands(x0, x1, y0, y1, pad);
+    let touches_floor = (x1 >= WEST_OUTER_X && y1 >= -548 && y0 <= 548) || sac_floor;
+    let mut mask = sac_mask;
 
     if x0 < WEST_MASSIF_END_X + pad
         && x1 >= WEST_OUTER_X - 24 - pad

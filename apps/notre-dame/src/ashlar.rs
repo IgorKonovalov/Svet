@@ -11,7 +11,7 @@ use svet_world::{MaterialId, MaterialTable};
 /// Canonical named non-glass row names in [`crate::MATERIALS`] order (`192` contiguous
 /// `nd-glass-000`..`nd-glass-191` `TRANSLUCENT` stained-glass rows sit between `nd-lead-came`
 /// and the sculpture/furnishing rows, and Plan 0222 masonry rows append at the end).
-pub const ROW_NAMES: [&str; 37] = [
+pub const ROW_NAMES: [&str; 41] = [
     "nd-ashlar",
     "nd-trim",
     "nd-plinth",
@@ -49,6 +49,10 @@ pub const ROW_NAMES: [&str; 37] = [
     "nd-ashlar-pale",
     "nd-ashlar-weathered",
     "nd-soffit-patina",
+    "nd-iron",
+    "nd-boxwood",
+    "nd-autumn-1",
+    "nd-autumn-2",
 ];
 
 /// Resolved [`MaterialId`] handles for [`crate::NotreDameSource`] inside a [`MaterialTable`].
@@ -91,6 +95,10 @@ pub struct Rows {
     pub ashlar_pale: MaterialId,
     pub ashlar_weathered: MaterialId,
     pub soffit_patina: MaterialId,
+    pub iron: MaterialId,
+    pub boxwood: MaterialId,
+    pub autumn_1: MaterialId,
+    pub autumn_2: MaterialId,
     /// First [`MaterialId`] of `192` contiguous `TRANSLUCENT` stained-glass rows (`nd-glass-000`..`nd-glass-191`).
     pub glass_base: MaterialId,
 }
@@ -171,6 +179,10 @@ impl Rows {
             ashlar_pale: find("nd-ashlar-pale")?,
             ashlar_weathered: find("nd-ashlar-weathered")?,
             soffit_patina: find("nd-soffit-patina")?,
+            iron: find("nd-iron")?,
+            boxwood: find("nd-boxwood")?,
+            autumn_1: find("nd-autumn-1")?,
+            autumn_2: find("nd-autumn-2")?,
             glass_base,
         })
     }

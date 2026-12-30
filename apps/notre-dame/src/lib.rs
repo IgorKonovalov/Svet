@@ -22,9 +22,11 @@ pub mod fleche;
 pub mod furnishings;
 pub mod glass;
 pub mod island;
+pub mod landmarks;
 pub mod piers;
 pub mod plan;
 pub mod roof;
+pub mod sacristy;
 pub mod sculptures;
 pub mod shots;
 pub mod towers;
@@ -155,7 +157,7 @@ impl BrickColSummary {
                 s.all_water = false;
             }
             s.any_quay |= c.ground_kind == GroundKind::Quay;
-            if c.bridge_hi_z > c.bridge_lo_z || c.bldg_roof_z > c.ground_z {
+            if c.bridge_hi_z > c.bridge_lo_z || c.bldg_roof_z > c.ground_z || c.has_landmark() {
                 s.any_bridge_or_bldg = true;
             }
         }
@@ -184,7 +186,7 @@ impl FarColSummary {
             s.min_ground = s.min_ground.min(c.ground_z);
             s.max_solid = s.max_solid.max(c.max_solid_z());
             s.any_quay |= c.ground_kind == GroundKind::Quay || c.water_z > c.ground_z;
-            s.any_bridge |= c.bridge_hi_z > c.bridge_lo_z;
+            s.any_bridge |= c.bridge_hi_z > c.bridge_lo_z || c.has_landmark();
         }
         s
     }
@@ -279,7 +281,7 @@ impl NotreDameBase {
         {
             return m;
         }
-        col.coarse_at(cz, e, &self.rows)
+        col.coarse_at(vx, vy, cz, e, &self.rows)
     }
 
     fn eval_brick(
@@ -418,7 +420,7 @@ impl NotreDameBase {
             if touches_cath {
                 self.coarse_cell(col, *vx, *vy, cz0 + l[2], e)
             } else {
-                col.coarse_at(cz0 + l[2], e, &self.rows)
+                col.coarse_at(*vx, *vy, cz0 + l[2], e, &self.rows)
             }
         })
     }
@@ -428,7 +430,7 @@ const _: () = assert!(BRICK_EDGE == 8, "bricks are 8 x 8 x 8");
 
 impl WorldSource for NotreDameSource {
     fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<svet_world::MacroSurface> {
-        Some(site_column(xy[0], xy[1]).macro_surface(&self.rows))
+        Some(site_column(xy[0], xy[1]).macro_surface(xy[0], xy[1], &self.rows))
     }
 
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {

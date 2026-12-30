@@ -1270,3 +1270,36 @@ material nd-soffit-patina
   restitution 8
   compressive_strength 2500
   tensile_strength 180
+
+# Dark Parisian wrought iron for Haussmannian balcony rails, window balconnets, Crypte guardrails and Memorial prow bars (Plan 0222 Phase 3).
+material nd-iron
+  albedo 0.08 0.09 0.10
+  roughness 0.42
+  metallic 0.86
+  hardness 680
+  density 7850
+  friction 150
+  restitution 20
+  compressive_strength 4500
+  tensile_strength 4200
+
+# Deep manicured evergreen boxwood (buis) for Square Jean-XXIII geometric parterre hedges (Plan 0222 Phase 3).
+material nd-boxwood
+  albedo 0.11 0.24 0.08
+  roughness 0.84
+  hardness 60
+  density 720
+  friction 200
+  restitution 0
+  compressive_strength 480
+  tensile_strength 60
+
+# Warm russet-chestnut autumn foliage for Square Jean-XXIII horse-chestnut crowns and Parisian terracotta chimney pots (Plan 0222 Phase 3).
+material nd-autumn-1
+  albedo 0.42 0.19 0.07
+  roughness 0.80
+
+# Golden-ochre autumn foliage highlight for Square Jean-XXIII and South Transept horse-chestnuts (Plan 0222 Phase 3).
+material nd-autumn-2
+  albedo 0.54 0.34 0.10
+  roughness 0.78

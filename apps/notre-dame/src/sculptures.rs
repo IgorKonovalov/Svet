@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::Rows;
 use crate::facade::{CHIMERA_EAST_OVERLOOK_YS, CHIMERA_PEDESTAL_TOP_Z, CHIMERA_WEST_YS};
+use crate::landmarks::{CHARLEMAGNE_PEDESTAL_CENTER, CHARLEMAGNE_PEDESTAL_TOP_Z};
 use crate::plan::{CENTRAL_PORTAL_Y, NORTH_PORTAL_Y, SOUTH_PORTAL_Y, SOUTH_TOWER_Y_LO};
 use svet_assets::{Slot, VoxFile, VoxMap, VoxModel};
 use svet_world::{Prefab, Rot, VoxelCoord};
@@ -29,9 +30,10 @@ const CHOIR_STALL_VOX: &[u8] = include_bytes!("../assets/prefabs/choir_stall.vox
 const HIGH_ALTAR_PIETA_VOX: &[u8] = include_bytes!("../assets/prefabs/high_altar_pieta.vox");
 const CHANDELIER_VOX: &[u8] = include_bytes!("../assets/prefabs/chandelier.vox");
 const VOTIVE_STAND_VOX: &[u8] = include_bytes!("../assets/prefabs/votive_stand.vox");
+const CHARLEMAGNE_STATUE_VOX: &[u8] = include_bytes!("../assets/prefabs/charlemagne_statue.vox");
 
 /// All committed `.vox` sculpture and furnishing assets for size-budget verification.
-pub const RAW_PREFAB_ASSETS: [(&str, &[u8]); 13] = [
+pub const RAW_PREFAB_ASSETS: [(&str, &[u8]); 14] = [
     ("portal_tympanum_central.vox", PORTAL_TYMPANUM_CENTRAL_VOX),
     ("portal_tympanum_side.vox", PORTAL_TYMPANUM_SIDE_VOX),
     ("king_statue_a.vox", KING_STATUE_A_VOX),
@@ -45,6 +47,7 @@ pub const RAW_PREFAB_ASSETS: [(&str, &[u8]); 13] = [
     ("high_altar_pieta.vox", HIGH_ALTAR_PIETA_VOX),
     ("chandelier.vox", CHANDELIER_VOX),
     ("votive_stand.vox", VOTIVE_STAND_VOX),
+    ("charlemagne_statue.vox", CHARLEMAGNE_STATUE_VOX),
 ];
 
 /// Exact 90-degree counterclockwise rotation around `+z` (`(x, y, z) -> (-y, x, z)`).
@@ -78,11 +81,12 @@ pub struct PrefabLibrary {
     pub high_altar_pieta: Arc<Prefab>,
     pub chandelier: Arc<Prefab>,
     pub votive_stand: Arc<Prefab>,
+    pub charlemagne: Arc<Prefab>,
 }
 
 impl PrefabLibrary {
-    /// Returns all `13` unique [`Arc<Prefab>`] assets in this library.
-    pub fn unique_prefabs(&self) -> [&Arc<Prefab>; 13] {
+    /// Returns all `14` unique [`Arc<Prefab>`] assets in this library.
+    pub fn unique_prefabs(&self) -> [&Arc<Prefab>; 14] {
         [
             &self.portal_tympanum_central,
             &self.portal_tympanum_side,
@@ -97,6 +101,7 @@ impl PrefabLibrary {
             &self.high_altar_pieta,
             &self.chandelier,
             &self.votive_stand,
+            &self.charlemagne,
         ]
     }
 
@@ -120,6 +125,7 @@ struct ParsedModels {
     high_altar_pieta: VoxModel,
     chandelier: VoxModel,
     votive_stand: VoxModel,
+    charlemagne: VoxModel,
 }
 
 fn parse_first_model(name: &str, bytes: &[u8]) -> VoxModel {
@@ -153,6 +159,7 @@ fn parsed_models() -> &'static ParsedModels {
         high_altar_pieta: parse_first_model("high_altar_pieta.vox", HIGH_ALTAR_PIETA_VOX),
         chandelier: parse_first_model("chandelier.vox", CHANDELIER_VOX),
         votive_stand: parse_first_model("votive_stand.vox", VOTIVE_STAND_VOX),
+        charlemagne: parse_first_model("charlemagne_statue.vox", CHARLEMAGNE_STATUE_VOX),
     })
 }
 
@@ -201,6 +208,7 @@ fn build_library_uncached(rows: &Rows) -> Arc<PrefabLibrary> {
         high_altar_pieta: conv("high_altar_pieta", &m.high_altar_pieta),
         chandelier: conv("chandelier", &m.chandelier),
         votive_stand: conv("votive_stand", &m.votive_stand),
+        charlemagne: conv("charlemagne_statue", &m.charlemagne),
     })
 }
 
@@ -233,6 +241,7 @@ pub struct SculptureManifest {
     pub high_altar: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
     pub chandeliers: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
     pub votives: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub charlemagne: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
 }
 
 impl SculptureManifest {
@@ -247,7 +256,8 @@ impl SculptureManifest {
                 + self.choir_stalls.len()
                 + self.high_altar.len()
                 + self.chandeliers.len()
-                + self.votives.len(),
+                + self.votives.len()
+                + self.charlemagne.len(),
         );
         out.extend(self.portal_tympana.iter().cloned());
         out.extend(self.gallery_of_kings.iter().cloned());
@@ -258,6 +268,7 @@ impl SculptureManifest {
         out.extend(self.high_altar.iter().cloned());
         out.extend(self.chandeliers.iter().cloned());
         out.extend(self.votives.iter().cloned());
+        out.extend(self.charlemagne.iter().cloned());
         out
     }
 }
@@ -337,9 +348,20 @@ pub fn manifest(rows: &Rows) -> SculptureManifest {
     ));
 
     // 5. Liturgical furnishings (Cavaille-Coll organ, 10 choir stalls, high altar Pieta,
-    // 12 candlelit chandeliers, 6 sanctuary votive stands).
+    // 12 candlelit chandeliers, 6 sanctuary votive stands) + 6. Rochet's 1878 bronze
+    // Charlemagne equestrian monument on the South Parvis pedestal (`z = 58`).
     let (organ, choir_stalls, high_altar, chandeliers, votives) =
         crate::furnishings::furnishing_placements(&lib);
+    let charlemagne_sz = lib.charlemagne.size();
+    let charlemagne = vec![(
+        Arc::clone(&lib.charlemagne),
+        VoxelCoord([
+            CHARLEMAGNE_PEDESTAL_CENTER[0] - (charlemagne_sz[0] as i32) / 2,
+            CHARLEMAGNE_PEDESTAL_CENTER[1] - (charlemagne_sz[1] as i32) / 2,
+            CHARLEMAGNE_PEDESTAL_TOP_Z,
+        ]),
+        Rot::IDENTITY,
+    )];
 
     SculptureManifest {
         library: lib,
@@ -352,5 +374,6 @@ pub fn manifest(rows: &Rows) -> SculptureManifest {
         high_altar,
         chandeliers,
         votives,
+        charlemagne,
     }
 }

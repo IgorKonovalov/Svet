@@ -7,10 +7,11 @@
 //! (`PARVIS_Z = -6` on the Parvis, `SEINE_WATER_Z = -110` on the Seine).
 
 /// Named shots available on `--source notre-dame`.
-pub const SHOT_NAMES: [&str; 16] = [
+pub const SHOT_NAMES: [&str; 17] = [
     "parvis",
     "colonnade",
     "quai",
+    "east-apse",
     "skyline",
     "nave",
     "crossing",
@@ -60,6 +61,15 @@ pub fn shot(name: &str) -> Option<Shot> {
             name,
             eye: [-680, -1820, 56],
             target: [860, -80, 460],
+        },
+        // Upstream Pont de la Tournelle / Ile Saint-Louis overlook looking west-northwest
+        // (Reference Photo 02): frames Landowski's 15 m Sainte-Genevieve pylon foreground right,
+        // the sunken Memorial iron-barred prow slit center, Square Jean-XXIII boxwood parterres,
+        // Fontaine de la Vierge spire, autumn horse-chestnuts, Sacristy roofs and East Apse.
+        "east-apse" => Shot {
+            name,
+            eye: [5300, 180, 148],
+            target: [2280, 20, 310],
         },
         // High south-west aerial panorama across Ile de la Cite, both Seine arms, four
         // bridges, Parvis, Square Jean-XXIII and the complete Gothic cathedral shell.

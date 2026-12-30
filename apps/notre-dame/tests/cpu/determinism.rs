@@ -78,6 +78,23 @@ fn hash_world_store_and_clips(world: &World) -> (u64, u64) {
 fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
     let src = NotreDameSource::standalone(1);
     let table = materials();
+    assert!(
+        table.len() <= 234,
+        "Plan 0222 budget requires <= 234 total rows (got {})",
+        table.len()
+    );
+    let total_vox_bytes: usize = notre_dame::RAW_PREFAB_ASSETS
+        .iter()
+        .map(|(_, b)| b.len())
+        .sum();
+    assert!(
+        total_vox_bytes < 5 * 1024 * 1024,
+        "committed .vox bytes ({total_vox_bytes}) must stay < 5 MiB"
+    );
+    assert!(
+        src.sculpture_manifest().library.total_ram_bytes() < 16 * 1024 * 1024,
+        "runtime Prefab RAM must stay < 16 MiB"
+    );
 
     // 1. Direct `World::generate_with_threads` (`1` vs `4` threads) + `generate_clip` (`1..=3`)
     // across West Rose, Nave sexpartite vaults, flying buttresses and Petit Bras Seine water.
@@ -104,7 +121,7 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
     );
     assert_eq!(
         (near_1, clip_1),
-        (0x58da_e0b5_53ad_d805, 0xff92_400f_fae2_f287),
+        (0x58da_e0b5_53ad_d805, 0x2bdd_6a07_b3ee_5844),
         "pinned near/clip L1..3 hash drifted: near={near_1:#018x}, clip={clip_1:#018x}"
     );
 
