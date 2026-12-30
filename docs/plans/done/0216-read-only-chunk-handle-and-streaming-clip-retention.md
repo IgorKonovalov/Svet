@@ -1,19 +1,19 @@
 # 0216: Read-only chunk handle and streaming clip retention
 
-> **Status:** in-progress
+> **Status:** done 2026-12-30 (`ChunkHandle` read-only `ChunkStore::get` with `compile_fail` write guard, post-lock batched monotonic `ChangeFeed` ring + worker-freed evictions cutting `r_full = 32` `96 m/s` `take arrivals + pull` p50 `-54.7%` to `12.41 ms`, and post-upload `ClipChunk::Uploaded` compaction cutting `notre-dame` `World::clips` heap `-94.2%` to `12.33 MiB` and flight `VmHWM` `-0.98 GB`)
 > **Created:** 2026-12-30
 > **Milestone:** M2 / M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0002, ADR-0028, ADR-0106, ADR-0142, ADR-0143, ADR-0152
 
 ## TL;DR
 
-We close the last write backdoor past `WorldWriter` by returning a read-only `ChunkHandle` from `ChunkStore::get` (`compile_fail`-enforced per [ADR-0152](../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md)), eliminate `96 m/s` `r_full = 32` `stream: take arrivals` (`15.7 ms`) and `mirror sync: pull` (`12.1 ms`) lock contention by moving `ChangeFeed` off nested `BTreeMap`/`BTreeSet` mutations inside `chunks.write()` onto a post-lock batched monotonic `(u64, ChunkCoord)` ring with zero-alloc `pull_into`, and drop clean `ClipChunk::Cells(Box<Chunk>)` payloads from CPU RAM once `GpuWorld` uploads their `ClipMesh` and heights, first observable in a `compile_fail` doctest, `svet-world` feed/clip unit tests and `96 m/s` `--glide` profiler dumps.
+We close the last write backdoor past `WorldWriter` by returning a read-only `ChunkHandle` from `ChunkStore::get` (`compile_fail`-enforced per [ADR-0152](../../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md)), eliminate `96 m/s` `r_full = 32` `stream: take arrivals` (`15.7 ms`) and `mirror sync: pull` (`12.1 ms`) lock contention by moving `ChangeFeed` off nested `BTreeMap`/`BTreeSet` mutations inside `chunks.write()` onto a post-lock batched monotonic `(u64, ChunkCoord)` ring with zero-alloc `pull_into`, and drop clean `ClipChunk::Cells(Box<Chunk>)` payloads from CPU RAM once `GpuWorld` uploads their `ClipMesh` and heights, first observable in a `compile_fail` doctest, `svet-world` feed/clip unit tests and `96 m/s` `--glide` profiler dumps.
 
 ## Context & decision
 
 Plan 0132 (`ADR-0106`) routed every world mutation through `WorldWriter`, leaving `ChunkStore::get -> Option<Arc<RwLock<Chunk>>>` exposed on `&World`, while Plan 0204 (`ADR-0143`, `docs/nfr.md` §§2, 3, 5) measured two remaining `r_full = 32` CPU bottlenecks: `3,200` nested `Mutex<Feed>` acquisitions + B-tree node allocations per `1,600`-arrival `96 m/s` frame (`take arrivals` `15.7 ms`, `mirror sync: pull` `12.1 ms`) and `126,389` permanently retained CPU `ClipChunk`s pushing `notre-dame --settled-start` `VmHWM` to `10.74 GB`.
 
-Per [ADR-0152](../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md), `ChunkStore::get` returns an opaque `ChunkHandle` (`read()` + `ptr_eq()`, `pub(crate)` write inside `svet-world`, `#[cfg(feature = "test-support")] write_untracked` for planted mirror-audit tests), `ChangeFeed` uses a contiguous monotonic `VecDeque<(u64, ChunkCoord)>` updated in one post-`chunks.write()` batch, and `World::clips` compacts clean `ClipChunk::Cells` into zero-heap uploaded stubs once `GpuWorld` finishes uploading them (regenerating from `WorldSource::generate_clip` only if a subsequent runtime edit touches that coordinate).
+Per [ADR-0152](../../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md), `ChunkStore::get` returns an opaque `ChunkHandle` (`read()` + `ptr_eq()`, `pub(crate)` write inside `svet-world`, `#[cfg(feature = "test-support")] write_untracked` for planted mirror-audit tests), `ChangeFeed` uses a contiguous monotonic `VecDeque<(u64, ChunkCoord)>` updated in one post-`chunks.write()` batch, and `World::clips` compacts clean `ClipChunk::Cells` into zero-heap uploaded stubs once `GpuWorld` finishes uploading them (regenerating from `WorldSource::generate_clip` only if a subsequent runtime edit touches that coordinate).
 
 ### Recommended choices taken (for owner morning review)
 - **Owned `ChunkHandle` over borrowed `RwLockReadGuard`:** `ChunkStore::get` returns `Option<ChunkHandle>` (`Clone`, wrapping `Arc<RwLock<Chunk>>` privately) rather than holding `chunks.read()` across the caller, so `svet-render/src/bake/held.rs` caches chunk handles across frames with zero lock-order or lifetime changes.
@@ -90,7 +90,7 @@ pub enum ClipChunk {
 ## What this plan does NOT do
 
 - Does not change `wgpu` / NVIDIA Vulkan driver host-visible staging/pool buffer allocation behavior (`~5.01 GB` driver mapping on `8 GB` RTX 3080 Laptop).
-- Does not shard `ChunkStore::chunks` into multiple `RwLock<HashMap>`s (rejected in [ADR-0152](../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md) Alternative B to preserve single-lock multi-chunk edit atomicity).
+- Does not shard `ChunkStore::chunks` into multiple `RwLock<HashMap>`s (rejected in [ADR-0152](../../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md) Alternative B to preserve single-lock multi-chunk edit atomicity).
 - Does not alter `MeshPool` VRAM (`<= 0.72 GB`) or 5-level far-field visual rendering.
 
 ## What this removes

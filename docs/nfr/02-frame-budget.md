@@ -3157,20 +3157,20 @@ locking `Vines`/`RichVines` defaults cut `grove` `gpu:hit` by `-1.719 ms` (`3.72
 and `ruins facade` by `-0.465 ms` (`2.453 -> 1.988 ms`, `far+hit 2.372–2.413 ms <= 3.0 ms` met),
 with `+0.000 ms` `subvoxel fill` and `fsr2 input`, and `0` sub-brick shadow reads on `Floor`.
 
-## Post-lock `ChangeFeed` ring, worker-freed evictions and `r_full = 32` `96 m/s` streaming CPU ([Plan 0216](../plans/0216-read-only-chunk-handle-and-streaming-clip-retention.md), [ADR-0152](../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md), 2026-12-30)
+## Post-lock `ChangeFeed` ring, worker-freed evictions and `r_full = 32` `96 m/s` streaming CPU ([Plan 0216](../plans/done/0216-read-only-chunk-handle-and-streaming-clip-retention.md), [ADR-0152](../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md), `9390e43fc`, 2026-12-30)
 
-Release build (`--features profiler`, branch `plan-0216` over `c056b56e4`), ROG Zephyrus G15 GA503QS
+Release build (`--features profiler`, commit `9390e43fc` over `c056b56e4`), ROG Zephyrus G15 GA503QS
 (AMD Ryzen 9 5900HS capped `12 jobs 16G`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, Vulkan driver
 `615.78.08`, `1290–1740 MHz`, `batch-lib.sh` unbroken `exclusive` perf lock + 30-frame P0 warmup,
-1-min load `3.64–5.37` loaded: indicative; `live/p4-rtx-v3/`, [`docs/plans/logs/0216.md`](../plans/logs/0216.md)):
+1-min load `3.64–5.37` loaded: indicative; `live/p4-rtx-v3/`, [`docs/plans/logs/0216.md`](../plans/done/logs/0216.md)):
 
 - **2-pair interleaved ABBA `notre-dame --glide 1920 --day-cycle --day-length 24 --frames 600` (`96 m/s`, `5 cm`, `r_full = 32, r_lod = 34`, `Floor` `1920x1080`):**
 
 | cell | `stream: take arrivals` p50 / p99 (ms) | `mirror sync: pull` p50 / p99 (ms) | combined p50 (ms) | `request chunks` p50 (ms) | `update+poll+sync` p50 (ms) | mirrored post-frame-0 |
 |---|---:|---:|---:|---:|---:|---:|
 | `base-A1` (`c056b56e4`) | `15.467 / 32.397` | `11.726 / 16.542` | `27.193` | `2.996` | `46.469` | `2,669` |
-| `tip-B1` (Plan 0216) | **`11.748 / 27.157`** | **`0.786 / 3.038`** | **`12.534`** (`-53.9%`) | **`2.187`** | **`32.264`** | **`46,497`** |
-| `tip-B2` (Plan 0216) | **`11.496 / 23.982`** | **`0.783 / 2.161`** | **`12.279`** (`-55.4%`) | **`2.223`** | **`31.425`** | **`49,135`** |
+| `tip-B1` (`9390e43fc`) | **`11.748 / 27.157`** | **`0.786 / 3.038`** | **`12.534`** (`-53.9%`) | **`2.187`** | **`32.264`** | **`46,497`** |
+| `tip-B2` (`9390e43fc`) | **`11.496 / 23.982`** | **`0.783 / 2.161`** | **`12.279`** (`-55.4%`) | **`2.223`** | **`31.425`** | **`49,135`** |
 | `base-A2` (`c056b56e4`) | `15.763 / 32.025` | `11.754 / 17.201` | `27.517` | `2.912` | `45.225` | `2,062` |
 
   Combined `stream: take arrivals` + `mirror sync: pull` p50 mean dropped from **`27.355 ms` ->

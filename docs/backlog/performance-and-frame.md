@@ -1,6 +1,6 @@
 # Backlog: Performance and the frame
 
-GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0216`, `0218`–`0221`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0218`–`0221`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## 300+ rigid-body / entity scaling: partitioned SAH BVH, per-brick `WorldBox` cache and off-thread solver (owner, 2026-12-21, updated 2026-12-27)
 

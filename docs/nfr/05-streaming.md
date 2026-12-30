@@ -407,11 +407,11 @@ Vulkan NVIDIA `615.78.08`, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 
   `0` -> `1,160` at frame `60` -> `1,628` at frame `120`; `update + poll + sync` p50 `0.683 ms`,
   `march GPU` p50 `15.060 ms`, `0` blocking reads).
 
-## Batched post-lock `ChangeFeed` ring, `DEFAULT_PULL_MAX = 16,384` and worker-freed evictions ([Plan 0216](../plans/0216-read-only-chunk-handle-and-streaming-clip-retention.md), [ADR-0152](../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md), 2026-12-30)
+## Batched post-lock `ChangeFeed` ring, `DEFAULT_PULL_MAX = 16,384` and worker-freed evictions ([Plan 0216](../plans/done/0216-read-only-chunk-handle-and-streaming-clip-retention.md), [ADR-0152](../adrs/0152-read-only-chunk-handles-batched-change-feed-and-ephemeral-clip-cells.md), `9390e43fc`, 2026-12-30)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS capped `12 jobs 16G`, NVIDIA GeForce RTX
-3080 Laptop GPU 8 GB, `--release --features profiler`, `perf-lock.sh exclusive`, load `3.64–5.37`
-loaded: indicative; `live/p4-rtx-v3/`, [`docs/plans/logs/0216.md`](../plans/logs/0216.md)):
+3080 Laptop GPU 8 GB, `--release --features profiler`, commit `9390e43fc` over `c056b56e4`, `perf-lock.sh exclusive`, load `3.64–5.37`
+loaded: indicative; `live/p4-rtx-v3/`, [`docs/plans/logs/0216.md`](../plans/done/logs/0216.md)):
 
 - **`96 m/s` `r_full = 32` `notre-dame --glide 1920` (2-pair ABBA over `c056b56e4`, `600` frames):**
   post-`chunks.write()` batched `ChangeFeed::apply_batch` (`1` mutex lock vs `3,200`), `ChunkBuildHasher`

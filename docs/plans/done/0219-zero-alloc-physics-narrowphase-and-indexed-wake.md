@@ -72,7 +72,7 @@ pub(crate) struct PhysicsScratch {
 
 - Does not add a 2-level brick-DDA dynamic-body raycast or off-render-thread `Server::tick` for `300+`-body mega-demolitions (tracked in `docs/backlog/performance-and-frame.md`).
 - Does not cache `collect_world_boxes` across frames per `(ChunkCoord, slot, gen)` or alter `SolverSettings`, contact physics or constitutive fracture thresholds.
-- Does not touch `ChunkStore::get` (`ChunkHandle` is drafted separately in [`Plan 0216`](../0216-read-only-chunk-handle-and-streaming-clip-retention.md)).
+- Does not touch `ChunkStore::get` (`ChunkHandle` is drafted separately in [`Plan 0216`](0216-read-only-chunk-handle-and-streaming-clip-retention.md)).
 
 ## What this removes
 
