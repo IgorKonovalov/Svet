@@ -72,6 +72,7 @@ override TABLE_FADING: bool = true;
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-25 | owner | all | Deferred post-M10 Look & post-`0190`; dropped `RenderSettings::shader_f16` (`+0` knobs), RENOIR sysfs clock sweep and RENOIR bars (`ADR-0136`), folded `override TABLE_FADING` and Naga MSL 2.4 check (Q2). |
+| 2026-12-30 | owner | 2, 3, 4 | Phase 3 window confirmed zero visual regression (`-0.703 ms` GPU at 1440p vs `v0.104.0`), and caught a `27.4 s` main-thread lazy compile freeze switching `High -> Rich` in `cave` (`P_LIGHT_RICH` cold-compiled under global `enable f16;`). Scope `enable f16; alias hf = f16;` strictly to composed shaders using `hf` (`bloom.wgsl`) and warm `P_LIGHT_RICH` / `P_LIGHT_RICH_BARE` in `Frame::startup_jobs` before closing Phase 4. |
 
 ## Implementation log
 
@@ -79,7 +80,7 @@ override TABLE_FADING: bool = true;
 |---|---|---|
 | 1: `override TABLE_FADING` & post-M10 `f32` hot-path rewrites | dev | done (see [log](logs/0110.md); deviations in Notes) |
 | 2: Capability-driven `SHADER_F16` (`alias hf`) & MSL 2.4 check | dev | done (see [log](logs/0110.md); deviations in Notes) |
-| 3: Owner Linux visual stability window | human | not started |
+| 3: Owner Linux visual stability window | human | done (see [log](logs/0110.md); `Rich` switch freeze routed to Phase 4) |
 | 4: Finalize `ADR-0088` outcome & file NFR §2 standings | dev | not started |
 
 ### Notes
@@ -93,6 +94,6 @@ override TABLE_FADING: bool = true;
 - **Public API changed:** optional `wgpu::Features::SHADER_F16` device request in `svet-app` / `svet-render` when adapter supports it (`+0` knobs)
 - **Budget readings:** RTX 3080 Laptop 1080p `Floor` & `Rich` ABBA pass timings (`docs/nfr.md` §2) and cold startup (`§7`)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 3 required (`bloom.wgsl` `hf = f16` cleared `>= 5 %` on RTX 3080 ABBA)
+- **Outstanding `human` phases:** none (Phase 3 done)
 
 ## Followups
