@@ -317,19 +317,54 @@ fn mirror_solid_at(v: vec3<i32>) -> bool {
     return ((slot_word(unit, i >> 5u) >> (i & 31u)) & 1u) != 0u;
 }
 
-// Walks downward from a cosmetic sub-voxel hit `p` (up to `SUBVOXEL_MAX_BLADE_VOX` world voxels
-// above the ground) to locate the host solid ground voxel directly beneath the blade so
-// `bake::Store` `+Z` lighting and `colored_albedo` match `10 cm` `GRASS` (`ADR-0129`, `Plan 0127`).
+// Locates the host solid world voxel anchoring a cosmetic sub-voxel hit `p` (`ADR-0129`,
+// `Plan 0127`, `Plan 0174`): checks the hit cell and immediate `-Z` floor first (grass and top
+// leaf tufts), then the remaining 5 immediate neighbors (`+-X, +-Y, +Z` for 6-face canopy leaf
+// fringes and vine roots), then downward up to `SUBVOXEL_MAX_BLADE_VOX + 1` (tall meadow blades)
+// and upward up to `12` voxels (long hanging vines beneath overhangs).
 fn subvoxel_host_voxel(p: vec3<f32>) -> vec3<i32> {
     let base = vec3<i32>(floor(p));
+    if (mirror_solid_at(base)) {
+        return base;
+    }
+    let down1 = vec3<i32>(base.x, base.y, base.z - 1);
+    if (mirror_solid_at(down1)) {
+        return down1;
+    }
+    let up1 = vec3<i32>(base.x, base.y, base.z + 1);
+    if (mirror_solid_at(up1)) {
+        return up1;
+    }
+    let xm = vec3<i32>(base.x - 1, base.y, base.z);
+    if (mirror_solid_at(xm)) {
+        return xm;
+    }
+    let xp = vec3<i32>(base.x + 1, base.y, base.z);
+    if (mirror_solid_at(xp)) {
+        return xp;
+    }
+    let ym = vec3<i32>(base.x, base.y - 1, base.z);
+    if (mirror_solid_at(ym)) {
+        return ym;
+    }
+    let yp = vec3<i32>(base.x, base.y + 1, base.z);
+    if (mirror_solid_at(yp)) {
+        return yp;
+    }
     let max_d = i32(SUBVOXEL_MAX_BLADE_VOX) + 1;
-    for (var dz = 0; dz <= max_d; dz++) {
+    for (var dz = 2; dz <= max_d; dz++) {
         let v = vec3<i32>(base.x, base.y, base.z - dz);
         if (mirror_solid_at(v)) {
             return v;
         }
     }
-    return vec3<i32>(base.x, base.y, base.z - 1);
+    for (var uz = 2; uz <= 12; uz++) {
+        let v = vec3<i32>(base.x, base.y, base.z + uz);
+        if (mirror_solid_at(v)) {
+            return v;
+        }
+    }
+    return down1;
 }
 
 // The 26-lookup central-difference fallback used when masks/skips are disabled or a touched

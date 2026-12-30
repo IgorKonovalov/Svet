@@ -7,14 +7,16 @@ use svet_world::MaterialId;
 
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
-use crate::settings::{Grass, Wind};
+use crate::settings::{FoliageDetail, Grass, Wind};
 
 use super::push::{EntityPushField, EntityPushGpu};
 use super::ring::{DEFAULT_RING_RADIUS_M, RingTracker, RingWork, TAPER_SPAN_M};
 use super::{
-    SUBVOXEL_DATA_BYTES, SUBVOXEL_DIR_BASE, SUBVOXEL_DIR_LEN, SUBVOXEL_MAT_MASK_BASE,
-    SUBVOXEL_MAT_MASK_WORDS, SUBVOXEL_MAX_BLADE_VOX, SUBVOXEL_MAX_SLOTS, SUBVOXEL_SLOT_WORDS,
-    SUBVOXEL_WORK_BYTES, SubvoxelStats, SubvoxelUniform,
+    SUBVOXEL_DATA_BYTES, SUBVOXEL_DIR_BASE, SUBVOXEL_DIR_LEN, SUBVOXEL_FOLIAGE_RADIUS_M,
+    SUBVOXEL_MAT_MASK_BASE, SUBVOXEL_MAT_MASK_WORDS, SUBVOXEL_MAX_BLADE_VOX, SUBVOXEL_MAX_SLOTS,
+    SUBVOXEL_SLOT_WORDS, SUBVOXEL_VINE_RADIUS_M, SUBVOXEL_WORK_BYTES, SV_MODE_DAPPLE,
+    SV_MODE_FRINGES, SV_MODE_GRASS, SV_MODE_VINES, SV_ROLE_GRASS, SV_ROLE_LEAF_BROAD,
+    SV_ROLE_LEAF_NEEDLE, SV_ROLE_LEAF_WILLOW, SV_ROLE_VINE_HOST, SubvoxelStats, SubvoxelUniform,
 };
 
 /// Lazily allocated fixed-budget GPU buffers for active sub-voxel vegetation (`<= 26 MiB`,
@@ -44,6 +46,7 @@ pub(crate) struct SubvoxelPrepareArgs<'a> {
 /// GPU dispatches recorded right before `"hit"` when the ring shifted, streamed or took edits.
 pub(crate) struct SubvoxelDispatchPlan {
     pub(crate) clear_bind: Option<(wgpu::BindGroup, u32)>,
+    pub(crate) near_fill: Option<(wgpu::BindGroup, [u32; 3])>,
     pub(crate) fill_bind: wgpu::BindGroup,
     pub(crate) fill_workgroups: [u32; 3],
     pub(crate) need_clamp: bool,
@@ -59,14 +62,23 @@ struct WindAndPushSim {
 /// Sub-voxel vegetation state owned by [`crate::Frame`].
 pub(crate) struct SubvoxelState {
     pub(crate) grass: Grass,
+    pub(crate) foliage_detail: FoliageDetail,
     pub(crate) wind: Wind,
     pub(crate) ring_radius_m: f32,
-    /// Last material slice passed to [`Self::set_grass_materials`] to short-circuit repeats.
+    /// Last material slices passed to `set_grass_materials` / `set_foliage_materials`.
     grass_materials: Vec<MaterialId>,
-    /// `65,536`-bit host-material mask packed into `2,048` `u32` words.
+    broad_materials: Vec<MaterialId>,
+    needle_materials: Vec<MaterialId>,
+    willow_materials: Vec<MaterialId>,
+    vine_host_materials: Vec<MaterialId>,
+    /// Representative foliage material for shading hanging vine strands (`broad[0]` or fallback).
+    vine_render_mat: MaterialId,
+    /// `4`-bit-per-material host role table packed into `2,048` `u32` words (`16,384` ids).
     mat_mask: Vec<u32>,
     mat_mask_dirty: std::sync::atomic::AtomicBool,
     has_grass_materials: bool,
+    has_fringe_materials: bool,
+    has_vine_materials: bool,
     /// Uniform read by `hit.wgsl` (`subvoxel_walk.wgsl`) and `fsr2/input.wgsl` every frame.
     pub(crate) hit_uniform: wgpu::Buffer,
     /// `16`-byte sentinel bound by `hit.wgsl` while inactive (`0 B` pool VRAM).
@@ -99,12 +111,20 @@ impl SubvoxelState {
         );
         Self {
             grass: Grass::default(),
+            foliage_detail: FoliageDetail::default(),
             wind: Wind::default(),
             ring_radius_m: DEFAULT_RING_RADIUS_M,
             grass_materials: Vec::new(),
+            broad_materials: Vec::new(),
+            needle_materials: Vec::new(),
+            willow_materials: Vec::new(),
+            vine_host_materials: Vec::new(),
+            vine_render_mat: 0,
             mat_mask: vec![0u32; SUBVOXEL_MAT_MASK_WORDS as usize],
             mat_mask_dirty: std::sync::atomic::AtomicBool::new(false),
             has_grass_materials: false,
+            has_fringe_materials: false,
+            has_vine_materials: false,
             hit_uniform,
             placeholder,
             pool: OnceLock::new(),
@@ -121,6 +141,20 @@ impl SubvoxelState {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .mark_dirty();
+        }
+    }
+
+    pub(crate) fn set_foliage_detail(&mut self, foliage: FoliageDetail) {
+        if self.foliage_detail != foliage {
+            let need_rebuild = self.foliage_detail.vines_enabled() != foliage.vines_enabled()
+                || self.foliage_detail.fringes_enabled() != foliage.fringes_enabled();
+            self.foliage_detail = foliage;
+            if need_rebuild {
+                self.tracker
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .mark_dirty();
+            }
         }
     }
 
@@ -149,18 +183,85 @@ impl SubvoxelState {
         }
         self.grass_materials.clear();
         self.grass_materials.extend_from_slice(materials);
-        let mut next = vec![0u32; SUBVOXEL_MAT_MASK_WORDS as usize];
-        let mut any = false;
-        for &m in materials {
-            if m != 0 {
-                let idx = usize::from(m >> 5);
-                next[idx] |= 1u32 << (m & 31);
-                any = true;
-            }
+        self.rebuild_mat_mask();
+    }
+
+    pub(crate) fn set_foliage_materials(
+        &mut self,
+        broad: &[MaterialId],
+        needle: &[MaterialId],
+        willow: &[MaterialId],
+        vine_hosts: &[MaterialId],
+    ) {
+        if self.broad_materials.as_slice() == broad
+            && self.needle_materials.as_slice() == needle
+            && self.willow_materials.as_slice() == willow
+            && self.vine_host_materials.as_slice() == vine_hosts
+        {
+            return;
         }
-        if next != self.mat_mask {
+        self.broad_materials.clear();
+        self.broad_materials.extend_from_slice(broad);
+        self.needle_materials.clear();
+        self.needle_materials.extend_from_slice(needle);
+        self.willow_materials.clear();
+        self.willow_materials.extend_from_slice(willow);
+        self.vine_host_materials.clear();
+        self.vine_host_materials.extend_from_slice(vine_hosts);
+        self.rebuild_mat_mask();
+    }
+
+    fn rebuild_mat_mask(&mut self) {
+        let max_id = (SUBVOXEL_MAT_MASK_WORDS * 8) as usize;
+        let mut next = vec![0u32; SUBVOXEL_MAT_MASK_WORDS as usize];
+        let mut set_role = |m: MaterialId, role: u32, clear_leaf: bool| -> bool {
+            let id = usize::from(m);
+            if id == 0 || id >= max_id {
+                return false;
+            }
+            let word = id >> 3;
+            let shift = (id & 7) * 4;
+            if clear_leaf {
+                next[word] &= !(0x6u32 << shift);
+            }
+            next[word] |= (role & 0xFu32) << shift;
+            true
+        };
+        let mut any_grass = false;
+        for &m in &self.grass_materials {
+            any_grass |= set_role(m, SV_ROLE_GRASS, false);
+        }
+        let mut any_fringe = false;
+        let mut any_vine = false;
+        for &m in &self.broad_materials {
+            any_fringe |= set_role(m, SV_ROLE_LEAF_BROAD, true);
+        }
+        for &m in &self.needle_materials {
+            any_fringe |= set_role(m, SV_ROLE_LEAF_NEEDLE, true);
+        }
+        for &m in &self.willow_materials {
+            let ok = set_role(m, SV_ROLE_LEAF_WILLOW, true);
+            any_fringe |= ok;
+            any_vine |= ok;
+        }
+        for &m in &self.vine_host_materials {
+            any_vine |= set_role(m, SV_ROLE_VINE_HOST, false);
+        }
+        let next_vine_mat = self
+            .broad_materials
+            .iter()
+            .chain(self.willow_materials.iter())
+            .chain(self.needle_materials.iter())
+            .chain(self.vine_host_materials.iter())
+            .copied()
+            .find(|&m| m != 0)
+            .unwrap_or(0);
+        if next != self.mat_mask || next_vine_mat != self.vine_render_mat {
             self.mat_mask = next;
-            self.has_grass_materials = any;
+            self.has_grass_materials = any_grass;
+            self.has_fringe_materials = any_fringe;
+            self.has_vine_materials = any_vine;
+            self.vine_render_mat = next_vine_mat;
             self.mat_mask_dirty
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             self.tracker
@@ -168,6 +269,30 @@ impl SubvoxelState {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .mark_dirty();
         }
+    }
+
+    /// Active mode bitmask written to `SubvoxelUniform::origin_mode[3]`.
+    fn mode_mask(&self) -> i32 {
+        let mut bits = 0;
+        if self.grass.enabled() && self.has_grass_materials {
+            bits |= SV_MODE_GRASS;
+        }
+        if self.foliage_detail.fringes_enabled() && self.has_fringe_materials {
+            bits |= SV_MODE_FRINGES;
+        }
+        if self.foliage_detail.vines_enabled() && self.has_vine_materials {
+            bits |= SV_MODE_VINES;
+        }
+        if self.foliage_detail.shadow_dapple() && (bits & (SV_MODE_FRINGES | SV_MODE_VINES)) != 0 {
+            bits |= SV_MODE_DAPPLE;
+        }
+        bits
+    }
+
+    /// Fill-pass bitmask (ignores `SV_MODE_DAPPLE` so toggling shadow dapple alone needs no
+    /// pool rebuild).
+    fn fill_mode_mask(&self) -> i32 {
+        self.mode_mask() & (SV_MODE_GRASS | SV_MODE_FRINGES | SV_MODE_VINES)
     }
 
     fn ensure_pool(&self, device: &wgpu::Device) -> &SubvoxelPoolGpu {
@@ -215,8 +340,7 @@ impl SubvoxelState {
 
     /// Storage buffer bound by `hit.wgsl`: the `25.66 MiB` pool when active, else `16 B` sentinel.
     pub(crate) fn hit_data_buffer(&self) -> &wgpu::Buffer {
-        if self.grass.enabled()
-            && self.has_grass_materials
+        if self.fill_mode_mask() != 0
             && let Some(p) = self.pool.get()
         {
             return &p.data;
@@ -304,8 +428,9 @@ impl SubvoxelState {
             boxes,
             edit_overflow,
         } = args;
-        let active = self.grass.enabled() && self.has_grass_materials;
-        if !active {
+        let mode_mask = self.mode_mask();
+        let fill_mask = self.fill_mode_mask();
+        if fill_mask == 0 {
             queue.write_buffer(
                 &self.hit_uniform,
                 0,
@@ -343,7 +468,8 @@ impl SubvoxelState {
             sim.prev_time_s = sim.time_s;
             sim.time_s += f64::from(dt);
             sim.push.step(eye_vox, voxel_size, dt, entity_boxes);
-            let push_origin = sim.push.uniform_origin(voxel_size);
+            let mut push_origin = sim.push.uniform_origin(voxel_size);
+            push_origin[3] = SUBVOXEL_VINE_RADIUS_M.min(radius_m);
             let push_active = sim.push.is_active();
             if let Some(bytes) = sim.push.take_upload_bytes() {
                 self.push_gpu.upload(device, queue, bytes);
@@ -364,7 +490,7 @@ impl SubvoxelState {
             let work = tr.step(
                 super::ring::RingStep {
                     eye_vox,
-                    mode: self.grass,
+                    mode_mask: fill_mask,
                     radius_m,
                     voxel_size,
                     world_id: world.id(),
@@ -380,17 +506,22 @@ impl SubvoxelState {
         let [wdx, wdy] = w.dir_xy();
         let wind_k = std::f32::consts::TAU / w.gust_scale_m.max(1.0);
         let base_uni = SubvoxelUniform {
-            origin_mode: [origin[0], origin[1], origin[2], self.grass.mode_code()],
+            origin_mode: [origin[0], origin[1], origin[2], mode_mask],
             cam_radius: [eye_vox[0], eye_vox[1], eye_vox[2], radius_m],
             taper: [
                 (radius_m - TAPER_SPAN_M).max(0.0),
                 1.0 / TAPER_SPAN_M,
                 SUBVOXEL_MAX_BLADE_VOX as f32,
-                0.0,
+                SUBVOXEL_FOLIAGE_RADIUS_M.min(radius_m),
             ],
             pool_info: [SUBVOXEL_SLOT_WORDS, SUBVOXEL_MAX_SLOTS, 4, 0],
             box_min: [0, 0, 0, r_bricks],
-            cam_brick: [cam_brick[0], cam_brick[1], cam_brick[2], 0],
+            cam_brick: [
+                cam_brick[0],
+                cam_brick[1],
+                cam_brick[2],
+                i32::from(self.vine_render_mat),
+            ],
             wind_params: [wdx, wdy, w.strength, wind_k],
             wind_time: [
                 w.gust_speed,
@@ -415,6 +546,7 @@ impl SubvoxelState {
         let (device, queue, binds, fill_layout) =
             (args.device, args.queue, args.binds, args.fill_layout);
         let r_bricks = base_uni.box_min[3];
+        let mode_mask = self.mode_mask();
         match work {
             RingWork::Idle => None,
             RingWork::FullRebuild {
@@ -428,9 +560,61 @@ impl SubvoxelState {
                     u64::from(SUBVOXEL_DIR_BASE) * 4,
                     Some(u64::from(SUBVOXEL_DIR_LEN) * 4),
                 );
-                base_uni.origin_mode = [origin[0], origin[1], origin[2], self.grass.mode_code()];
-                base_uni.box_min = [box_min[0], box_min[1], box_min[2], r_bricks];
+                base_uni.origin_mode = [origin[0], origin[1], origin[2], mode_mask];
                 base_uni.pool_info[3] = 0;
+                // Wave 1 (near core <= max(R_foliage, R_vine)) runs before the full outer box
+                // when foliage is enabled, guaranteeing near canopy, vines and foreground grass
+                // allocate pool slots ahead of the outermost tapering grass ring (Plan 0174).
+                let near_fill = if (mode_mask & (SV_MODE_FRINGES | SV_MODE_VINES)) != 0 {
+                    let r_inner_m = SUBVOXEL_FOLIAGE_RADIUS_M.max(SUBVOXEL_VINE_RADIUS_M);
+                    let r_in = ((r_inner_m / (8.0 * args.world.voxel_size().max(1e-4))).ceil()
+                        as i32)
+                        .clamp(1, r_bricks);
+                    let cam_b = [
+                        base_uni.cam_brick[0],
+                        base_uni.cam_brick[1],
+                        base_uni.cam_brick[2],
+                    ];
+                    let n_min = [
+                        (cam_b[0] - r_in).max(box_min[0]),
+                        (cam_b[1] - r_in).max(box_min[1]),
+                        (cam_b[2] - r_in).max(box_min[2]),
+                    ];
+                    let n_max = [
+                        (cam_b[0] + r_in + 1).min(box_min[0] + box_size[0] as i32),
+                        (cam_b[1] + r_in + 1).min(box_min[1] + box_size[1] as i32),
+                        (cam_b[2] + r_in + 1).min(box_min[2] + box_size[2] as i32),
+                    ];
+                    let n_size = [
+                        (n_max[0] - n_min[0]).max(0) as u32,
+                        (n_max[1] - n_min[1]).max(0) as u32,
+                        (n_max[2] - n_min[2]).max(0) as u32,
+                    ];
+                    if n_size[0] > 0
+                        && n_size[1] > 0
+                        && n_size[2] > 0
+                        && (n_min != box_min || n_size != box_size)
+                    {
+                        let mut n_uni = base_uni;
+                        n_uni.box_min = [n_min[0], n_min[1], n_min[2], r_bricks];
+                        queue.write_buffer(&pool.clear_uniform, 0, bytemuck::bytes_of(&n_uni));
+                        let bind = binds.io(
+                            device,
+                            fill_layout,
+                            &[
+                                Res::Buf(&pool.clear_uniform),
+                                Res::Buf(&pool.data),
+                                Res::Buf(&pool.work_fill),
+                            ],
+                        );
+                        Some((bind, n_size))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                base_uni.box_min = [box_min[0], box_min[1], box_min[2], r_bricks];
                 queue.write_buffer(&pool.fill_uniform, 0, bytemuck::bytes_of(&base_uni));
                 let fill_bind = binds.io(
                     device,
@@ -443,6 +627,7 @@ impl SubvoxelState {
                 );
                 Some(SubvoxelDispatchPlan {
                     clear_bind: None,
+                    near_fill,
                     fill_bind,
                     fill_workgroups: box_size,
                     need_clamp: false,
@@ -453,7 +638,7 @@ impl SubvoxelState {
                 clear_bricks,
                 fill_bricks,
             } => {
-                base_uni.origin_mode = [origin[0], origin[1], origin[2], self.grass.mode_code()];
+                base_uni.origin_mode = [origin[0], origin[1], origin[2], mode_mask];
                 let clear_bind = if !clear_bricks.is_empty() {
                     let count = clear_bricks.len() as u32;
                     let mut c_uni = base_uni;
@@ -493,6 +678,7 @@ impl SubvoxelState {
                 Some(SubvoxelDispatchPlan {
                     need_clamp: clear_bind.is_some(),
                     clear_bind,
+                    near_fill: None,
                     fill_bind,
                     fill_workgroups: [fill_count, 1, 1],
                 })

@@ -105,6 +105,8 @@ hostname, home-directory paths or hardware serial numbers — inspect any file b
 
 ## Cover & Gallery Screenshot Manifest (`docs/images/`)
 
+![Morning panorama over grown voxel woods, conifer spires, valley mist and 4.1 km hills](../docs/images/banner.webp)
+
 Upload directly from the repository's reproducible `docs/images/` stills:
 
 | Slot | Path | Caption |

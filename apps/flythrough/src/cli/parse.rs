@@ -372,6 +372,8 @@ impl Args {
             weather_given: false,
             grass: floor.grass,
             grass_given: false,
+            foliage_detail: floor.foliage_detail,
+            foliage_detail_given: false,
             wind: floor.wind,
             wind_given: false,
         }

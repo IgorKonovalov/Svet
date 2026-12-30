@@ -281,6 +281,7 @@ impl Args {
         self.look.clouds = s.clouds;
         self.look.weather = s.weather;
         self.look.grass = s.grass;
+        self.look.foliage_detail = s.foliage_detail;
         self.look.wind = s.wind;
         self.output_hint = s.output_hint;
         self.outdoor.entity_sun_shadow = s.lighting.entity_sun_shadow;
@@ -441,6 +442,7 @@ impl Args {
                 "clouds" => self.look.clouds = s.clouds,
                 "weather" => self.look.weather = s.weather,
                 "grass" => self.look.grass = s.grass,
+                "foliage_detail" => self.look.foliage_detail = s.foliage_detail,
                 "wind.direction_deg" => self.look.wind.direction_deg = s.wind.direction_deg,
                 "wind.strength" => self.look.wind.strength = s.wind.strength,
                 "wind.gust_scale_m" => self.look.wind.gust_scale_m = s.wind.gust_scale_m,
@@ -640,6 +642,7 @@ impl Args {
             clouds: self.look.clouds,
             weather: self.look.weather,
             grass: self.look.grass,
+            foliage_detail: self.look.foliage_detail,
             wind: self.look.wind,
         };
         self.settings_layers.apply_file_under_flags(&mut s);

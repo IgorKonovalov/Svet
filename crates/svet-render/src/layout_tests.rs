@@ -148,7 +148,9 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             tiles,
         }),
         (_, "RubbleStepUniform" | "RubbleDrawUniform") => rubble_mirror(name),
-        (_, "SvFillUniform" | "SvWalkUniform" | "SvWindUniform") => subvoxel_mirror(),
+        (_, "SvFillUniform" | "SvWalkUniform" | "SvWindUniform" | "SvShadowUniform") => {
+            subvoxel_mirror()
+        }
         (_, "NightUniform") => night_mirror(),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),

@@ -172,6 +172,9 @@ pub struct Modes {
     pub weather_modes: WeatherModes,
     /// Cosmetic near-camera sub-voxel meadow grass (`--grass` and its menu entry, ADR-0129).
     pub grass: svet_render::settings::Grass,
+    /// Cosmetic near-camera sub-voxel canopy fringes, hanging vines and `Rich` shadow dapple
+    /// (`--foliage-detail` and its menu entry, ADR-0129, Plan 0174).
+    pub foliage_detail: svet_render::settings::FoliageDetail,
     /// Stateless directional gust wind (`--wind` and `grass wind` menu entry, ADR-0129).
     pub wind: svet_render::settings::Wind,
     /// The sky's haze (on with `--aerial`) and mist (`--mist` and its entry), on the lighting row.
@@ -411,6 +414,7 @@ impl Modes {
             weather: svet_render::RenderSettings::default().weather,
             weather_modes: WeatherModes::default(),
             grass: svet_render::RenderSettings::default().grass,
+            foliage_detail: svet_render::RenderSettings::default().foliage_detail,
             wind: svet_render::RenderSettings::default().wind,
             media: super::media::Media::default(),
             color_rows: Vec::new(),
@@ -593,7 +597,7 @@ impl Modes {
                 }
                 clouds::write_look_words(out, self.clouds);
                 weather::write_look_words(out, self.weather);
-                grass::write_look_words(out, self.grass, self.wind);
+                grass::write_look_words(out, self.grass, self.foliage_detail, self.wind);
                 if !self.show_belt {
                     out.push_str(", show belt off");
                 }
@@ -945,6 +949,11 @@ impl Modes {
             start_row(out);
             out.push_str("grass ");
             out.push_str(self.grass.name());
+        }
+        if self.foliage_detail != svet_render::settings::FoliageDetail::default() {
+            start_row(out);
+            out.push_str("foliage detail ");
+            out.push_str(self.foliage_detail.name());
         }
         if self.wind != svet_render::settings::Wind::default() {
             start_row(out);

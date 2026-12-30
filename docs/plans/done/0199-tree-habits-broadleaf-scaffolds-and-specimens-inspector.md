@@ -98,7 +98,7 @@ pub enum Habit {
 ## What this plan does NOT do
 
 - **Four-tier `10 cm` undergrowth (ferns, tussocks, bushes, cushions), planted boulders/scree, shoreline driftwood, woodland fungi and the `20–40 m` giant-mushroom biome:** Built immediately next on top of `apps/flora` and `Tab::Specimens` in [Plan 0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
-- **Near-camera GPU sub-voxel grass, `5 cm`/`2.5 cm` leaf fringes, hanging vines and wind sway:** Owned by [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)).
+- **Near-camera GPU sub-voxel grass, `5 cm`/`2.5 cm` leaf fringes, hanging vines and wind sway:** Owned by [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)).
 - **Voxel tree-felling physics hinges when chopping trunks:** Owned by [Plan 0197](0197-structural-cantilever-shear-and-cascading-world-crush.md) ([ADR-0139](../../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md)).
 
 ## What this removes

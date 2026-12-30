@@ -3127,3 +3127,32 @@ warmup, 1-min load `6.90–13.99` loaded: indicative; [`docs/plans/logs/0110.md`
   Eliminates lazy main-thread `P_LIGHT_RICH` compiles on `Floor -> High -> Rich` switching (`0`
   lazy pipelines) while holding warm `ShaderCache` `building the pipelines` at **`105.9 ms`**
   (`cave` Floor), **`100.4 ms`** (`cave` Rich) and **`192.9 ms`** (`ruins` Floor, 32 passes).
+
+## Near-camera sub-voxel hanging vines, opt-in still canopy fringes and `Rich` shadow dapple ([Plan 0174](../plans/done/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md), 2026-12-30)
+
+Release build (`--features profiler`, commit `53ddb56a8`), ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce
+RTX 3080 Laptop GPU 8 GB, `1920x1080` output from `960x540` internal FSR 2 scale 2, `--wind 3`,
+`180` frames, `batch-lib.sh` unbroken `exclusive` perf lock + 30-frame P0 warmup, 1-min load
+`4.93–9.59` loaded: indicative; `live/p5-rtx/`, [`docs/plans/logs/0174.md`](../plans/done/logs/0174.md)).
+Phase 4 locked defaults: `Portable`/`Performance` = `Off`, `Floor`/`High` = `Vines` (ceiling-pinned
+overhang vines & weeping willow tendrils, clean `10 cm` trees), `Rich` = `RichVines` (`Vines` +
+`4^3` macro-mask sun dapple), opt-in `Fringes`/`RichDapple` (strictly still `0`-wind 6-face leaf
+fringes); all tree-crown wind shear deleted.
+
+| cell (`1920x1080`, `--wind 3`) | profile / mode | `gpu:hit` (ms, pair 1 / 2) | `far raster` (ms) | `subvoxel fill` (ms) | `gpu:light` (ms) | `fsr2 input` (ms) | `gpu frame` p50 (ms) | live slots / max (`overflow`) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `outdoor --trees forest --spawn grove` | Floor `off` | 2.031 / 1.862 | 1.303 / 1.206 | 0.000 | 0.617 / 0.562 | 0.062 | 13.557 / 12.700 | 5,534 / 5,630 (`0`) |
+| `outdoor --trees forest --spawn grove` | **Floor `vines`** | **2.049 / 1.962** (`+0.059`) | 1.181 / 1.132 | **0.000** | **0.557 / 0.530** | **0.061** | **12.705 / 12.293** (met) | **5,246 / 5,630 (`0`)** |
+| `outdoor --trees forest --spawn grove` | **Rich `rich-vines`** | **2.077 / 1.974** | 1.196 / 1.134 | **0.000** | **0.943 / 0.898** | **0.061** | **14.343 / 13.689** (met) | **5,246 / 5,630 (`0`)** |
+| `outdoor --trees forest --spawn grove` | Floor `fringes` (opt-in) | 2.942 / 3.055 | 1.138 / 1.177 | 0.000 | 0.550 / 0.576 | 0.062 | 13.313 / 13.695 (met) | 5,630 / 5,630 (`226`) |
+| `ruins --shot facade` | Floor `off` | 1.941 / 1.982 | 0.398 / 0.406 | 0.000 | 1.091 / 1.118 | 0.086 | 13.536 / 13.789 | 1,189 / 5,630 (`0`) |
+| `ruins --shot facade` | **Floor `vines`** | **1.970 / 2.006** (`+0.026`) | 0.402 / 0.407 | **0.000** | **1.096 / 1.114** | **0.086** | **13.562 / 13.831** (met) | **1,369 / 5,630 (`0`)** |
+| `ruins --shot facade` | **Rich `rich-vines`** | **2.001 / 2.054** | 0.408 / 0.414 | **0.000** | **2.036 / 2.126** | **0.086** | **15.932 / 16.358** (met) | **1,369 / 5,630 (`0`)** |
+| `ruins --shot facade` | Floor `fringes` (opt-in) | 2.026 / 2.029 | 0.406 / 0.408 | 0.000 | 1.119 / 1.124 | 0.086 | 13.814 / 13.799 (met) | 1,620 / 5,630 (`0`) |
+
+Untimed pool check (`rtx` lock) on dense `outdoor --trees forest --spawn forest` under `Floor`
+(`Vines`) and `Rich` (`RichVines`): `5,246 / 5,630` slots (`22.01 MiB` live, `25.84 MiB <= 26 MiB`
+reserved, `+0 B` VRAM over Plan 0127, **`overflow = 0`**). Deleting tree-crown wind shear and
+locking `Vines`/`RichVines` defaults cut `grove` `gpu:hit` by `-1.719 ms` (`3.725 -> 2.006 ms`)
+and `ruins facade` by `-0.465 ms` (`2.453 -> 1.988 ms`, `far+hit 2.372–2.413 ms <= 3.0 ms` met),
+with `+0.000 ms` `subvoxel fill` and `fsr2 input`, and `0` sub-brick shadow reads on `Floor`.

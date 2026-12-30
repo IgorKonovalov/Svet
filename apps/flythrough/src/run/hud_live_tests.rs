@@ -139,6 +139,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     a.look.clouds = s.clouds;
     a.look.weather = s.weather;
     a.look.grass = s.grass;
+    a.look.foliage_detail = s.foliage_detail;
     a.look.wind = s.wind;
     a.light_cap = s.light_cap;
     let b = &mut a.bake;

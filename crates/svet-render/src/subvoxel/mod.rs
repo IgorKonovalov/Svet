@@ -7,6 +7,8 @@
 //! `32^3` 1-bit occupancy and `32^2` 2-bit column tags). Completely invisible to `svet-world`,
 //! `svet-sim`, `svet-audio` and `svet-net`.
 
+#[cfg(test)]
+mod foliage_ref;
 mod gpu;
 pub(crate) mod push;
 pub(crate) mod ring;
@@ -21,7 +23,8 @@ pub(crate) const SUBVOXEL_DIR_Z: u32 = 32;
 pub(crate) const SUBVOXEL_DIR_LEN: u32 = SUBVOXEL_DIR_XY * SUBVOXEL_DIR_XY * SUBVOXEL_DIR_Z;
 /// Non-allocating directory sentinel marking a brick evaluated as empty (`0` pool slots used).
 pub(crate) const SUBVOXEL_DIR_EMPTY: u32 = 0xFFFF_FFFF;
-/// Word offset of the `65,536`-bit grass host-material mask (`2,048` words = `8 KiB`).
+/// Word offset of the `4`-bit-per-material host role table (`2,048` words = `8 KiB`, covering
+/// `16,384` material ids across grass, broadleaf/needle/willow foliage and vine overhangs).
 pub(crate) const SUBVOXEL_MAT_MASK_BASE: u32 = 16;
 /// `u32` words in the host-material bitmask (covers all `65,536` `MaterialId`s).
 pub(crate) const SUBVOXEL_MAT_MASK_WORDS: u32 = 2048;
@@ -58,6 +61,28 @@ pub(crate) const SUBVOXEL_PUSH_TEX_BYTES: u64 = 128 * 128 * 4;
 /// Maximum height of grass blades and wildflower stalks above their host top face in world
 /// voxels (`6` = `60 cm` = `24` sub-voxels at `2.5 cm`).
 pub(crate) const SUBVOXEL_MAX_BLADE_VOX: u32 = 6;
+/// Maximum downward drop of hanging vine/moss and willow strands below their overhang anchor
+/// in world voxels (`10` = `1.0 m` = `40` sub-voxels at `2.5 cm`, `Plan 0174`).
+pub(crate) const SUBVOXEL_MAX_VINE_VOX: u32 = 10;
+/// Outer spherical radius in metres for opt-in still `2.5 cm` 6-face canopy leaf fringes
+/// (`[11 m, 15 m]` monotonic taper; past `15 m` a `2.5 cm` sub-voxel is sub-pixel at 1080p).
+pub(crate) const SUBVOXEL_FOLIAGE_RADIUS_M: f32 = 15.0;
+/// Outer spherical radius in metres for `2.5 cm` hanging vine/moss and willow strands
+/// (`[15 m, 19 m]` monotonic taper so canyon ruin facades at `15..19 m` keep full drapes).
+pub(crate) const SUBVOXEL_VINE_RADIUS_M: f32 = 19.0;
+
+/// Per-material 4-bit role nibble flags packed into `mat_mask` (`8` materials per `u32`).
+pub(crate) const SV_ROLE_GRASS: u32 = 1;
+pub(crate) const SV_ROLE_LEAF_BROAD: u32 = 1 << 1;
+pub(crate) const SV_ROLE_LEAF_NEEDLE: u32 = 2 << 1;
+pub(crate) const SV_ROLE_LEAF_WILLOW: u32 = 3 << 1;
+pub(crate) const SV_ROLE_VINE_HOST: u32 = 1 << 3;
+
+/// Mode bitmask carried in [`SubvoxelUniform::origin_mode`]`[3]`.
+pub(crate) const SV_MODE_GRASS: i32 = 1;
+pub(crate) const SV_MODE_FRINGES: i32 = 2;
+pub(crate) const SV_MODE_DAPPLE: i32 = 4;
+pub(crate) const SV_MODE_VINES: i32 = 8;
 
 const _: () = assert!(SUBVOXEL_FREE_STACK_BASE + SUBVOXEL_FREE_STACK_LEN <= SUBVOXEL_DIR_BASE);
 const _: () = assert!(SUBVOXEL_MAX_SLOTS <= SUBVOXEL_FREE_STACK_LEN);
@@ -69,26 +94,26 @@ const _: () = assert!(
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct SubvoxelUniform {
-    /// Toroidal directory origin in world bricks (`xyz`), plus active mode in `w` (`0` off,
-    /// `1` active `2.5 cm` `4x`).
+    /// Toroidal directory origin in world bricks (`xyz`), plus `SV_MODE_*` bitmask in `w`
+    /// (`0` off; bit 0 grass, bit 1 fringes, bit 2 dapple, bit 3 vines).
     pub(crate) origin_mode: [i32; 4],
     /// Camera eye in world voxels (`xyz`) and outer ring radius `R` in metres (`w`).
     pub(crate) cam_radius: [f32; 4],
     /// `x`: taper start `R - 6.0` (m), `y`: inverse taper span `1.0 / 6.0` (`m^-1`),
-    /// `z`: max blade height in world voxels, `w`: reserved.
+    /// `z`: max blade height in world voxels, `w`: `R_foliage` in metres.
     pub(crate) taper: [f32; 4],
     /// `x`: slot stride in `u32` words, `y`: `max_slots`, `z`: `sub_per_voxel` (`4`),
     /// `w`: active `clear_count` or `fill_count` (`0` = 3D full-box rebuild in `fill`).
     pub(crate) pool_info: [u32; 4],
     /// Full-rebuild box minimum in world bricks (`xyz`), plus `r_bricks` in `w`.
     pub(crate) box_min: [i32; 4],
-    /// Camera brick coordinate (`xyz`), plus `fill_count` in `w` (for incremental batching).
+    /// Camera brick coordinate (`xyz`), plus `vine_render_mat` in `w`.
     pub(crate) cam_brick: [i32; 4],
     /// `x`: `cos(dir)`, `y`: `sin(dir)`, `z`: `strength`, `w`: `TAU / gust_scale_m`.
     pub(crate) wind_params: [f32; 4],
     /// `x`: `gust_speed`, `y`: `time_s`, `z`: `prev_time_s`, `w`: `push_active` (`0` or `1`).
     pub(crate) wind_time: [f32; 4],
-    /// `x`: push grid origin x (vox), `y`: origin y (vox), `z`: `inv_cell_vox`, `w`: reserved.
+    /// `x`: push grid origin x (vox), `y`: origin y (vox), `z`: `inv_cell_vox`, `w`: `R_vine` (m).
     pub(crate) push_origin: [f32; 4],
 }
 

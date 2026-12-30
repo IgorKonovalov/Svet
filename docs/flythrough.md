@@ -113,8 +113,11 @@ pause); movement keys still move, the mouse still looks, and function keys still
 | debug | `U` | Toggle `mirror pack`: workers (default) or inline (`--mirror-pack`) |
 
 All other controls live in the `Tab` menu without dedicated keys — including dig radius, look
-presets (`grass` and `grass wind` for `2.5 cm` cosmetic sub-voxel meadow grass, wildflowers and
-directional gusts, ADR-0129), far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water` (`water reflection`, `water foam`, `water caustics`), `aerial`, `mist`, voxel colour
+presets (`grass`, `foliage detail` (`--foliage-detail off|on|vines|rich-vines|fringes|rich-dapple`:
+`Floor`/`High` default `vines` for ceiling-pinned overhang vines & willow tendrils with clean
+`10 cm` trees, `Rich` default `rich-vines` adding `4^3` macro-mask sun dapple, `Portable`/`Performance`
+`off`, and opt-in still canopy fringes via `fringes`/`rich-dapple`), and `grass wind` for `2.5 cm`
+cosmetic sub-voxel vegetation and directional gusts, ADR-0129), far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water` (`water reflection`, `water foam`, `water caustics`), `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
 `place a light` (`analytic` or `voxel lamp`), `wander`, `variant` (cycles/selects authored `.rig`
 variants such as `spider`'s `base`/`damaged`/`dead`, ADR-0068), `entity into the world` (also
@@ -239,7 +242,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 | Run | Help/key/library queries, seed, output size, frame cap, pacing, stills, mode-text dumps, offline takes, streaming budgets, profiling | `--help`, `--keys`, `--library`, `--check-args`, `--seed`, `--render`, `--frames`, `--pace`, `--dig-at`, `--sync-ms`, `--workers`, `--mirror-pack`, `--residency`, `--still`, `--mode-text`, `--still-at`, `--still-dir`, `--settled-start`, `--settle-far`, `--take`, `--profiler-dump` |
 | Session | Headless mode, adapter pick, HUD, save/replay logs, logic host, camera paths, reports, tester mode, gamepad | `--headless`, `--adapter`, `--hud`, `--save`, `--replay`, `--logic`, `--path`, `--path-mode`, `--report`, `--tester`, `--pad` |
 | World | Scene source, bounded level/room, named shots/poses, walk/glide start, vault and castle | `--source`, `--level`, `--room`, `--shot`, `--pose`, `--walk`, `--glide`, `--vault`, `--castle`, `--castle-shot` |
-| Outdoors and the sky | Outdoor spawn, clock, sky, moon, far field, grown trees/woods/vines, sub-voxel grass & wind, aerial haze, mist, water reflections/foam/caustics, volumetric clouds, entity sun shadow | `--spawn`, `--time`, `--day-length`, `--sky`, `--moon-phase`, `--far-field`, `--trees`, `--woods`, `--vines`, `--grass`, `--wind`, `--aerial`, `--mist`, `--water-reflection`, `--water-foam`, `--water-caustics`, `--clouds`, `--entity-sun-shadow` |
+| Outdoors and the sky | Outdoor spawn, clock, sky, moon, far field, grown trees/woods/vines, sub-voxel grass/foliage & wind, aerial haze, mist, water reflections/foam/caustics, volumetric clouds, weather, entity sun shadow | `--spawn`, `--time`, `--day-length`, `--sky`, `--moon-phase`, `--far-field`, `--trees`, `--woods`, `--vines`, `--grass`, `--foliage-detail`, `--wind`, `--aerial`, `--mist`, `--water-reflection`, `--water-foam`, `--water-caustics`, `--clouds`, `--weather`, `--entity-sun-shadow` |
 | Look | Look preset, debug views, cutaway, internal scale, upscaler, jitter and voxel colour layers | `--look`, `--far-normal`, `--view`, `--translucent-layers`, `--cutaway`, `--internal-scale`, `--upscaler`, `--sharpen`, `--jitter-phases`, `--color-speckle`, `--color-drift`, `--color-ramp`, `--color-grain` |
 | Lighting | Headlamp, probe bounce, spatial filter, dynamic lights, placed entities/wander and exposure | `--lamp`, `--lamp-bounce`, `--filter`, `--light-floor`, `--lights`, `--entities`, `--entities-walk`, `--exposure` |
 | Light store and queue | Bake slice, bake thread, store capacity, pre-roll mode and pre-roll drain | `--bake-slice`, `--bake-thread`, `--pre-roll`, `--pre-roll-drain` |
@@ -247,7 +250,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 | Audio | Sound device, acoustic profile and room mix | `--audio`, `--acoustics`, `--flat-mix`, `--direct-delay` |
 | Loading | Loading screen toggle during startup and in-process rebuilds | `--loading-screen` |
 | Diagnostics | Loading slice, loading-frame quit and stepped pre-roll | `--load-slice`, `--quit-at-loading-frame`, `--pre-roll-stepped` |
-| Render settings | Named quality profiles, `--settings` dump, bake tiers and dual-filter bloom | `--settings`, `--profile`, `--bake-tiers`, `--bloom`, `--bloom-threshold`, `--bloom-knee`, `--bloom-strength` |
+| Render settings | Named quality profiles, `--settings` dump, bake tiers, dual-filter bloom and 3D froxel volumetrics | `--settings`, `--profile`, `--bake-tiers`, `--bloom`, `--bloom-threshold`, `--bloom-knee`, `--bloom-strength`, `--volumetrics` |
 | Inspector | Loopback control socket for agents and `svet-editor` | `--inspect [ADDR]` |
 
 Common invocations:
@@ -420,7 +423,7 @@ formats and `nc` examples.
 | `set\tLABEL\tWORDS` | Move an entry until it reads `WORDS` (or nearest step for numeric slider values), or error with valid states/range |
 | `act\tLABEL` | Trigger an action entry |
 | `pause` / `play` / `step` | Hold, resume or advance one tick |
-| `watch\tglance` / `watch\tnotices` | Stream per-frame glance or notice updates (`unwatch` stops) |
+| `watch\tglance` / `unwatch\tglance` | Stream (or stop streaming) per-frame glance or `notices` updates |
 | `rows\tPAGE` | Read a stats page's formatted rows (`place`, `perf`, `light`, `memory`, `notice`) |
 | `contour[\tSIZE[\tSTEP]]` | Sample a top-down elevation grid (`SIZE x SIZE`, default `48`, spaced by `STEP` voxels, default `8`) around the camera |
 | `dump-profile[\tROOT]` | Atomically write the latest profiler spike bundle (`trace.json`, `tree.txt`, `frame.png`, `pose.json`) into `live/profiles/latest/` (or `ROOT/latest/`) |

@@ -3,27 +3,27 @@ const focusBtns = [
   {
     key: "all",
     label: "Full pass graph",
-    note: "All rendering runs in WGSL compute shaders with zero vendor backend branches. Consecutive untimed compute passes coalesce into a single wgpu::ComputePass.",
+    note: "All 42 FRAME_PASSES run in WGSL compute shaders (plus post-FSR 2 overlay draws) with zero vendor backend branches. Consecutive untimed compute passes coalesce into a single wgpu::ComputePass.",
   },
   {
     key: "vis",
     label: "Visibility & Far",
-    note: "Sky LUTs and far_sun update dirty tiles; far raster draws clipmap quads first, then hit.wgsl marches near 8^3 bricks + EntityMirror VolumePool and adopts far hits.",
+    note: "6 sky/cloud LUTs and far_sun update dirty tiles; far raster draws 5-level clipmap quads alongside lazy fall/subvoxel/wave prepasses, then hit.wgsl marches near 8^3 + 2.5 cm bricks + EntityMirror beside sky aerial and the 4–20 km FarSkirt.",
   },
   {
     key: "light",
     label: "Lighting & Denoise",
-    note: "shade.wgsl walks 3D direct sun through L0..L5 bricks and clip levels (4.1 km) with Beer-Lambert stained-glass tinting, reads baked GI from LightStore, then runs temporal reprojection + a-trous spatial denoise.",
+    note: "shade.wgsl walks 3D direct sun through L0..L5 bricks and clip levels (4.1 km) with Beer-Lambert stained-glass tinting and GGX specular, reads baked GI from LightStore, then runs temporal + atrous denoise and dynamic lamp probes/gather.",
   },
   {
     key: "bake",
     label: "Async BakeThread",
-    note: "BakeThread runs off the render thread behind a 1-slot coalescing inbox and byte-bounded outbox: submits bake.wgsl workgroups asynchronously and cross-fades landed blocks in temporal.wgsl.",
+    note: "BakeThread runs off the render thread inside an active r_bake = 20 ring behind a 1-slot coalescing inbox and byte-bounded outbox: submits bake.wgsl workgroups asynchronously and cross-fades landed blocks in temporal.wgsl.",
   },
   {
     key: "post",
     label: "Volumetrics & FSR 2",
-    note: "Lazy liquid, 3D temporal froxels and volumetric clouds allocate 0 B when off; composite feeds AMD FSR 2 (2x upscale from 960x540 to 1080p Floor), dual-filter bloom, RCAS/tone and present.",
+    note: "Lazy 3D froxels, volumetric clouds, liquids and 64K rubble step allocate 0 B when off; composite feeds AMD FSR 2 (2x upscale from 960x540 to 1080p Floor), f16 dual-filter bloom, post-upscale rubble/thermal/lightning/precip VFX, exposure and present.",
   },
 ];
 ---
@@ -74,26 +74,26 @@ const focusBtns = [
           </text>
           <rect class="z-node z-node-cy" x="28" y="50" width="182" height="44" rx="8" />
           <text class="z-title" x="38" y="69">
-            Sky LUTs + far_sun
+            Sky &amp; Cloud LUTs + far_sun
           </text>
           <text class="z-sub" x="38" y="84">
-            transmittance · far normals
+            6 LUTs · L1..L5 far normals
           </text>
 
           <rect class="z-node z-node-cy" x="28" y="102" width="182" height="44" rx="8" />
           <text class="z-title" x="38" y="121">
-            far raster + FarSkirt
+            far raster + Sim Prepasses
           </text>
           <text class="z-sub" x="38" y="136">
-            clipmap quads + 20 km ring
+            5-level quads · fall · sv · wave
           </text>
 
           <rect class="z-node z-node-cy" x="28" y="154" width="182" height="46" rx="8" />
           <text class="z-title" x="38" y="173">
-            hit.wgsl (Primary DDA)
+            hit · sky aerial · FarSkirt
           </text>
           <text class="z-sub" x="38" y="188">
-            8^3 bricks · EntityMirror · depth
+            8^3 + 2.5 cm DDA · entities · 20 km
           </text>
         </g>
 
@@ -111,7 +111,7 @@ const focusBtns = [
             light (shade.wgsl)
           </text>
           <text class="z-sub" x="284" y="84">
-            3D sun L0..L5 · Beer-Lambert glass
+            3D sun L0..L5 · glass · GGX · GI
           </text>
 
           <rect class="z-node z-node-wo" x="274" y="108" width="240" height="44" rx="8" />
@@ -142,10 +142,10 @@ const focusBtns = [
 
           <rect class="z-node z-node-vi" x="578" y="50" width="274" height="44" rx="8" />
           <text class="z-title" x="588" y="69">
-            Lazy Liquid + Froxels + Clouds
+            Froxels + Clouds + Liquid + Rubble
           </text>
           <text class="z-sub" x="588" y="84">
-            0 B when off · storm &amp; 3D lightning
+            lazy 0 B off · 64K rubble step
           </text>
 
           <rect class="z-node z-node-vi" x="578" y="102" width="274" height="44" rx="8" />
@@ -153,15 +153,15 @@ const focusBtns = [
             composite + AMD FSR 2 (2x)
           </text>
           <text class="z-sub" x="588" y="136">
-            960x540 &rarr; 1920x1080 · dual bloom
+            960x540 &rarr; 1920x1080 · f16 dual bloom
           </text>
 
           <rect class="z-node z-node-vi" x="578" y="154" width="274" height="46" rx="8" />
           <text class="z-title" x="588" y="173">
-            RCAS · Tone · AutoExposure
+            Post VFX · Exposure · Present
           </text>
           <text class="z-sub" x="588" y="188">
-            present + HUD / svet-editor egui
+            rubble/fire/storm draw · HUD/egui
           </text>
         </g>
 
@@ -173,10 +173,10 @@ const focusBtns = [
 
           <rect class="z-node z-node-em" x="28" y="266" width="218" height="56" rx="8" />
           <text class="z-title" x="38" y="287">
-            BakeThread (CPU)
+            BakeThread (r_bake = 20)
           </text>
           <text class="z-sub" x="38" y="303">
-            1-slot inbox · digs first · faces
+            1-slot inbox · digs first · 64 jobs
           </text>
 
           <line class="z-wire z-wire-em" x1="246" y1="294" x2="294" y2="294" />

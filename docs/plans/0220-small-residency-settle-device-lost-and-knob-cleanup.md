@@ -75,7 +75,7 @@ impl DeviceHealth {
 ## What this plan does NOT do
 
 - Does not automatically recreate a lost `wgpu::Device` and hot-reupload a multi-gigabyte `GpuWorld` in-place mid-frame (consumers and `svet-app` receive a clean typed `DeviceFault` so they can save world state and exit or reinitialize cleanly without aborting).
-- Does not touch `RenderSettings::foliage_detail` or `--foliage-detail` owned by [`Plan 0174`](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
+- Does not touch `RenderSettings::foliage_detail` or `--foliage-detail` owned by [`Plan 0174`](done/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
 
 ## What this removes
 

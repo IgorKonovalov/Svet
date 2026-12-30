@@ -46,6 +46,7 @@ impl Frame {
             clouds: self.clouds.quality,
             weather: self.weather.quality,
             grass: self.subvoxel.grass,
+            foliage_detail: self.subvoxel.foliage_detail,
             wind: self.subvoxel.wind,
         }
     }
@@ -154,6 +155,9 @@ impl Frame {
         }
         if any("grass") {
             self.set_grass(s.grass);
+        }
+        if any("foliage_detail") {
+            self.set_foliage_detail(s.foliage_detail);
         }
         if any("wind.") {
             self.set_wind(s.wind);

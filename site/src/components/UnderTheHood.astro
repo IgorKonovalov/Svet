@@ -11,14 +11,14 @@ const cells = Array.from({ length: 64 }, (_, idx) => {
 const timelinePasses = [
   {
     label: "Primary Rays",
-    detail: "Far clipmap raster + 8^3 DDA hit",
+    detail: "5-level far raster + 8^3 DDA hit",
     ms: 2.11,
     pct: 12.7,
     cls: "seg-tech",
   },
   {
     label: "Lighting",
-    detail: "3D sun walk, shadows, GGX + GI read",
+    detail: "3D sun L0..L5, shadows, GGX + GI read",
     ms: 1.75,
     pct: 10.5,
     cls: "seg-world",
@@ -64,7 +64,7 @@ const sceneTotals = [
   { name: "Cave", ms: "2.67 ms" },
   { name: "Castle Nave", ms: "7.25 ms" },
   { name: "5 cm Notre-Dame", ms: "9.75 ms" },
-  { name: "4.1 km Forest", ms: "10.44 ms" },
+  { name: "4.1 km Forest + 20 km Skirt", ms: "10.44 ms" },
   { name: "1:1 Nepal Tarn", ms: "10.90 ms" },
   { name: "Ruins Lake", ms: "11.09 ms" },
 ];
