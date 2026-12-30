@@ -2,18 +2,21 @@
 //! restitution, `<= 16:1` mass-ratio clamping, split-impulse stabilization and sleep detection
 //! (ADR-0127).
 
-use svet_entity::Quat;
-use svet_world::fixed::isqrt;
-use svet_world::{FIXED_ONE, Fixed3, MaterialId, World};
+mod body;
 
-use crate::manifold::{Manifold, Obb, WorldBox, generate_world_manifolds, warm_start_manifolds};
+pub use body::{RigidBody, SolverSettings, SolverStats};
+
+use svet_world::fixed::isqrt;
+use svet_world::{FIXED_ONE, Fixed3, World};
+
+use crate::manifold::world_boxes::{NarrowphaseScratch, generate_world_manifolds};
+use crate::manifold::{Manifold, warm_start_manifolds};
 use crate::shape::{
-    ANG_ONE, ANG_SHIFT, BodyShape, IMPULSE_SHIFT, INERTIA_TO_MASS_SHIFT, INV_INERTIA_SHIFT,
-    INV_MASS_SHIFT, LocalBox, Mat3Q30, Q30_ONE, Q30_SHIFT, Tensor3, cross64, cross128, div_round,
-    dot64, integrate_quat_q30, mul_pow2_div_round, normalize_vec_q30, quat_q30_matrix,
-    quat_q30_to_q14, shr_round, tensor_mul_vec, world_inv_inertia,
+    ANG_ONE, ANG_SHIFT, IMPULSE_SHIFT, INERTIA_TO_MASS_SHIFT, INV_INERTIA_SHIFT, INV_MASS_SHIFT,
+    Q30_ONE, Q30_SHIFT, Tensor3, cross64, cross128, div_round, dot64, integrate_quat_q30,
+    mul_pow2_div_round, normalize_vec_q30, quat_q30_matrix, shr_round, tensor_mul_vec,
+    world_inv_inertia,
 };
-use crate::{BodyId, BodyKind};
 
 /// Maximum effective solver mass ratio between two colliding dynamic bodies (Plan 0172).
 const MAX_MASS_RATIO: i64 = 16;
@@ -22,200 +25,6 @@ const MAX_MASS_RATIO: i64 = 16;
 const VEL_SUB_SHIFT: u32 = 8;
 /// Fractional precision shift for precomputed effective mass `m_eff = 2^(56 + EFF_MASS_SHIFT) / K`.
 const EFF_MASS_SHIFT: u32 = 16;
-
-/// One dynamic rigid body simulated in fixed point.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RigidBody {
-    /// Unique identifier of this body.
-    pub id: BodyId,
-    /// Lifecycle class: persistent off-grid [`BodyKind::Prop`] or LRU-settled [`BodyKind::Debris`].
-    pub kind: BodyKind,
-    /// World-space position of the center of mass, in `1/256` voxel.
-    pub pos: Fixed3,
-    /// Orientation quaternion in `Q30` (`[w, x, y, z]`), rounded to `Q14` for rendering.
-    pub rot_q30: [i32; 4],
-    /// Linear velocity in `1/256` voxel per tick.
-    pub lin_vel: Fixed3,
-    /// Angular velocity in `Q16` radians per tick (`65536 = 1 rad/tick`).
-    pub ang_vel: [i32; 3],
-    /// Greedy-merged solid sub-boxes relative to the center of mass.
-    pub boxes: Vec<LocalBox>,
-    /// Center of mass relative to the source prefab's minimum corner `(0, 0, 0)`, in `1/256` voxel.
-    pub com_local: [i64; 3],
-    /// Total integer mass.
-    pub mass: i64,
-    /// Inverse mass scaled by `2^48` (`0` for static/kinematic).
-    pub inv_mass: i64,
-    /// Local-space inverse inertia tensor scaled by `2^72 / (mass * fixed^2)`.
-    pub inv_inertia_local: Tensor3,
-    /// Bounding sphere radius around center of mass, in `1/256` voxel.
-    pub bound_radius: i64,
-    /// Surface friction in `1/256` units (`0..=255`).
-    pub friction: u8,
-    /// Surface restitution in `1/256` units (`0..=255`).
-    pub restitution: u8,
-    /// Dominant solid material of the source prefab, used by proxy occupancy overlays.
-    pub dominant_material: MaterialId,
-    /// Content id of the prefab backing this body.
-    pub prefab_id: u64,
-    /// Whether this body is asleep (`0` solver cost).
-    pub sleeping: bool,
-    /// Consecutive ticks below sleep velocity thresholds.
-    pub sleep_ticks: u16,
-    /// Cached `Q30` rotation matrix corresponding to `rot_q30` (updated on spawn and integration).
-    pub(crate) rot_mat: Mat3Q30,
-    /// Cached mass-weighted `Material::compressive_strength` across breakable voxels (`0` =
-    /// unbreakable).
-    pub(crate) fracture_strength: u16,
-    /// Cached mass-weighted `Material::tensile_strength` across breakable voxels (`0` =
-    /// unbreakable).
-    pub(crate) tensile_strength: u16,
-    /// Cached mass-weighted surface `Material::hardness` (`1..=65535`).
-    pub(crate) hardness: u16,
-    /// Cached cross-section area in voxels (`cbrt(solid_voxels^2)`).
-    pub(crate) cross_section_voxels: u32,
-    /// Cached solid voxel count of this body's prefab.
-    pub(crate) solid_voxels: u32,
-    /// Cached tight local solid spans `[sx, sy, sz]` in voxels.
-    pub(crate) local_spans: [u32; 3],
-}
-
-impl RigidBody {
-    /// Constructs a rigid body from a precomputed [`BodyShape`].
-    pub fn from_shape(
-        id: BodyId,
-        kind: BodyKind,
-        prefab_id: u64,
-        shape: &BodyShape,
-        pos: Fixed3,
-        rot_q30: [i32; 4],
-    ) -> Self {
-        Self {
-            id,
-            kind,
-            pos,
-            rot_q30,
-            lin_vel: Fixed3([0; 3]),
-            ang_vel: [0; 3],
-            boxes: shape.boxes.clone(),
-            com_local: shape.com_local,
-            mass: shape.mass,
-            inv_mass: shape.inv_mass,
-            inv_inertia_local: shape.inv_inertia_local,
-            bound_radius: shape.bound_radius,
-            friction: shape.friction,
-            restitution: shape.restitution,
-            dominant_material: shape.dominant_material,
-            prefab_id,
-            sleeping: false,
-            sleep_ticks: 0,
-            rot_mat: quat_q30_matrix(rot_q30),
-            fracture_strength: shape.fracture_strength,
-            tensile_strength: shape.tensile_strength,
-            hardness: shape.hardness,
-            cross_section_voxels: shape.cross_section_voxels,
-            solid_voxels: shape.solid_voxels,
-            local_spans: shape.local_spans,
-        }
-    }
-
-    /// Rounded `Q14` quaternion suitable for `svet_entity::Pose`.
-    pub fn quat_q14(&self) -> Quat {
-        quat_q30_to_q14(self.rot_q30)
-    }
-
-    /// Current `Q30` rotation matrix (`R`).
-    #[inline]
-    pub fn rotation_matrix(&self) -> Mat3Q30 {
-        self.rot_mat
-    }
-
-    /// Tight world-space AABB `[min, max]` in `Fixed3`.
-    pub fn world_aabb(&self) -> ([i64; 3], [i64; 3]) {
-        if self.boxes.is_empty() {
-            return (self.pos.0, self.pos.0);
-        }
-        let rot = &self.rot_mat;
-        let mut lo = [i64::MAX; 3];
-        let mut hi = [i64::MIN; 3];
-        for &lb in &self.boxes {
-            let (blo, bhi) = Obb::from_local(self.pos, rot, lb).world_aabb();
-            for k in 0..3 {
-                lo[k] = lo[k].min(blo[k]);
-                hi[k] = hi[k].max(bhi[k]);
-            }
-        }
-        (lo, hi)
-    }
-
-    /// Wakes a sleeping body and resets its sleep counter.
-    pub fn wake(&mut self) {
-        self.sleeping = false;
-        self.sleep_ticks = 0;
-    }
-}
-
-/// Tuning parameters of the fixed-point Sequential Impulses solver.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SolverSettings {
-    /// Vertical (`Z`) acceleration per tick in `1/256` voxel/tick² (negative = downward).
-    pub gravity: i64,
-    /// Velocity Sequential Impulses iterations per tick.
-    pub velocity_iterations: u32,
-    /// Split-impulse position stabilization iterations per tick.
-    pub position_iterations: u32,
-    /// Linear damping per tick in `1/1024` units.
-    pub linear_damping: u16,
-    /// Angular damping per tick in `1/1024` units.
-    pub angular_damping: u16,
-    /// Maximum linear velocity component per tick (`1/256` voxel/tick).
-    pub max_linear_speed: i64,
-    /// Maximum angular velocity component per tick (`Q16` rad/tick).
-    pub max_angular_speed: i32,
-    /// Minimum approaching speed (`1/256` voxel/tick) before restitution applies.
-    pub restitution_threshold: i64,
-    /// Allowed penetration slop (`1/256` voxel) before split-impulse correction pushes back.
-    pub allowed_slop: i64,
-    /// Split-impulse correction factor in `1/256` units (`102` ≈ 0.4).
-    pub position_baumgarte: u16,
-    /// Maximum linear speed component (`1/256` voxel/tick) counted as calm for sleeping.
-    pub sleep_linear_threshold: i64,
-    /// Maximum angular speed component (`Q16` rad/tick) counted as calm for sleeping.
-    pub sleep_angular_threshold: i32,
-    /// Consecutive calm ticks required before entering sleep.
-    pub sleep_ticks: u16,
-}
-
-impl Default for SolverSettings {
-    fn default() -> Self {
-        Self {
-            gravity: -8,
-            velocity_iterations: 10,
-            position_iterations: 4,
-            linear_damping: 1,
-            angular_damping: 4,
-            max_linear_speed: 16 * FIXED_ONE,
-            max_angular_speed: ANG_ONE as i32,
-            restitution_threshold: 24,
-            allowed_slop: 1,
-            position_baumgarte: 128,
-            sleep_linear_threshold: 4,
-            sleep_angular_threshold: 256,
-            sleep_ticks: 10,
-        }
-    }
-}
-
-/// Work performed during one physics tick.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SolverStats {
-    /// Active (awake) bodies stepped this tick.
-    pub active_bodies: usize,
-    /// Active islands solved this tick.
-    pub active_islands: usize,
-    /// Contact points solved this tick (`0` when all bodies sleep).
-    pub contacts_solved: usize,
-}
 
 /// Precomputed solver state for one active body during a tick.
 #[derive(Clone, Debug)]
@@ -228,10 +37,26 @@ pub(crate) struct BodyWork {
 }
 
 /// Reusable `O(active)` scratch buffers for [`solve_manifolds_active`].
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct SolverScratch {
     work: Vec<BodyWork>,
     prepared: Vec<PreparedManifold>,
+}
+
+impl Clone for SolverScratch {
+    fn clone(&self) -> Self {
+        Self {
+            work: Vec::with_capacity(self.work.capacity()),
+            prepared: Vec::with_capacity(self.prepared.capacity()),
+        }
+    }
+}
+
+impl SolverScratch {
+    pub(crate) fn allocated_bytes(&self) -> usize {
+        self.work.capacity() * size_of::<BodyWork>()
+            + self.prepared.capacity() * size_of::<PreparedManifold>()
+    }
 }
 
 /// Shift reducing `inv_I * (r x dir)` from `2^72` to `2^48` so precomputed angular impulse
@@ -239,7 +64,7 @@ pub(crate) struct SolverScratch {
 const ANG_JACOBIAN_SHIFT: u32 = 24;
 
 /// Precomputed per-contact-point constraint row for velocity and split-impulse solves.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 struct PreparedPoint {
     r_a: [i64; 3],
     r_b: [i64; 3],
@@ -339,30 +164,46 @@ pub fn step_world_bodies(
     }
 
     let mut next_manifolds = Vec::new();
-    let mut world_scratch: Vec<WorldBox> = Vec::new();
-    for b in bodies.iter() {
+    let mut pairs: Vec<(Option<usize>, usize)> = Vec::new();
+    let mut narrow = NarrowphaseScratch::default();
+    let materials = world.materials();
+    for (ib, b) in bodies.iter().enumerate() {
         if b.sleeping {
             continue;
         }
         let rot = b.rotation_matrix();
-        generate_world_manifolds(world, b, &rot, &mut world_scratch, &mut next_manifolds);
+        let before = next_manifolds.len();
+        generate_world_manifolds(
+            world,
+            &materials,
+            b,
+            &rot,
+            None,
+            &mut narrow,
+            &mut next_manifolds,
+        );
+        pairs.extend(std::iter::repeat_n(
+            (None, ib),
+            next_manifolds.len() - before,
+        ));
     }
+    drop(materials);
     warm_start_manifolds(manifolds, &mut next_manifolds);
 
-    let pairs: Vec<(Option<usize>, usize)> = next_manifolds
-        .iter()
-        .map(|m| {
-            let ib = bodies.iter().position(|b| b.id == m.body_b).unwrap();
-            (None, ib)
-        })
-        .collect();
-
-    let contacts_solved = solve_manifolds(bodies, &mut next_manifolds, &pairs, settings);
+    let active: Vec<usize> = (0..bodies.len()).collect();
+    let mut solver_scratch = SolverScratch::default();
+    let contacts_solved = solve_manifolds_active(
+        bodies,
+        &active,
+        &mut next_manifolds,
+        &pairs,
+        settings,
+        &mut solver_scratch,
+    );
     for b in bodies.iter_mut() {
-        if b.sleeping {
-            continue;
+        if !b.sleeping {
+            update_single_body_sleep(b, settings);
         }
-        update_single_body_sleep(b, settings);
     }
     *manifolds = next_manifolds;
 
@@ -416,29 +257,13 @@ fn update_single_body_sleep(b: &mut RigidBody, settings: &SolverSettings) {
 /// Whether `b`'s linear and angular speeds are within sleep thresholds.
 #[inline]
 pub(crate) fn is_body_calm(b: &RigidBody, settings: &SolverSettings) -> bool {
-    let lin_ok = b
-        .lin_vel
+    b.lin_vel
         .0
         .iter()
-        .all(|&v| v.abs() <= settings.sleep_linear_threshold);
-    let ang_ok = b
-        .ang_vel
-        .iter()
-        .all(|&w| w.abs() <= settings.sleep_angular_threshold);
-    lin_ok && ang_ok
-}
-
-/// Solves velocity constraints, warm-starting, split-impulse position stabilization and
-/// integrates positions/orientations for all awake bodies. Returns total contact points solved.
-pub(crate) fn solve_manifolds(
-    bodies: &mut [RigidBody],
-    manifolds: &mut [Manifold],
-    pairs: &[(Option<usize>, usize)],
-    settings: &SolverSettings,
-) -> usize {
-    let active: Vec<usize> = (0..bodies.len()).collect();
-    let mut scratch = SolverScratch::default();
-    solve_manifolds_active(bodies, &active, manifolds, pairs, settings, &mut scratch)
+        .all(|&v| v.abs() <= settings.sleep_linear_threshold)
+        && b.ang_vel
+            .iter()
+            .all(|&w| w.abs() <= settings.sleep_angular_threshold)
 }
 
 /// `O(active)` solver entry point: `active` lists indices into `bodies`, and `active_pairs`
@@ -621,17 +446,7 @@ fn prepare_manifold(
     let lin_b = axes.map(|d| lin_vec(inv_m_b, d));
     let eff_shift = (INV_MASS_SHIFT + IMPULSE_SHIFT - VEL_SUB_SHIFT + EFF_MASS_SHIFT) as i32;
 
-    let dummy = PreparedPoint {
-        r_a: [0; 3],
-        r_b: [0; 3],
-        ang_a: [[0; 3]; 3],
-        ang_b: [[0; 3]; 3],
-        eff_m: [0; 3],
-        restitution_bias: 0,
-        pos_bias: 0,
-        pos_impulse: 0,
-    };
-    let mut points = [dummy, dummy, dummy, dummy];
+    let mut points = [PreparedPoint::default(); 4];
     for (pt_slot, c) in points.iter_mut().zip(m.points.iter()).take(m.len) {
         let r_a = match body_a {
             Some(ba) => [0, 1, 2].map(|k| c.point.0[k] - ba.pos.0[k]),
@@ -759,9 +574,7 @@ fn scale_tensor(t: Tensor3, num: i128, den: i128) -> Tensor3 {
 
 /// Deterministic orthonormal tangent basis `(t1, t2)` perpendicular to unit normal `n` (`Q30`).
 fn tangent_basis(n: [i64; 3]) -> ([i64; 3], [i64; 3]) {
-    let ax = n[0].abs();
-    let ay = n[1].abs();
-    let az = n[2].abs();
+    let [ax, ay, az] = n.map(i64::abs);
     let basis = if ax <= ay && ax <= az {
         [Q30_ONE, 0, 0]
     } else if ay <= az {
@@ -907,9 +720,7 @@ fn clamp_friction_cone(tx: i128, ty: i128, max_f: i128) -> (i128, i128) {
     if ax.saturating_add(ay) <= limit {
         return (tx, ty);
     }
-    let mut sx = ax;
-    let mut sy = ay;
-    let mut shift = 0u32;
+    let (mut sx, mut sy, mut shift) = (ax, ay, 0u32);
     while sx >= (1u128 << 62) || sy >= (1u128 << 62) {
         sx >>= 1;
         sy >>= 1;

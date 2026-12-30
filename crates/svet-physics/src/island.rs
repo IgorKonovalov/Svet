@@ -9,7 +9,7 @@ use crate::manifold::Manifold;
 use crate::solver::{RigidBody, SolverSettings, is_body_calm};
 
 /// Reusable `O(active)` scratch buffers for [`evaluate_islands_active`].
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct IslandScratch {
     parent: Vec<usize>,
     island_min_ticks: Vec<u16>,
@@ -18,7 +18,27 @@ pub(crate) struct IslandScratch {
     pub(crate) newly_slept: Vec<BodyId>,
 }
 
+impl Clone for IslandScratch {
+    fn clone(&self) -> Self {
+        Self {
+            parent: Vec::with_capacity(self.parent.capacity()),
+            island_min_ticks: Vec::with_capacity(self.island_min_ticks.capacity()),
+            island_has_awake: Vec::with_capacity(self.island_has_awake.capacity()),
+            has_world_support: Vec::with_capacity(self.has_world_support.capacity()),
+            newly_slept: Vec::with_capacity(self.newly_slept.capacity()),
+        }
+    }
+}
+
 impl IslandScratch {
+    pub(crate) fn allocated_bytes(&self) -> usize {
+        self.parent.capacity() * size_of::<usize>()
+            + self.island_min_ticks.capacity() * size_of::<u16>()
+            + (self.island_has_awake.capacity() + self.has_world_support.capacity())
+                * size_of::<bool>()
+            + self.newly_slept.capacity() * size_of::<BodyId>()
+    }
+
     fn reset(&mut self, n: usize) {
         self.parent.clear();
         self.parent.extend(0..n);

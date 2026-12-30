@@ -1,6 +1,6 @@
 # 0219: Zero-alloc physics narrowphase and indexed wake
 
-> **Status:** approved 2026-12-30
+> **Status:** in-progress 2026-12-30
 > **Created:** 2026-12-30
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0127, ADR-0135, ADR-0137, ADR-0139, ADR-0144
@@ -89,11 +89,17 @@ pub(crate) struct PhysicsScratch {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Zero-alloc `PhysicsScratch` narrowphase, 1-box fast path, and `.unwrap()` removal | dev | not started |
+| 1: Zero-alloc `PhysicsScratch` narrowphase, 1-box fast path, and `.unwrap()` removal | dev | done |
 | 2: Reusable constitutive scratch (`crush`, `fracture`, `buckle`) and `sleep_x`-indexed incremental wake | dev | not started |
 | 3: Counting-allocator zero-heap proof and exclusive `64`-body step `docs/nfr.md` §8 verification | dev | not started |
 
 ### Notes
+
+- Phase 1: Also split crate-internal `hydro/waves.rs`, `solver/body.rs` and `world/scratch.rs`,
+  and converted `paging::encode_props_spill` `.expect()` sites to `Result<Vec<u8>, SpillError>`
+  (+ `world.rs:664` `.expect()`) so every source file under `crates/svet-physics/src/` sits
+  `< 950` lines (`max = 948`) and `crates/svet-physics/src/` holds `0` non-test `.unwrap()` or
+  `.expect()` calls.
 
 ### Close triggers
 

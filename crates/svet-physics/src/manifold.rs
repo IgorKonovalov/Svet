@@ -1,14 +1,16 @@
 //! Fixed-point OBB-vs-OBB / OBB-vs-world SAT narrowphase and 4-point Sutherland-Hodgman
 //! contact manifold generation (ADR-0127).
 
+pub(crate) mod world_boxes;
+
+use svet_world::Fixed3;
 use svet_world::fixed::isqrt;
-use svet_world::layout::{Brick, brick_slot};
-use svet_world::{AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Fixed3, MaterialId, World};
 
 use crate::BodyId;
+use crate::manifold::world_boxes::{GroupMeta, NarrowphaseScratch};
 use crate::shape::{
-    LocalBox, Mat3Q30, Q30_ONE, Q30_SHIFT, cross64, div_round, dot64, greedy_merge_mask_8,
-    normalize_vec_q30, rotate_q30, shr_round,
+    LocalBox, Mat3Q30, Q30_ONE, Q30_SHIFT, cross64, div_round, dot64, normalize_vec_q30,
+    rotate_q30, shr_round,
 };
 
 /// Oriented bounding box in world `Fixed3` coordinates with `Q30` orthonormal axes.
@@ -25,7 +27,11 @@ pub(crate) struct Obb {
 impl Obb {
     /// Transforms a body's [`LocalBox`] into world space.
     pub(crate) fn from_local(pos: Fixed3, rot: &Mat3Q30, b: LocalBox) -> Self {
-        let off = rotate_q30(rot, b.center.map(i64::from));
+        let off = if b.center == [0, 0, 0] {
+            [0, 0, 0]
+        } else {
+            rotate_q30(rot, b.center.map(i64::from))
+        };
         let center = [pos.0[0] + off[0], pos.0[1] + off[1], pos.0[2] + off[2]];
         let axes = [
             [rot[0][0], rot[1][0], rot[2][0]],
@@ -140,235 +146,6 @@ impl Manifold {
     }
 }
 
-/// Surface material properties carried by merged static world boxes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct SurfaceProps {
-    pub friction: u8,
-    pub restitution: u8,
-    pub hardness: u16,
-    pub yield_strength: u16,
-}
-
-/// World solid box merged from `svet-world` bricks with its physics surface properties.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct WorldBox {
-    /// Minimum corner in `Fixed3`.
-    pub min: [i64; 3],
-    /// Maximum corner in `Fixed3`.
-    pub max: [i64; 3],
-    /// Combined surface mechanics of the merged world box.
-    pub surface: SurfaceProps,
-}
-
-type RawWorldBox = ([i32; 3], [i32; 3], SurfaceProps);
-
-/// Extracts greedy-merged solid boxes from `world` overlapping `[lo, hi]` (`Fixed3`), merged
-/// across brick boundaries for smooth face sliding.
-pub(crate) fn collect_world_boxes(
-    world: &World,
-    lo: [i64; 3],
-    hi: [i64; 3],
-    out: &mut Vec<WorldBox>,
-) {
-    out.clear();
-    if (0..3).any(|k| lo[k] >= hi[k]) {
-        return;
-    }
-    let store = world.store();
-    let resident = store.len();
-    if resident == 0 {
-        return;
-    }
-    let one = FIXED_ONE;
-    let vlo = lo.map(|v| v.div_euclid(one).saturating_sub(1));
-    let vhi = hi.map(|v| v.saturating_sub(1).div_euclid(one).saturating_add(1));
-    let ce = i64::from(CHUNK_EDGE);
-    let be = i64::from(BRICK_EDGE);
-    let clo = vlo.map(|v| v.div_euclid(ce).max(i64::from(i32::MIN)));
-    let chi = vhi.map(|v| v.div_euclid(ce).min(i64::from(i32::MAX)));
-    if (0..3).any(|k| clo[k] > chi[k]) {
-        return;
-    }
-    let materials = world.materials();
-
-    let mut raw: Vec<RawWorldBox> = Vec::new();
-    let mat_props = |m: MaterialId| -> SurfaceProps {
-        let yield_strength = if materials.is_indestructible(m) {
-            0
-        } else {
-            materials
-                .get(m)
-                .map_or(1000, |r| r.compressive_strength)
-                .max(1)
-        };
-        let (friction, restitution, hardness) = materials.get(m).map_or((128, 12, 200), |r| {
-            (r.friction, r.restitution, r.hardness.max(1))
-        });
-        SurfaceProps {
-            friction,
-            restitution,
-            hardness,
-            yield_strength,
-        }
-    };
-
-    let mut visit_chunk = |cc: ChunkCoord| {
-        let Some(chunk_arc) = store.get(cc) else {
-            return;
-        };
-        let chunk = chunk_arc.read().unwrap_or_else(|e| e.into_inner());
-        let cv = cc.0.map(|v| i64::from(v) * ce);
-        let blo = [0, 1, 2].map(|k| ((vlo[k] - cv[k]).div_euclid(be)).clamp(0, 7));
-        let bhi = [0, 1, 2].map(|k| ((vhi[k] - cv[k]).div_euclid(be)).clamp(0, 7));
-        for bz in blo[2]..=bhi[2] {
-            for by in blo[1]..=bhi[1] {
-                for bx in blo[0]..=bhi[0] {
-                    let slot = brick_slot([bx as i32, by as i32, bz as i32]);
-                    let bv = [cv[0] + bx * be, cv[1] + by * be, cv[2] + bz * be];
-                    match chunk.brick(slot) {
-                        Brick::Uniform(AIR) => {}
-                        Brick::Uniform(m) if materials.is_liquid(*m) => {}
-                        Brick::Uniform(m) => {
-                            let bmin = [0, 1, 2].map(|k| bv[k].max(vlo[k]) as i32);
-                            let bmax = [0, 1, 2].map(|k| (bv[k] + be).min(vhi[k] + 1) as i32);
-                            if (0..3).all(|k| bmin[k] < bmax[k]) {
-                                raw.push((bmin, bmax, mat_props(*m)));
-                            }
-                        }
-                        full @ Brick::Full(_) => {
-                            extract_full_brick(
-                                full, bv, vlo, vhi, &materials, &mat_props, &mut raw,
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    };
-
-    let volume = (0..3).fold(1u128, |acc, k| {
-        acc.saturating_mul((i128::from(chi[k]) - i128::from(clo[k]) + 1) as u128)
-    });
-    if volume > 256 && volume > resident as u128 {
-        for cc in store.coords() {
-            let c = cc.0.map(i64::from);
-            if (0..3).any(|k| c[k] < clo[k] || c[k] > chi[k]) {
-                continue;
-            }
-            visit_chunk(cc);
-        }
-    } else {
-        for cx in clo[0]..=chi[0] {
-            for cy in clo[1]..=chi[1] {
-                for cz in clo[2]..=chi[2] {
-                    visit_chunk(ChunkCoord([cx as i32, cy as i32, cz as i32]));
-                }
-            }
-        }
-    }
-
-    merge_world_boxes_i32(&mut raw);
-    for (bmin, bmax, surface) in raw {
-        out.push(WorldBox {
-            min: bmin.map(|v| i64::from(v) * one),
-            max: bmax.map(|v| i64::from(v) * one),
-            surface,
-        });
-    }
-}
-
-/// Extracts greedy-merged solid sub-boxes from one `Brick::Full` inside `[vlo, vhi]`.
-fn extract_full_brick(
-    full: &Brick,
-    bv: [i64; 3],
-    vlo: [i64; 3],
-    vhi: [i64; 3],
-    materials: &svet_world::MaterialTable,
-    mat_props: &impl Fn(MaterialId) -> SurfaceProps,
-    raw: &mut Vec<RawWorldBox>,
-) {
-    let be = i64::from(BRICK_EDGE);
-    let elo = [0, 1, 2].map(|k| (vlo[k].max(bv[k]) - bv[k]) as u8);
-    let ehi = [0, 1, 2].map(|k| (vhi[k].min(bv[k] + be - 1) - bv[k]) as u8);
-    let mut mask = [0u8; 64];
-    let (mut fric_sum, mut rest_sum, mut hard_sum, mut ys_sum, mut ys_cnt, mut count) =
-        (0u32, 0u32, 0u64, 0u64, 0u32, 0u32);
-    full.for_each_solid_in(elo, ehi, |i, m| {
-        if materials.is_liquid(m) {
-            return;
-        }
-        let (lx, ly, lz) = (i % 8, (i / 8) % 8, i / 64);
-        mask[lz * 8 + ly] |= 1u8 << lx;
-        let sp = mat_props(m);
-        fric_sum += u32::from(sp.friction);
-        rest_sum += u32::from(sp.restitution);
-        hard_sum += u64::from(sp.hardness);
-        if sp.yield_strength > 0 {
-            ys_sum += u64::from(sp.yield_strength);
-            ys_cnt += 1;
-        }
-        count += 1;
-    });
-    if count == 0 {
-        return;
-    }
-    let surface = SurfaceProps {
-        friction: (fric_sum / count) as u8,
-        restitution: (rest_sum / count) as u8,
-        hardness: (hard_sum / u64::from(count)).clamp(1, u64::from(u16::MAX)) as u16,
-        yield_strength: if ys_cnt > 0 {
-            (ys_sum / u64::from(ys_cnt)).clamp(1, u64::from(u16::MAX)) as u16
-        } else {
-            0
-        },
-    };
-    let mut local_boxes = Vec::new();
-    greedy_merge_mask_8(&mut mask, [0, 0, 0], &mut local_boxes);
-    for [lo, hi] in local_boxes {
-        raw.push((
-            [0, 1, 2].map(|k| (bv[k] + i64::from(lo[k])) as i32),
-            [0, 1, 2].map(|k| (bv[k] + i64::from(hi[k])) as i32),
-            surface,
-        ));
-    }
-}
-
-/// Merges adjacent world boxes with matching surface properties along X, Y, Z.
-fn merge_world_boxes_i32(boxes: &mut Vec<RawWorldBox>) {
-    if boxes.len() <= 1 {
-        return;
-    }
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for axis in 0..3usize {
-            let (a1, a2) = ((axis + 1) % 3, (axis + 2) % 3);
-            boxes.sort_unstable_by_key(|b| (b.2, b.0[a1], b.1[a1], b.0[a2], b.1[a2], b.0[axis]));
-            let mut write = 0usize;
-            for read in 0..boxes.len() {
-                let cur = boxes[read];
-                if write > 0 {
-                    let prev = &mut boxes[write - 1];
-                    if prev.2 == cur.2
-                        && prev.0[a1] == cur.0[a1]
-                        && prev.1[a1] == cur.1[a1]
-                        && prev.0[a2] == cur.0[a2]
-                        && prev.1[a2] == cur.1[a2]
-                        && prev.1[axis] == cur.0[axis]
-                    {
-                        prev.1[axis] = cur.1[axis];
-                        changed = true;
-                        continue;
-                    }
-                }
-                boxes[write] = cur;
-                write += 1;
-            }
-            boxes.truncate(write);
-        }
-    }
-}
-
 /// Raw SAT output before manifold grouping and warm-start matching.
 #[derive(Clone, Debug)]
 pub(crate) struct RawContact {
@@ -475,6 +252,20 @@ fn sat_edge_axes(
     let min_cross = i128::from(Q30_ONE / 64);
     let min_cross2 = min_cross * min_cross;
     let need_edge_pen = best_face_pen > 2;
+    let q30_hi = i128::from(Q30_ONE + 8);
+    let q30_hi2 = q30_hi * q30_hi;
+    let max_coord = d[0]
+        .abs()
+        .max(d[1].abs())
+        .max(d[2].abs())
+        .max(a.half[0])
+        .max(a.half[1])
+        .max(a.half[2])
+        .max(b.half[0])
+        .max(b.half[1])
+        .max(b.half[2]);
+    let can_prune_deep = max_coord < (1 << 26);
+    let deep_floor = (i128::from(best_face_pen) + 16) * q30_hi;
     let dot_u = |ax: [i64; 3], v: [i128; 3]| -> i128 {
         i128::from(ax[0]) * v[0] + i128::from(ax[1]) * v[1] + i128::from(ax[2]) * v[2]
     };
@@ -502,6 +293,9 @@ fn sat_edge_axes(
                 return None;
             }
             if !need_edge_pen && dist_u + i128::from(Q30_ONE) < ra_u + rb_u {
+                continue;
+            }
+            if can_prune_deep && len2 <= q30_hi2 && ra_u + rb_u - dist_u > deep_floor {
                 continue;
             }
             let Some(axis) = normalize_vec_q30(raw) else {
@@ -709,7 +503,7 @@ fn clip_face_manifold(
         }
     }
 
-    reduce_contacts(&cands[..n_cands], normal)
+    reduce_contacts_8(&cands[..n_cands], normal)
 }
 
 /// Clips `input` against `dot(p - origin, plane_n) <= plane_d` (Sutherland-Hodgman).
@@ -773,51 +567,61 @@ fn clip_polygon_plane(
     count
 }
 
+/// Reduces up to 8 clipped-face contact points strictly on the stack.
+fn reduce_contacts_8(cands: &[ContactPoint], normal: [i64; 3]) -> ([ContactPoint; 4], usize) {
+    if cands.is_empty() {
+        return ([ContactPoint::default(); 4], 0);
+    }
+    let mut stack_buf = [ContactPoint::default(); 8];
+    let mut ulen = 0usize;
+    for &c in cands {
+        if let Some(existing) = stack_buf[..ulen]
+            .iter_mut()
+            .find(|u| dist2(u.point.0, c.point.0) <= 4)
+        {
+            if c.penetration > existing.penetration {
+                *existing = c;
+            }
+        } else {
+            stack_buf[ulen] = c;
+            ulen += 1;
+        }
+    }
+    select_spread_four(&stack_buf[..ulen], normal)
+}
+
 /// Reduces an arbitrary slice of candidate contact points to at most 4 well-spread points
-/// maximizing contact support area around the deepest penetration.
-pub(crate) fn reduce_contacts(
+/// maximizing contact support area around the deepest penetration, reusing `unique_scratch`
+/// when `cands.len() > 8` (`0` steady-state heap allocations).
+pub(crate) fn reduce_contacts_with_scratch(
     cands: &[ContactPoint],
     normal: [i64; 3],
+    unique_scratch: &mut Vec<ContactPoint>,
 ) -> ([ContactPoint; 4], usize) {
-    let mut out = [ContactPoint::default(); 4];
     if cands.is_empty() {
-        return (out, 0);
+        return ([ContactPoint::default(); 4], 0);
     }
-    // Zero-allocation stack path for the common <= 8 clipped-face candidates.
-    let mut stack_buf = [ContactPoint::default(); 8];
-    let mut heap_buf: Vec<ContactPoint> = Vec::new();
-    let unique: &[ContactPoint] = if cands.len() <= 8 {
-        let mut ulen = 0usize;
-        for &c in cands {
-            if let Some(existing) = stack_buf[..ulen]
-                .iter_mut()
-                .find(|u| dist2(u.point.0, c.point.0) <= 4)
-            {
-                if c.penetration > existing.penetration {
-                    *existing = c;
-                }
-            } else {
-                stack_buf[ulen] = c;
-                ulen += 1;
+    if cands.len() <= 8 {
+        return reduce_contacts_8(cands, normal);
+    }
+    unique_scratch.clear();
+    for &c in cands {
+        if let Some(existing) = unique_scratch
+            .iter_mut()
+            .find(|u| dist2(u.point.0, c.point.0) <= 4)
+        {
+            if c.penetration > existing.penetration {
+                *existing = c;
             }
+        } else {
+            unique_scratch.push(c);
         }
-        &stack_buf[..ulen]
-    } else {
-        heap_buf.reserve(cands.len());
-        for &c in cands {
-            if let Some(existing) = heap_buf
-                .iter_mut()
-                .find(|u| dist2(u.point.0, c.point.0) <= 4)
-            {
-                if c.penetration > existing.penetration {
-                    *existing = c;
-                }
-            } else {
-                heap_buf.push(c);
-            }
-        }
-        &heap_buf[..]
-    };
+    }
+    select_spread_four(unique_scratch, normal)
+}
+
+fn select_spread_four(unique: &[ContactPoint], normal: [i64; 3]) -> ([ContactPoint; 4], usize) {
+    let mut out = [ContactPoint::default(); 4];
     if unique.len() <= 4 {
         for (i, c) in unique.iter().enumerate() {
             out[i] = *c;
@@ -826,19 +630,19 @@ pub(crate) fn reduce_contacts(
     }
 
     // 1. Deepest point (deterministic tie-break by coordinates).
-    let i0 = (0..unique.len())
-        .max_by_key(|&i| (unique[i].penetration, unique[i].point.0))
-        .unwrap();
+    let Some(i0) = (0..unique.len()).max_by_key(|&i| (unique[i].penetration, unique[i].point.0))
+    else {
+        return (out, 0);
+    };
     // 2. Farthest point from i0.
-    let i1 = (0..unique.len())
-        .filter(|&i| i != i0)
-        .max_by_key(|&i| {
-            (
-                dist2(unique[i].point.0, unique[i0].point.0),
-                unique[i].point.0,
-            )
-        })
-        .unwrap();
+    let Some(i1) = (0..unique.len()).filter(|&i| i != i0).max_by_key(|&i| {
+        (
+            dist2(unique[i].point.0, unique[i0].point.0),
+            unique[i].point.0,
+        )
+    }) else {
+        return (out, 0);
+    };
     // 3. Point maximizing signed triangle area with (i0, i1) projected onto normal.
     let signed_area = |a: [i64; 3], b: [i64; 3], c: [i64; 3]| -> i128 {
         let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
@@ -851,7 +655,7 @@ pub(crate) fn reduce_contacts(
             Q30_SHIFT,
         )
     };
-    let i2 = (0..unique.len())
+    let Some(i2) = (0..unique.len())
         .filter(|&i| i != i0 && i != i1)
         .max_by_key(|&i| {
             (
@@ -859,7 +663,9 @@ pub(crate) fn reduce_contacts(
                 unique[i].point.0,
             )
         })
-        .unwrap();
+    else {
+        return (out, 0);
+    };
     let area012 = signed_area(unique[i0].point.0, unique[i1].point.0, unique[i2].point.0);
     // 4. Point maximizing quad area on the opposite side of triangle (i0, i1, i2).
     let quad_score = |p: [i64; 3]| -> i128 {
@@ -872,7 +678,7 @@ pub(crate) fn reduce_contacts(
             a.max(0) + b.max(0) + c.max(0)
         }
     };
-    let i3 = (0..unique.len())
+    let Some(i3) = (0..unique.len())
         .filter(|&i| i != i0 && i != i1 && i != i2)
         .max_by_key(|&i| {
             (
@@ -881,7 +687,9 @@ pub(crate) fn reduce_contacts(
                 unique[i].point.0,
             )
         })
-        .unwrap();
+    else {
+        return (out, 0);
+    };
 
     out[0] = unique[i0];
     out[1] = unique[i1];
@@ -984,106 +792,15 @@ pub(crate) fn warm_start_manifolds(prev: &[Manifold], next: &mut [Manifold]) {
     }
 }
 
-/// Generates world-vs-body manifolds for one dynamic body, merging coplanar world-box hits
-/// into at most 4 points per distinct contact normal direction.
-pub(crate) fn generate_world_manifolds(
-    world: &World,
-    body: &crate::solver::RigidBody,
-    rot: &Mat3Q30,
-    world_scratch: &mut Vec<WorldBox>,
-    out: &mut Vec<Manifold>,
-) {
-    if body.boxes.is_empty() {
-        return;
-    }
-    let mut total_min = [i64::MAX; 3];
-    let mut total_max = [i64::MIN; 3];
-    let mut obbs: Vec<(Obb, [i64; 3], [i64; 3])> = Vec::with_capacity(body.boxes.len());
-    for &lb in &body.boxes {
-        let obb = Obb::from_local(body.pos, rot, lb);
-        let (lo, hi) = obb.world_aabb();
-        for k in 0..3 {
-            total_min[k] = total_min[k].min(lo[k]);
-            total_max[k] = total_max[k].max(hi[k]);
-        }
-        obbs.push((obb, lo, hi));
-    }
-    collect_world_boxes(world, total_min, total_max, world_scratch);
-    if world_scratch.is_empty() {
-        return;
-    }
-
-    // Group raw contacts by similar normal direction.
-    struct Group {
-        normal: [i64; 3],
-        friction: u8,
-        restitution: u8,
-        eff_hardness: u16,
-        yield_strength: u16,
-        points: Vec<ContactPoint>,
-    }
-    let mut groups: Vec<Group> = Vec::new();
-    let cos_thresh = i128::from(Q30_ONE) * 252 / 256;
-
-    for (bi, (obb, olo, ohi)) in obbs.iter().enumerate() {
-        for (wi, wb) in world_scratch.iter().enumerate() {
-            if (0..3).any(|k| ohi[k] < wb.min[k] || olo[k] > wb.max[k]) {
-                continue;
-            }
-            let wobb = Obb::from_aabb(wb.min, wb.max);
-            let tag = ((bi as u64) << 12) ^ (wi as u64 + 1);
-            let Some(raw) = sat_obb_obb(&wobb, obb, tag) else {
-                continue;
-            };
-            let sp = wb.surface;
-            let fric = combine_friction(sp.friction, body.friction);
-            let rest =
-                combine_restitution(sp.restitution, sp.hardness, body.restitution, body.hardness);
-            let eff_h = effective_hardness(sp.hardness, body.hardness);
-            let ys = combine_yield(sp.yield_strength, body.fracture_strength);
-            if let Some(g) = groups
-                .iter_mut()
-                .find(|g| shr_round(dot64(g.normal, raw.normal), Q30_SHIFT) >= cos_thresh)
-            {
-                g.points.extend_from_slice(&raw.points[..raw.len]);
-            } else {
-                groups.push(Group {
-                    normal: raw.normal,
-                    friction: fric,
-                    restitution: rest,
-                    eff_hardness: eff_h,
-                    yield_strength: ys,
-                    points: raw.points[..raw.len].to_vec(),
-                });
-            }
-        }
-    }
-
-    for g in groups {
-        let (points, len) = reduce_contacts(&g.points, g.normal);
-        if len > 0 {
-            out.push(Manifold {
-                body_a: None,
-                body_b: body.id,
-                normal: g.normal,
-                friction: g.friction,
-                restitution: g.restitution,
-                eff_hardness: g.eff_hardness,
-                yield_strength: g.yield_strength,
-                points,
-                len,
-            });
-        }
-    }
-}
-
 /// Generates compound OBB-vs-OBB contact manifolds between two bodies (`body_a.id < body_b.id`),
-/// grouping coplanar sub-box hits into at most 4 points per distinct contact normal direction.
+/// grouping coplanar sub-box hits into at most 4 points per distinct contact normal direction
+/// using `scratch` (`0` steady-state heap allocations).
 pub(crate) fn generate_body_body_manifolds(
     body_a: &crate::solver::RigidBody,
     rot_a: &Mat3Q30,
     body_b: &crate::solver::RigidBody,
     rot_b: &Mat3Q30,
+    scratch: &mut NarrowphaseScratch,
     out: &mut Vec<Manifold>,
 ) {
     if body_a.boxes.is_empty() || body_b.boxes.is_empty() {
@@ -1091,79 +808,6 @@ pub(crate) fn generate_body_body_manifolds(
     }
     let eff_hardness = effective_hardness(body_a.hardness, body_b.hardness);
     let yield_strength = combine_yield(body_a.fracture_strength, body_b.fracture_strength);
-    // Zero-allocation fast path when both bodies are single-box (cuboids, crates, slabs).
-    if body_a.boxes.len() == 1 && body_b.boxes.len() == 1 {
-        let oa = Obb::from_local(body_a.pos, rot_a, body_a.boxes[0]);
-        let ob = Obb::from_local(body_b.pos, rot_b, body_b.boxes[0]);
-        if let Some(raw) = sat_obb_obb(&oa, &ob, 1) {
-            out.push(Manifold {
-                body_a: Some(body_a.id),
-                body_b: body_b.id,
-                normal: raw.normal,
-                friction: combine_friction(body_a.friction, body_b.friction),
-                restitution: combine_restitution(
-                    body_a.restitution,
-                    body_a.hardness,
-                    body_b.restitution,
-                    body_b.hardness,
-                ),
-                eff_hardness,
-                yield_strength,
-                points: raw.points,
-                len: raw.len,
-            });
-        }
-        return;
-    }
-    let obbs_a: Vec<(Obb, [i64; 3], [i64; 3])> = body_a
-        .boxes
-        .iter()
-        .map(|&lb| {
-            let obb = Obb::from_local(body_a.pos, rot_a, lb);
-            let (lo, hi) = obb.world_aabb();
-            (obb, lo, hi)
-        })
-        .collect();
-    let obbs_b: Vec<(Obb, [i64; 3], [i64; 3])> = body_b
-        .boxes
-        .iter()
-        .map(|&lb| {
-            let obb = Obb::from_local(body_b.pos, rot_b, lb);
-            let (lo, hi) = obb.world_aabb();
-            (obb, lo, hi)
-        })
-        .collect();
-
-    struct Group {
-        normal: [i64; 3],
-        points: Vec<ContactPoint>,
-    }
-    let mut groups: Vec<Group> = Vec::new();
-    let cos_thresh = i128::from(Q30_ONE) * 252 / 256;
-
-    for (ai, (oa, alo, ahi)) in obbs_a.iter().enumerate() {
-        for (bi, (ob, blo, bhi)) in obbs_b.iter().enumerate() {
-            if (0..3).any(|k| ahi[k] < blo[k] || alo[k] > bhi[k]) {
-                continue;
-            }
-            let tag = ((ai as u64) << 12) | (bi as u64 + 1);
-            let Some(raw) = sat_obb_obb(oa, ob, tag) else {
-                continue;
-            };
-            if let Some(g) = groups
-                .iter_mut()
-                .find(|g| shr_round(dot64(g.normal, raw.normal), Q30_SHIFT) >= cos_thresh)
-            {
-                g.points.extend_from_slice(&raw.points[..raw.len]);
-            } else {
-                groups.push(Group {
-                    normal: raw.normal,
-                    points: raw.points[..raw.len].to_vec(),
-                });
-            }
-        }
-    }
-
     let friction = combine_friction(body_a.friction, body_b.friction);
     let restitution = combine_restitution(
         body_a.restitution,
@@ -1171,13 +815,119 @@ pub(crate) fn generate_body_body_manifolds(
         body_b.restitution,
         body_b.hardness,
     );
-    for g in groups {
-        let (points, len) = reduce_contacts(&g.points, g.normal);
+    let single_a = body_a.boxes.len() == 1 && !scratch.force_compound_path;
+    let single_b = body_b.boxes.len() == 1 && !scratch.force_compound_path;
+
+    // Inline stack fast path when both bodies are 1-box shapes (`Debris` chips, cuboids, crates).
+    if single_a && single_b {
+        let oa = Obb::from_local(body_a.pos, rot_a, body_a.boxes[0]);
+        let ob = Obb::from_local(body_b.pos, rot_b, body_b.boxes[0]);
+        if let Some(raw) = sat_obb_obb(&oa, &ob, 1) {
+            let (points, len) = reduce_contacts_with_scratch(
+                &raw.points[..raw.len],
+                raw.normal,
+                &mut scratch.unique_pts,
+            );
+            if len > 0 {
+                out.push(Manifold {
+                    body_a: Some(body_a.id),
+                    body_b: body_b.id,
+                    normal: raw.normal,
+                    friction,
+                    restitution,
+                    eff_hardness,
+                    yield_strength,
+                    points,
+                    len,
+                });
+            }
+        }
+        return;
+    }
+
+    let mut stack_a = [(Obb::from_aabb([0; 3], [0; 3]), [0i64; 3], [0i64; 3]); 1];
+    let slice_a: &[(Obb, [i64; 3], [i64; 3])] = if single_a {
+        let obb = Obb::from_local(body_a.pos, rot_a, body_a.boxes[0]);
+        let (lo, hi) = obb.world_aabb();
+        stack_a[0] = (obb, lo, hi);
+        &stack_a
+    } else {
+        scratch.obbs_a.clear();
+        for &lb in &body_a.boxes {
+            let obb = Obb::from_local(body_a.pos, rot_a, lb);
+            let (lo, hi) = obb.world_aabb();
+            scratch.obbs_a.push((obb, lo, hi));
+        }
+        &scratch.obbs_a
+    };
+
+    let mut stack_b = [(Obb::from_aabb([0; 3], [0; 3]), [0i64; 3], [0i64; 3]); 1];
+    let slice_b: &[(Obb, [i64; 3], [i64; 3])] = if single_b {
+        let obb = Obb::from_local(body_b.pos, rot_b, body_b.boxes[0]);
+        let (lo, hi) = obb.world_aabb();
+        stack_b[0] = (obb, lo, hi);
+        &stack_b
+    } else {
+        scratch.obbs_b.clear();
+        for &lb in &body_b.boxes {
+            let obb = Obb::from_local(body_b.pos, rot_b, lb);
+            let (lo, hi) = obb.world_aabb();
+            scratch.obbs_b.push((obb, lo, hi));
+        }
+        &scratch.obbs_b
+    };
+
+    scratch.groups.clear();
+    scratch.tagged_pts.clear();
+    let cos_thresh = i128::from(Q30_ONE) * 252 / 256;
+
+    for (ai, (oa, alo, ahi)) in slice_a.iter().enumerate() {
+        for (bi, (ob, blo, bhi)) in slice_b.iter().enumerate() {
+            if (0..3).any(|k| ahi[k] < blo[k] || alo[k] > bhi[k]) {
+                continue;
+            }
+            let tag = ((ai as u64) << 12) | (bi as u64 + 1);
+            let Some(raw) = sat_obb_obb(oa, ob, tag) else {
+                continue;
+            };
+            let gi = if let Some(pos) = scratch
+                .groups
+                .iter()
+                .position(|g| shr_round(dot64(g.normal, raw.normal), Q30_SHIFT) >= cos_thresh)
+            {
+                pos
+            } else {
+                let idx = scratch.groups.len();
+                scratch.groups.push(GroupMeta {
+                    normal: raw.normal,
+                    friction,
+                    restitution,
+                    eff_hardness,
+                    yield_strength,
+                });
+                idx
+            };
+            for &pt in &raw.points[..raw.len] {
+                scratch.tagged_pts.push((gi as u32, pt));
+            }
+        }
+    }
+
+    for gi in 0..scratch.groups.len() {
+        let normal = scratch.groups[gi].normal;
+        scratch.group_pts.clear();
+        for &(tag_gi, pt) in &scratch.tagged_pts {
+            if tag_gi as usize == gi {
+                scratch.group_pts.push(pt);
+            }
+        }
+        let (points, len) =
+            reduce_contacts_with_scratch(&scratch.group_pts, normal, &mut scratch.unique_pts);
         if len > 0 {
             out.push(Manifold {
                 body_a: Some(body_a.id),
                 body_b: body_b.id,
-                normal: g.normal,
+                normal,
                 friction,
                 restitution,
                 eff_hardness,
