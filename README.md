@@ -13,7 +13,7 @@
 
 [Website](https://svetengine.com) · [Download](#try-it-now) · [itch.io](https://svetengine.itch.io/svet) · [Gallery](#gallery) · [Architecture](#architecture) · [Library](#use-it-as-a-library) · [Headless & Agents](#headless-editor--agent-cli) · [Docs](docs/development.md) · [@svet_voxel](https://x.com/svet_voxel)
 
-<img src="docs/images/banner.webp" alt="Morning panorama over grown voxel woods, conifer spires, valley mist and 4.1 km hills" width="100%">
+<img src="docs/images/nepal-tarn.webp" alt="1:1 Khumbu Himalayas Dingboche turquoise glacial tarn with moraine boulders, krummholz junipers and snow-draped Ama Dablam rising behind" width="100%">
 
 </div>
 
@@ -56,9 +56,6 @@ Keys: `WASD` + mouse fly (`Shift` 4x faster, `Shift+Ctrl` 32x turbo) · Left/Rig
 ### Outdoors, Himalayas, Tropical Atoll & Alpine Relief
 
 <table>
-<tr>
-<td colspan="2"><img src="docs/images/nepal-tarn.webp" alt="1:1 Khumbu Himalayas Dingboche turquoise glacial tarn with moraine boulders, krummholz junipers and snow-draped Ama Dablam rising behind" width="100%"><br><sub><b>1:1 Khumbu Himalayas &amp; Ama Dablam</b> — public-domain NASADEM relief spanning 5.2 km with 20 km toroidal far skirt, moraine boulders, krummholz junipers and turquoise tarn water (<code>--source nepal --shot tarn</code>).</sub></td>
-</tr>
 <tr>
 <td colspan="2"><img src="docs/images/mountains-lake.webp" alt="U-shaped alpine glacial valley at 09:30 with 1.5 km granite spires, couloir snow pockets, whorled subalpine conifer timberline and turquoise-to-sapphire lake reflections" width="100%"><br><sub><b>1.5 km alpine mountains &amp; glacial lake</b> — deterministic integer ridged peaks, couloir snow pockets, whorled subalpine conifer timberline and deep <code>LIQUID</code> lake reflections (<code>--source mountains --shot lake --time 09:30</code>).</sub></td>
 </tr>
