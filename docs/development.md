@@ -32,8 +32,8 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene as a child process via `svet-runtime::tester` and packs a report. |
 | [`dist/`](../dist) | What the tester archives ship beside the binaries, plus [`ITCH-PAGE.md`](../dist/ITCH-PAGE.md) showcase copy. |
 | [`site/`](../site) | Static Astro 5 website (`https://svetengine.com`, ADR-0147) and DigitalOcean App Platform spec in [`.do/app.yaml`](../.do/app.yaml). |
-| [`scripts/`](../scripts) | The repository gates (`check-*.mjs`), `sync-site.mjs`, the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
-| [`docs/`](.) | [Visual architecture](architecture.md), [the consumer guide](consumer-guide.md), [roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [profiling](profiling.md), [showcase script](showcase-script.md), [architecture reviews](reviews/), [annotated references](references/). |
+| [`scripts/`](../scripts) | The repository gates (`check-*.mjs`, `bugs.mjs`), `sync-site.mjs`, the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
+| [`docs/`](.) | [Visual architecture](architecture.md), [the consumer guide](consumer-guide.md), [roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [active bugs](bugs.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [profiling](profiling.md), [showcase script](showcase-script.md), [architecture reviews](reviews/), [annotated references](references/). |
 
 Further crates (Lua scripting, the network transport) are added one plan at a time; the
 roadmap names them.
@@ -111,7 +111,7 @@ cargo run --release -p flythrough -- --help                   # every flag
 [`docs/flythrough.md`](flythrough.md) has the keys, the gamepad, the flags and what the exit
 lines (`frames:` and the rest) mean; `flythrough --keys` prints the menu's whole tree. Walking
 (`G`), `BodyWorld` rigid-body physics, `Server::coarse` and structural collapse run on all
-bounded and streamed worlds; only the local `Run::coarse` HUD readout is bounded-only
+bounded and streamed worlds; only the local `Run::coarse` HUD/report readout is bounded-only
 (`--level`, `--source showcase`, `--room`).
 
 The tester build's launcher, `cargo run --release -p svet-tester`, opens a menu that runs the
@@ -230,6 +230,8 @@ report. The doc and tree gates are `scripts/check-*.mjs`; a `v*` tag builds the 
 ([`release.yml`](../.github/workflows/release.yml)). Two of them hold the API's shape:
 
 ```sh
+node scripts/bugs.mjs check                      # active bug ledger format, 8-line cap, cited paths and closed-plan orphans
+node scripts/bugs.mjs list --area svet-render    # active bugs filtered by crate/app area on demand
 node scripts/check-publish-hygiene.mjs           # crates.io/docs.rs manifest hygiene across all workspace crates
 node scripts/check-site.mjs                      # website pins, .astro line caps, .do/app.yaml and llms digest drift
 node scripts/sync-site.mjs                       # regenerate site/ engine-meta.json, media/, og-card.jpg, llms*.txt
@@ -303,11 +305,13 @@ Work is plan-driven. A design question becomes an ADR when there is a rejected a
 remembering ([`docs/adrs/`](adrs/README.md)), then a phased plan in
 [`docs/plans/`](plans/README.md), then code. Decisions are recorded once and cited by number; a
 closed plan moves to `docs/plans/done/` (and its readings log to `docs/plans/done/logs/`) via
-`node scripts/close-plan.mjs NNNN` (which rewrites relative links, drops the active-roster row
-and runs the four doc gates). The [changelog](../CHANGELOG.md) entry and the version
+`node scripts/close-plan.mjs NNNN` (which rewrites relative links, drops the active-roster row,
+deletes any `taken:plan:NNNN` stanzas from [`docs/bugs.md`](bugs.md), and runs the doc gates). The [changelog](../CHANGELOG.md) entry and the version
 bump are written at a release tag, from the plans closed since the last one. The
 milestones are in the [roadmap](roadmap.md), the budgets every plan states its numbers against
-in [`docs/nfr.md`](nfr.md), and parked ideas in the [backlog](backlog.md).
+in [`docs/nfr.md`](nfr.md), parked ideas in the [backlog](backlog.md), and active defects in
+[`docs/bugs.md`](bugs.md) (deleted on fix via `scripts/bugs.mjs fix` or `close-plan.mjs`;
+`git log -S BUG-NNNN -p docs/bugs.md` is the archive, ADR-0153).
 
 The engine is being built alongside a first consumer game, but **nothing under `crates/` names
 that game or any gameplay concept**. A game-specific need arrives as a requirement and is met

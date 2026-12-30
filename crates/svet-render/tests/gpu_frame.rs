@@ -744,11 +744,23 @@ fn the_pipeline_cache_pays_on_a_hardware_adapter() {
         device_on, high_performance_adapter, open_pipeline_cache_file, pipeline_cache_file,
         write_back_pipeline_cache,
     };
-    // SAFETY: set before this process loads a driver, on the test's only thread that reads
-    // the environment; nextest runs each test in a process of its own.
-    unsafe {
-        std::env::set_var("__GL_SHADER_DISK_CACHE", "0");
-        std::env::set_var("MESA_SHADER_CACHE_DISABLE", "true");
+    const CHILD_ENV: &str = "SVET_PIPELINE_CACHE_SOAK_CHILD";
+    if std::env::var_os(CHILD_ENV).is_none() {
+        let exe = std::env::current_exe().expect("test binary path");
+        let status = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "the_pipeline_cache_pays_on_a_hardware_adapter",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env(CHILD_ENV, "1")
+            .env("__GL_SHADER_DISK_CACHE", "0")
+            .env("MESA_SHADER_CACHE_DISABLE", "true")
+            .status()
+            .expect("spawn child test process");
+        assert!(status.success(), "child exited with {status}");
+        return;
     }
     let Some(adapter) = high_performance_adapter() else {
         return;

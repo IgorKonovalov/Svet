@@ -13,6 +13,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BUGS_REL, deleteBugsForPlan } from "./bugs.mjs";
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(SCRIPTS_DIR, "..");
@@ -143,6 +144,9 @@ export function runDocGates(root = REPO_ROOT) {
     ["check-index-rows.mjs --self-test", [join(SCRIPTS_DIR, "check-index-rows.mjs"), "--self-test"]],
     ["check-plan-size.mjs", [join(SCRIPTS_DIR, "check-plan-size.mjs"), ...rootArg]],
   ];
+  if (existsSync(join(root, BUGS_REL))) {
+    gates.push(["bugs.mjs check", [join(SCRIPTS_DIR, "bugs.mjs"), "check", ...rootArg]]);
+  }
   const failed = [];
   for (const [label, args] of gates) {
     const res = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8" });
@@ -243,6 +247,9 @@ export function closePlan(planNumber, { root = REPO_ROOT, skipChecks = false } =
     if (res.removed > 0) writeFileSync(readmePath, res.text, "utf8");
   }
 
+  // Auto-delete any `taken:plan:NNNN` bug stanzas in docs/bugs.md without preflight blockers.
+  const bugsRemoved = deleteBugsForPlan(root, planNumber);
+
   // Rewrite incoming links across every other markdown file in the tree.
   const movedTargets = new Set(moves.values());
   const updatedIncoming = [];
@@ -269,6 +276,7 @@ export function closePlan(planNumber, { root = REPO_ROOT, skipChecks = false } =
     outgoingChanged: outgoing.changed,
     logOutgoingChanged,
     rosterRemoved,
+    bugsRemoved,
     updatedIncoming,
     gates,
   };
@@ -306,6 +314,7 @@ function main(argv) {
     const res = closePlan(planNumber, { root, skipChecks });
     console.log(`close-plan: moved ${res.oldRel} -> ${res.newRel}`);
     if (res.logMoved) console.log(`close-plan: moved ${res.oldLogRel} -> ${res.newLogRel}`);
+    if (res.bugsRemoved.length) console.log(`close-plan: deleted fixed bug(s): ${res.bugsRemoved.join(", ")}`);
     console.log(`close-plan: outgoing links rewritten=${res.outgoingChanged}, roster rows removed=${res.rosterRemoved}, incoming files updated=${res.updatedIncoming.length}`);
     for (const f of res.updatedIncoming) console.log(`  updated ${f}`);
     if (!res.gates.ok) {

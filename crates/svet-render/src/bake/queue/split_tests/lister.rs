@@ -102,7 +102,7 @@ fn sliced_rig(n: i32, k: usize, count: u32, slice_ms: f64, masks: bool) -> Rig {
         let classes = rig.queue.classes(&rig.world.materials());
         for c in rig.world.store().coords() {
             let chunk = rig.world.store().get(c).expect("resident");
-            let chunk = chunk.read().expect("unpoisoned");
+            let chunk = chunk.read();
             let masks = ChunkMasks::of(&chunk, &classes);
             let m = PreparedMasks {
                 classes: classes.clone(),
@@ -831,7 +831,7 @@ fn active_ring_evicts_store_words_shells_and_sealed_and_bounds_4344_burst() {
     for x in 0..24 {
         let c = ChunkCoord([x, 0, 0]);
         if let Some(ch) = rig.world.store().get(c) {
-            let guard = ch.read().unwrap();
+            let guard = ch.read();
             prepared.push((c, prep.prepare(c, &guard)));
         }
     }

@@ -171,7 +171,12 @@ fn composite(
 const METER_MIN_LUM: f32 = 1.5258789e-5; // 2^-16
 
 fn meter_of(c: vec3<f32>, sky: bool) -> vec4<f32> {
-    let l = clamp(log2(max(luminance(c), METER_MIN_LUM)), -16.0, 16.0);
+    let non_fin = any((bitcast<vec3<u32>>(c) & vec3<u32>(0x7F800000u)) == vec3<u32>(0x7F800000u));
+    let y = luminance(c);
+    if (non_fin || (bitcast<u32>(y) & 0x7F800000u) == 0x7F800000u || !(y >= 0.0) || y > 1e30) {
+        return vec4<f32>(0.0);
+    }
+    let l = clamp(log2(max(y, METER_MIN_LUM)), -16.0, 16.0);
     return vec4<f32>(l, 1.0, select(0.0, 1.0, sky), 0.0);
 }
 
@@ -1103,7 +1108,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             c = apply_storm_curtain_and_bow(ray.o * vox_m, ray.d, t_scene_m, true, curt_open, ex, c);
         }
     }
-    let meter = meter_of(c / ex, !rec.found && !is_liq && !skirt_hit);
+    let meter = meter_of(c / max(ex, 1e-6), !rec.found && !is_liq && !skirt_hit);
     // Post-meter lightning flash (`ADR-0031`, `ADR-0134`): added strictly after `meter_of` so
     // `meter_tiles` and `AutoExposure` stay bit-identical. Forced sky flashes illuminate open
     // surfaces; 5-stage 3D bolts add localized inverse-square ground-contact `impact` radiance.
@@ -1156,7 +1161,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             }
         }
     }
-    c = apply_night_tint_sky(c, ex, ray.d, vec2<u32>(px), !rec.found && !is_liq && !skirt_hit);
+    c = scrub_non_finite3(apply_night_tint_sky(c, ex, ray.d, vec2<u32>(px), !rec.found && !is_liq && !skirt_hit));
     if (!HDR_TARGET) {
         c = display(c);
     }
@@ -1171,7 +1176,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         }
     }
     if (HDR_TARGET) {
-        c = clamp(c, vec3<f32>(0.0), vec3<f32>(65504.0));
+        c = clamp(scrub_non_finite3(c), vec3<f32>(0.0), vec3<f32>(65504.0));
     }
     textureStore(target_tex, px, vec4<f32>(c, 1.0));
     return meter;

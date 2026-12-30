@@ -83,12 +83,12 @@ pub mod layout {
         BRICK_VOXELS, CHUNK_BRICKS, CHUNK_EDGE_BRICKS, brick_of_slot, brick_slot,
         brick_slot_of_local, index_in_brick,
     };
-    pub use crate::store::ChunkStore;
     #[cfg(feature = "test-support")]
     pub use crate::store::StoreWriteGuard;
     pub use crate::store::{
         Bricks, Change, ChangeCursor, Changes, ChunkState, FeedCaps, FeedStats,
     };
+    pub use crate::store::{ChunkHandle, ChunkStore};
 }
 
 /// The level of detail: a chunk's mips (ADR-0003) and the far field's clip chunks (ADR-0028).
@@ -130,7 +130,7 @@ pub use raycast::{Face, Hit, Run};
 pub use shape::Shape;
 pub use source::{FnSource, MacroSurface, StampedSource, UniformSource, WorldSource};
 pub use stamp::{StampPolicy, demolish, reveal};
-pub use store::{World, WorldStats};
+pub use store::{ChunkHandle, World, WorldStats};
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
 pub use stream::{ShiftBench, ShiftRun};

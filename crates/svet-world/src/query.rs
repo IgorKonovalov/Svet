@@ -5,7 +5,7 @@ use crate::coords::{BRICK_EDGE, CHUNK_EDGE, ChunkCoord, VoxelCoord, brick_slot, 
 use crate::edit::EditError;
 use crate::material::{AIR, MaterialId};
 use crate::packed::box_words;
-use crate::store::{World, read};
+use crate::store::World;
 
 /// Work a region query did, for callers that measure it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -59,7 +59,7 @@ impl World {
                     let Some(chunk) = self.store.get(coord) else {
                         continue;
                     };
-                    let chunk = read(&chunk);
+                    let chunk = chunk.read();
                     let (vlo, vhi) = clip_box(c, ce, lo, hi);
                     let blo = vlo.map(|v| v.div_euclid(be));
                     let bhi = vhi.map(|v| v.div_euclid(be));
@@ -143,7 +143,7 @@ impl World {
                     let Some(chunk) = self.store.get(ChunkCoord(cc.map(|x| x as i32))) else {
                         continue;
                     };
-                    let chunk = read(&chunk);
+                    let chunk = chunk.read();
                     let (vlo, vhi) = clip_box(cc, ce, lo, hi);
                     let blo = vlo.map(|x| x.div_euclid(be));
                     let bhi = vhi.map(|x| x.div_euclid(be));

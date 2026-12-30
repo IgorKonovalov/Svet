@@ -119,7 +119,7 @@ fn the_carved_sphere_leaves_410_32_and_0_air_cells() {
         .unwrap();
     assert_eq!(r.changed_from, [(3, 4169)]);
     let chunk = world.store().get(ChunkCoord([0, 0, 0])).unwrap();
-    let mips = ChunkMips::build(&chunk.read().unwrap());
+    let mips = ChunkMips::build(&chunk.read());
     let air = |n: usize| cells(n).filter(|&c| mips.cell(n, c) == AIR).count();
     assert_eq!((air(1), air(2), air(3)), (410, 32, 0));
     // An air cell is exactly one whose voxels all lie in the sphere.

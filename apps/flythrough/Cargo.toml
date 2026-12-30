@@ -78,8 +78,8 @@ tracy-client-sys = { workspace = true, optional = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
-# Mach resident memory and rusage peak RSS on macOS (ADR-0130).
-[target.'cfg(target_os = "macos")'.dependencies]
+# Mach resident memory / rusage peak RSS on macOS (ADR-0130) and thread getrusage on Linux.
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [dev-dependencies]

@@ -2,37 +2,35 @@
 //! eviction, broadphase, persistent manifolds, connected-island sleeping and proxy snapshots
 //! (ADR-0127).
 
+pub(crate) mod scratch;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use svet_world::hash::Fnv1a;
 use svet_world::log::BodyHit;
 use svet_world::persist::SpillError;
 use svet_world::{
-    ChunkCoord, FIXED_ONE, Fixed3, MaterialId, MaterialTable, Prefab, VoxelCoord, World,
-    WorldWriter,
+    ChunkCoord, FIXED_ONE, Fixed3, MaterialTable, Prefab, VoxelCoord, World, WorldWriter,
 };
 
-use crate::broadphase::{SleepX, aabb_overlaps, find_pairs_active};
+use crate::broadphase::{
+    SleepX, aabb_overlaps, find_pairs_active, find_woken_pairs, sleep_x_window,
+};
 use crate::buckle::evaluate_buckling_and_overburden;
 use crate::carve::RubbleBurst;
 use crate::crush::{WorldCrushOutcome, evaluate_world_crushes};
-use crate::dynamics::prefab_voxel_counts;
-use crate::fracture::{ContactEvent, evaluate_contacts_and_fracture};
+use crate::fracture::{ContactEvent, MAX_CONTACT_EVENTS, evaluate_contacts_and_fracture};
 use crate::hydro::{HydroBodyState, WaterImpulse, WavePacketRing, step_body_hydro};
-use crate::island::{IslandScratch, evaluate_islands_active, wake_connected_aabbs};
-use crate::manifold::{
-    Manifold, WorldBox, generate_body_body_manifolds, generate_world_manifolds,
-    warm_start_manifolds,
-};
+use crate::island::{evaluate_islands_active, wake_connected_aabbs};
+use crate::manifold::world_boxes::generate_world_manifolds_in_store;
+use crate::manifold::{Manifold, generate_body_body_manifolds, warm_start_manifolds};
 use crate::paging::{PagedProps, page_in_chunk_in_world, page_out_chunk_in_world};
-use crate::proxy::PropProxy;
 use crate::raycast::raycast_bodies;
 use crate::shape::BodyShape;
 use crate::solver::{
-    RigidBody, SolverScratch, SolverSettings, SolverStats, apply_gravity_and_damping,
-    solve_manifolds_active,
+    RigidBody, SolverSettings, SolverStats, apply_gravity_and_damping, solve_manifolds_active,
 };
+use crate::world::scratch::PhysicsScratch;
 use crate::{BodyId, BodyKind};
 
 /// Maximum sleeping [`BodyKind::Debris`] bodies kept off-grid before the oldest sleeping
@@ -54,52 +52,39 @@ pub(crate) const MAX_BODY_BRICKS: usize = 3072;
 pub(crate) const MAX_BODY_SOLID_VOXELS: usize = MAX_BODY_BRICKS * 512;
 
 /// Maximum buffered [`RubbleBurst`]s kept before dropping new bursts when unread.
-const MAX_RUBBLE_BURSTS: usize = 4096;
-
-/// Reusable per-tick scratch buffers so `BodyWorld::step` allocates nothing in steady state.
-#[derive(Clone, Debug, Default)]
-struct StepScratch {
-    awake_order: Vec<usize>,
-    bp_pairs: Vec<(usize, usize)>,
-    next_manifolds: Vec<Manifold>,
-    wake_seeds: Vec<usize>,
-    world_boxes: Vec<WorldBox>,
-    active_pairs: Vec<(Option<usize>, usize)>,
-    solver: SolverScratch,
-    island: IslandScratch,
-}
+pub(crate) const MAX_RUBBLE_BURSTS: usize = 4096;
 
 /// Multi-body deterministic fixed-point rigid-body world.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct BodyWorld {
-    bodies: Vec<RigidBody>,
-    aabbs: Vec<([i64; 3], [i64; 3])>,
-    hydro: Vec<HydroBodyState>,
-    fracture_cooldown: Vec<u8>,
-    waves: WavePacketRing,
-    water_impulses: Vec<WaterImpulse>,
-    rubble_bursts: Vec<RubbleBurst>,
+    pub(crate) bodies: Vec<RigidBody>,
+    pub(crate) aabbs: Vec<([i64; 3], [i64; 3])>,
+    pub(crate) hydro: Vec<HydroBodyState>,
+    pub(crate) fracture_cooldown: Vec<u8>,
+    pub(crate) waves: WavePacketRing,
+    pub(crate) water_impulses: Vec<WaterImpulse>,
+    pub(crate) rubble_bursts: Vec<RubbleBurst>,
     pub(crate) contact_events: Vec<ContactEvent>,
-    manifolds: Vec<Manifold>,
+    pub(crate) manifolds: Vec<Manifold>,
     pub(crate) settings: SolverSettings,
     pub(crate) next_id: u32,
-    awake_count: usize,
+    pub(crate) awake_count: usize,
     /// Indices into `bodies` of all currently awake bodies, strictly ascending.
-    awake_indices: Vec<usize>,
+    pub(crate) awake_indices: Vec<usize>,
     /// Sleeping body X-intervals `(min_x, max_x, body_idx)`, sorted by `(min_x, id)`.
-    sleep_x: Vec<SleepX>,
+    pub(crate) sleep_x: Vec<SleepX>,
     /// Running prefix maximum of `sleep_x[k].1` for `O(log S)` broadphase interval pruning.
-    sleep_prefix_max_x: Vec<i64>,
+    pub(crate) sleep_prefix_max_x: Vec<i64>,
     /// Set whenever bodies are inserted, removed, woken, or put to sleep.
-    sleep_dirty: bool,
-    debris_lru: VecDeque<BodyId>,
+    pub(crate) sleep_dirty: bool,
+    pub(crate) debris_lru: VecDeque<BodyId>,
     pub(crate) pending_settle: Vec<BodyId>,
     pub(crate) prefabs: BTreeMap<BodyId, Arc<Prefab>>,
     /// Inclusive voxel bounds of the most recent world edit (`Dynamics::on_world_edit`), used as
     /// the deterministic hinge fulcrum when computing lateral toppling velocity on subsequent
     /// `Op::Detach` sub-bodies (ADR-0139).
     pub(crate) last_world_edit_aabb: Option<(VoxelCoord, VoxelCoord)>,
-    scratch: StepScratch,
+    pub(crate) scratch: PhysicsScratch,
 }
 
 impl Default for BodyWorld {
@@ -132,7 +117,7 @@ impl BodyWorld {
             pending_settle: Vec::new(),
             prefabs: BTreeMap::new(),
             last_world_edit_aabb: None,
-            scratch: StepScratch::default(),
+            scratch: PhysicsScratch::default(),
         }
     }
 
@@ -194,14 +179,13 @@ impl BodyWorld {
         pose: (Fixed3, [i32; 4]),
         vel: (Fixed3, [i32; 3]),
     ) -> bool {
-        if self.index_of(id).is_some() {
+        let Err(insert_at) = self.bodies.binary_search_by_key(&id, |b| b.id) else {
             return false;
-        }
+        };
         let mut body = RigidBody::from_shape(id, kind, prefab.id(), shape, pose.0, pose.1);
         body.lin_vel = vel.0;
         body.ang_vel = vel.1;
         let aabb = body.world_aabb();
-        let insert_at = self.bodies.binary_search_by_key(&id, |b| b.id).unwrap_err();
         self.bodies.insert(insert_at, body);
         self.aabbs.insert(insert_at, aabb);
         self.hydro.insert(insert_at, HydroBodyState::default());
@@ -223,14 +207,13 @@ impl BodyWorld {
         shape: &BodyShape,
         pose: (Fixed3, [i32; 4]),
     ) -> bool {
-        if self.index_of(id).is_some() {
+        let Err(insert_at) = self.bodies.binary_search_by_key(&id, |b| b.id) else {
             return false;
-        }
+        };
         let mut body = RigidBody::from_shape(id, kind, prefab.id(), shape, pose.0, pose.1);
         body.sleeping = true;
         body.sleep_ticks = self.settings.sleep_ticks;
         let aabb = body.world_aabb();
-        let insert_at = self.bodies.binary_search_by_key(&id, |b| b.id).unwrap_err();
         self.bodies.insert(insert_at, body);
         self.aabbs.insert(insert_at, aabb);
         self.hydro.insert(insert_at, HydroBodyState::default());
@@ -366,9 +349,16 @@ impl BodyWorld {
         }
     }
 
-    /// Fracture cooldown ticks remaining for body at index `idx`.
-    pub(crate) fn fracture_cooldown_at(&self, idx: usize) -> u8 {
-        self.fracture_cooldown[idx]
+    /// Appends one non-authoritative [`ContactEvent`], reserving `MAX_CONTACT_EVENTS` once so
+    /// steady colliding steps never reallocate the telemetry buffer.
+    pub(crate) fn push_contact_event(&mut self, ev: ContactEvent) {
+        if self.contact_events.len() < MAX_CONTACT_EVENTS {
+            if self.contact_events.capacity() < MAX_CONTACT_EVENTS {
+                self.contact_events
+                    .reserve_exact(MAX_CONTACT_EVENTS - self.contact_events.len());
+            }
+            self.contact_events.push(ev);
+        }
     }
 
     /// Sets the fracture cooldown ticks for body `id`.
@@ -480,18 +470,29 @@ impl BodyWorld {
     }
 
     /// Wakes every body whose AABB overlaps `[lo, hi]` (`Fixed3`) and transitively wakes any
-    /// sleeping bodies resting against them.
+    /// sleeping bodies resting against them via `sleep_x` / `sleep_prefix_max_x`.
     pub fn wake_aabb_fixed(&mut self, lo: [i64; 3], hi: [i64; 3]) {
-        let mut seeds = Vec::new();
-        for (i, &(blo, bhi)) in self.aabbs.iter().enumerate() {
-            if self.bodies[i].sleeping && aabb_overlaps(lo, hi, blo, bhi, 0) {
-                seeds.push(i);
+        if self.sleep_dirty {
+            self.rebuild_active_cache();
+        }
+        self.scratch.wake_seeds.clear();
+        let mut inspected = 0usize;
+        for &(_, smax_x, i) in sleep_x_window(&self.sleep_x, &self.sleep_prefix_max_x, lo[0], hi[0])
+        {
+            if smax_x < lo[0] || !self.bodies[i].sleeping {
+                continue;
+            }
+            inspected += 1;
+            let (blo, bhi) = self.aabbs[i];
+            if aabb_overlaps(lo, hi, blo, bhi, 0) {
+                self.scratch.wake_seeds.push(i);
             }
         }
-        if seeds.is_empty() {
+        if self.scratch.wake_seeds.is_empty() {
+            self.scratch.last_wake_candidates = inspected;
             return;
         }
-        wake_connected_aabbs(&mut self.bodies, &mut self.hydro, &self.aabbs, &seeds);
+        self.scratch.last_wake_candidates = inspected + self.run_indexed_wake();
         self.sync_awake_and_lru();
     }
 
@@ -501,36 +502,31 @@ impl BodyWorld {
             return;
         };
         if !self.bodies[idx].sleeping {
+            self.scratch.last_wake_candidates = 0;
             return;
         }
-        wake_connected_aabbs(&mut self.bodies, &mut self.hydro, &self.aabbs, &[idx]);
+        self.scratch.wake_seeds.clear();
+        self.scratch.wake_seeds.push(idx);
+        self.scratch.last_wake_candidates = self.run_indexed_wake();
         self.sync_awake_and_lru();
     }
 
-    /// Rebuilds the cached awake index list and sleeping X-interval table whenever sleep state
-    /// or body membership changed.
-    fn rebuild_active_cache(&mut self) {
-        self.awake_indices.clear();
-        self.sleep_x.clear();
-        for (i, b) in self.bodies.iter().enumerate() {
-            if b.sleeping {
-                let (lo, hi) = self.aabbs[i];
-                self.sleep_x.push((lo[0], hi[0], i));
-            } else {
-                self.awake_indices.push(i);
-            }
+    /// Runs `wake_connected_aabbs` over `self.scratch.wake_seeds` with a fresh `sleep_x` index.
+    fn run_indexed_wake(&mut self) -> usize {
+        if self.sleep_dirty {
+            self.rebuild_active_cache();
         }
-        self.awake_count = self.awake_indices.len();
-        self.sleep_x
-            .sort_unstable_by_key(|&(min_x, _, i)| (min_x, self.bodies[i].id));
-        self.sleep_prefix_max_x.clear();
-        self.sleep_prefix_max_x.reserve(self.sleep_x.len());
-        let mut running = i64::MIN;
-        for &(_, max_x, _) in &self.sleep_x {
-            running = running.max(max_x);
-            self.sleep_prefix_max_x.push(running);
-        }
-        self.sleep_dirty = false;
+        wake_connected_aabbs(
+            &mut self.bodies,
+            &mut self.hydro,
+            &self.aabbs,
+            &self.sleep_x,
+            &self.sleep_prefix_max_x,
+            &self.scratch.wake_seeds,
+            &mut self.scratch.wake_queue,
+            &mut self.scratch.woke_mask,
+            &mut self.scratch.woken_indices,
+        )
     }
 
     /// Advances active radial wave packets by one tick and wakes sleeping floating bodies whose
@@ -545,12 +541,7 @@ impl BodyWorld {
             &mut self.scratch.wake_seeds,
         );
         if !self.scratch.wake_seeds.is_empty() {
-            wake_connected_aabbs(
-                &mut self.bodies,
-                &mut self.hydro,
-                &self.aabbs,
-                &self.scratch.wake_seeds,
-            );
+            self.scratch.last_wake_candidates = self.run_indexed_wake();
             self.sync_awake_and_lru();
         }
     }
@@ -593,77 +584,13 @@ impl BodyWorld {
                 return (SolverStats::default(), WorldCrushOutcome::default());
             }
         }
+        self.ensure_step_capacity();
 
         // 1. Decrement fracture cooldowns, apply gravity/damping/hydrodynamics and refresh AABBs.
-        let mut active_bodies = self.apply_forces_and_cooldowns(world, has_liquid);
+        self.apply_forces_and_cooldowns(world, has_liquid);
 
-        // 2. Broadphase pairs (`O(A log A + A log S + K)`, ID-ordered; skips sleep-vs-sleep).
-        find_pairs_active(
-            &self.bodies,
-            &self.aabbs,
-            &self.awake_indices,
-            &self.sleep_x,
-            &self.sleep_prefix_max_x,
-            &mut self.scratch.awake_order,
-            &mut self.scratch.bp_pairs,
-        );
-
-        // 3. Narrowphase: body-body manifolds (waking sleeping bodies touched by awake ones)
-        //    and world manifolds for awake bodies.
-        self.scratch.next_manifolds.clear();
-        self.scratch.wake_seeds.clear();
-        for &(ia, ib) in &self.scratch.bp_pairs {
-            let before = self.scratch.next_manifolds.len();
-            generate_body_body_manifolds(
-                &self.bodies[ia],
-                &self.bodies[ia].rot_mat,
-                &self.bodies[ib],
-                &self.bodies[ib].rot_mat,
-                &mut self.scratch.next_manifolds,
-            );
-            if self.scratch.next_manifolds.len() > before {
-                if self.bodies[ia].sleeping {
-                    self.scratch.wake_seeds.push(ia);
-                }
-                if self.bodies[ib].sleeping {
-                    self.scratch.wake_seeds.push(ib);
-                }
-            }
-        }
-        if !self.scratch.wake_seeds.is_empty() {
-            active_bodies = self.wake_and_regenerate_body_manifolds(world, has_liquid);
-        }
-
-        for &i in &self.awake_indices {
-            let b = &self.bodies[i];
-            generate_world_manifolds(
-                world,
-                b,
-                &b.rot_mat,
-                &mut self.scratch.world_boxes,
-                &mut self.scratch.next_manifolds,
-            );
-        }
-
-        // Canonicalize manifold order for deterministic Sequential Impulses.
-        self.scratch
-            .next_manifolds
-            .sort_by_key(|m| (m.body_a.map_or(0, |id| id.0), m.body_b.0, m.normal));
-        warm_start_manifolds(&self.manifolds, &mut self.scratch.next_manifolds);
-
-        self.scratch.active_pairs.clear();
-        for m in &self.scratch.next_manifolds {
-            let slot_a = m.body_a.and_then(|id| {
-                self.awake_indices
-                    .binary_search_by_key(&id, |&bi| self.bodies[bi].id)
-                    .ok()
-            });
-            let slot_b = self
-                .awake_indices
-                .binary_search_by_key(&m.body_b, |&bi| self.bodies[bi].id)
-                .expect("manifold body_b is awake");
-            self.scratch.active_pairs.push((slot_a, slot_b));
-        }
+        // 2 & 3. Broadphase + narrowphase + transitive wake + warm-start manifold preparation.
+        let active_bodies = self.prepare_step_manifolds(world, has_liquid);
 
         // 4. Solve velocity + split-impulse position constraints and integrate poses (`O(active)`).
         let contacts_solved = solve_manifolds_active(
@@ -735,6 +662,11 @@ impl BodyWorld {
                 .is_some_and(|i| !bodies[i].sleeping);
             m.len > 0 && (a_awake || b_awake)
         });
+        let target_cap = self.scratch.next_manifolds.capacity();
+        self.manifolds.clear();
+        if self.manifolds.capacity() < target_cap {
+            self.manifolds.reserve_exact(target_cap);
+        }
         std::mem::swap(&mut self.manifolds, &mut self.scratch.next_manifolds);
 
         (
@@ -745,6 +677,88 @@ impl BodyWorld {
             },
             crush_outcome,
         )
+    }
+
+    /// Runs broadphase, body-body narrowphase (transitively waking touched sleeping stacks),
+    /// world narrowphase, canonical sorting, warm-starting and active-slot mapping.
+    fn prepare_step_manifolds(&mut self, world: &World, has_liquid: bool) -> usize {
+        find_pairs_active(
+            &self.bodies,
+            &self.aabbs,
+            &self.awake_indices,
+            &self.sleep_x,
+            &self.sleep_prefix_max_x,
+            &mut self.scratch.awake_order,
+            &mut self.scratch.bp_pairs,
+        );
+
+        let mut active_bodies = self.awake_indices.len();
+        self.scratch.next_manifolds.clear();
+        self.scratch.wake_seeds.clear();
+        for p in 0..self.scratch.bp_pairs.len() {
+            let (ia, ib) = self.scratch.bp_pairs[p];
+            let before = self.scratch.next_manifolds.len();
+            generate_body_body_manifolds(
+                &self.bodies[ia],
+                &self.bodies[ia].rot_mat,
+                &self.bodies[ib],
+                &self.bodies[ib].rot_mat,
+                &mut self.scratch.narrow,
+                &mut self.scratch.next_manifolds,
+            );
+            if self.scratch.next_manifolds.len() > before {
+                if self.bodies[ia].sleeping {
+                    self.scratch.wake_seeds.push(ia);
+                }
+                if self.bodies[ib].sleeping {
+                    self.scratch.wake_seeds.push(ib);
+                }
+            }
+        }
+        if !self.scratch.wake_seeds.is_empty() {
+            active_bodies = self.wake_and_regenerate_body_manifolds(world, has_liquid);
+        }
+
+        {
+            let store = world.store();
+            let materials = world.materials();
+            for &i in &self.awake_indices {
+                let b = &self.bodies[i];
+                generate_world_manifolds_in_store(
+                    store,
+                    &materials,
+                    b,
+                    &b.rot_mat,
+                    Some(self.aabbs[i]),
+                    &mut self.scratch.narrow,
+                    &mut self.scratch.next_manifolds,
+                );
+            }
+        }
+
+        self.scratch
+            .next_manifolds
+            .sort_unstable_by_key(|m| (m.body_a.map_or(0, |id| id.0), m.body_b.0, m.normal));
+        warm_start_manifolds(&self.manifolds, &mut self.scratch.next_manifolds);
+
+        self.scratch.active_pairs.clear();
+        for m in &mut self.scratch.next_manifolds {
+            let slot_a = m.body_a.and_then(|id| {
+                self.awake_indices
+                    .binary_search_by_key(&id, |&bi| self.bodies[bi].id)
+                    .ok()
+            });
+            if let Ok(slot_b) = self
+                .awake_indices
+                .binary_search_by_key(&m.body_b, |&bi| self.bodies[bi].id)
+            {
+                self.scratch.active_pairs.push((slot_a, slot_b));
+            } else {
+                m.len = 0;
+                self.scratch.active_pairs.push((None, 0));
+            }
+        }
+        active_bodies
     }
 
     /// Decrements fracture cooldowns, integrates external forces (gravity, damping, liquid
@@ -780,6 +794,7 @@ impl BodyWorld {
     /// Emits `ContactEvent`s and runs capped impact fracture plus mid-topple flexural shaft
     /// buckling and bridging/overburden comminution (ADR-0137, ADR-0144); returns
     /// `Some(SolverStats)` to finish the tick early when at least one body split.
+    #[inline(never)]
     fn run_post_solve_fracture(
         &mut self,
         world: &World,
@@ -800,6 +815,11 @@ impl BodyWorld {
             let b_ok = bodies.binary_search_by_key(&m.body_b, |b| b.id).is_ok();
             a_ok && b_ok
         });
+        let target_cap = self.scratch.next_manifolds.capacity();
+        self.manifolds.clear();
+        if self.manifolds.capacity() < target_cap {
+            self.manifolds.reserve_exact(target_cap);
+        }
         std::mem::swap(&mut self.manifolds, &mut self.scratch.next_manifolds);
         self.rebuild_active_cache();
         Some(SolverStats {
@@ -809,51 +829,60 @@ impl BodyWorld {
         })
     }
 
-    /// Transitively wakes sleeping stacks hit by awake bodies, applies gravity (and hydrodynamics
-    /// on liquid worlds) to newly woken bodies, and regenerates body-body manifolds for the
-    /// expanded awake set.
+    /// Transitively wakes sleeping stacks hit by awake bodies via `sleep_x`, applies gravity
+    /// (and hydrodynamics on liquid worlds) to newly woken bodies, and appends body-body
+    /// manifolds incrementally for newly woken pairs (`W x W` and `W x S_1`).
+    #[inline(never)]
     fn wake_and_regenerate_body_manifolds(&mut self, world: &World, has_liquid: bool) -> usize {
-        let was_sleeping: Vec<bool> = self.bodies.iter().map(|b| b.sleeping).collect();
-        wake_connected_aabbs(
-            &mut self.bodies,
-            &mut self.hydro,
-            &self.aabbs,
-            &self.scratch.wake_seeds,
-        );
-        for (i, b) in self.bodies.iter_mut().enumerate() {
-            if was_sleeping[i] && !b.sleeping {
-                if has_liquid {
-                    step_body_hydro(
-                        world,
-                        b,
-                        &mut self.hydro[i],
-                        &self.settings,
-                        &mut self.waves,
-                        &mut self.water_impulses,
-                    );
-                } else {
-                    apply_gravity_and_damping(b, &self.settings);
-                }
+        self.scratch.last_wake_candidates = self.run_indexed_wake();
+        for wi in 0..self.scratch.woken_indices.len() {
+            let i = self.scratch.woken_indices[wi];
+            if has_liquid {
+                step_body_hydro(
+                    world,
+                    &mut self.bodies[i],
+                    &mut self.hydro[i],
+                    &self.settings,
+                    &mut self.waves,
+                    &mut self.water_impulses,
+                );
+            } else {
+                apply_gravity_and_damping(&mut self.bodies[i], &self.settings);
             }
         }
         self.sync_awake_and_lru();
         self.rebuild_active_cache();
-        find_pairs_active(
-            &self.bodies,
-            &self.aabbs,
-            &self.awake_indices,
-            &self.sleep_x,
-            &self.sleep_prefix_max_x,
-            &mut self.scratch.awake_order,
-            &mut self.scratch.bp_pairs,
-        );
-        self.scratch.next_manifolds.clear();
-        for &(ia, ib) in &self.scratch.bp_pairs {
+
+        if self.scratch.force_full_wake_rebuild {
+            find_pairs_active(
+                &self.bodies,
+                &self.aabbs,
+                &self.awake_indices,
+                &self.sleep_x,
+                &self.sleep_prefix_max_x,
+                &mut self.scratch.awake_order,
+                &mut self.scratch.bp_pairs,
+            );
+            self.scratch.next_manifolds.clear();
+        } else {
+            find_woken_pairs(
+                &self.bodies,
+                &self.aabbs,
+                &self.scratch.woken_indices,
+                &self.sleep_x,
+                &self.sleep_prefix_max_x,
+                &mut self.scratch.awake_order,
+                &mut self.scratch.bp_pairs,
+            );
+        }
+        for p in 0..self.scratch.bp_pairs.len() {
+            let (ia, ib) = self.scratch.bp_pairs[p];
             generate_body_body_manifolds(
                 &self.bodies[ia],
                 &self.bodies[ia].rot_mat,
                 &self.bodies[ib],
                 &self.bodies[ib].rot_mat,
+                &mut self.scratch.narrow,
                 &mut self.scratch.next_manifolds,
             );
         }
@@ -862,6 +891,7 @@ impl BodyWorld {
 
     /// Pushes newly slept `Debris` bodies onto the bounded 128-body LRU ring and queues excess
     /// entries for `Settle`.
+    #[inline(never)]
     fn record_newly_slept_debris(&mut self) {
         for i in 0..self.scratch.island.newly_slept.len() {
             let id = self.scratch.island.newly_slept[i];
@@ -884,83 +914,6 @@ impl BodyWorld {
         self.sync_awake_and_lru();
     }
 
-    /// Builds a [`PropProxy`] snapshot of all currently sleeping [`BodyKind::Prop`] bodies.
-    pub fn prop_proxy(&self) -> PropProxy {
-        PropProxy::from_bodies(&self.bodies)
-    }
-
-    /// Total solid voxels carried across all live rigid bodies, keyed by material.
-    pub fn voxel_census(&self) -> BTreeMap<MaterialId, u64> {
-        let mut counts = BTreeMap::new();
-        for p in self.prefabs.values() {
-            for (m, n) in prefab_voxel_counts(p) {
-                *counts.entry(m).or_insert(0) += u64::from(n);
-            }
-        }
-        counts
-    }
-
-    /// Deterministic FNV-1a hash of the entire rigid-body state (bodies, poses, velocities,
-    /// sleep flags, debris LRU and pending-settle queue).
-    pub fn state_hash(&self) -> u64 {
-        let mut h = Fnv1a::default();
-        h.write(&(self.bodies.len() as u64).to_le_bytes());
-        for b in &self.bodies {
-            h.write(&b.id.0.to_le_bytes());
-            h.write(&[match b.kind {
-                BodyKind::Prop => 0,
-                BodyKind::Debris => 1,
-            }]);
-            h.write(&b.prefab_id.to_le_bytes());
-            for c in b.pos.0 {
-                h.write(&c.to_le_bytes());
-            }
-            for q in b.rot_q30 {
-                h.write(&q.to_le_bytes());
-            }
-            for v in b.lin_vel.0 {
-                h.write(&v.to_le_bytes());
-            }
-            for w in b.ang_vel {
-                h.write(&w.to_le_bytes());
-            }
-            h.write(&[u8::from(b.sleeping)]);
-            h.write(&b.sleep_ticks.to_le_bytes());
-        }
-        h.write(&(self.debris_lru.len() as u64).to_le_bytes());
-        for &id in &self.debris_lru {
-            h.write(&id.0.to_le_bytes());
-        }
-        h.write(&(self.pending_settle.len() as u64).to_le_bytes());
-        for &id in &self.pending_settle {
-            h.write(&id.0.to_le_bytes());
-        }
-        if self
-            .hydro
-            .iter()
-            .any(|hs| hs.in_liquid || hs.lin_rem_q8 != [0; 3] || hs.ang_rem_q8 != [0; 3])
-        {
-            h.write(&0x4859_4452_4f31_u64.to_le_bytes());
-            for hs in &self.hydro {
-                h.write(&[u8::from(hs.in_liquid), u8::from(hs.hydro_calm)]);
-                for r in hs.lin_rem_q8 {
-                    h.write(&r.to_le_bytes());
-                }
-                for r in hs.ang_rem_q8 {
-                    h.write(&r.to_le_bytes());
-                }
-            }
-        }
-        if self.fracture_cooldown.iter().any(|&c| c > 0) {
-            h.write(&0x4652_4143_5f43_4431_u64.to_le_bytes());
-            for &c in &self.fracture_cooldown {
-                h.write(&[c]);
-            }
-        }
-        self.waves.hash_into(&mut h);
-        h.finish()
-    }
-
     pub(crate) fn index_of(&self, id: BodyId) -> Option<usize> {
         self.bodies.binary_search_by_key(&id, |b| b.id).ok()
     }
@@ -975,28 +928,5 @@ impl BodyWorld {
                 .ok()
                 .is_some_and(|i| bodies[i].sleeping && bodies[i].kind == BodyKind::Debris)
         });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rubble_bursts_capped_without_draining() {
-        let mut bw = BodyWorld::new(SolverSettings::default());
-        for i in 0..4200u32 {
-            bw.push_rubble_burst(RubbleBurst {
-                pos: Fixed3([0; 3]),
-                base_vel: Fixed3([0; 3]),
-                radius_fixed: 0,
-                full_voxel: false,
-                seed: i,
-                counts: vec![(1, 1)],
-            });
-        }
-        let drained = bw.drain_rubble_bursts();
-        assert_eq!(drained.len(), MAX_RUBBLE_BURSTS);
-        assert!(bw.drain_rubble_bursts().is_empty());
     }
 }

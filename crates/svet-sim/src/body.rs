@@ -4,8 +4,6 @@
 //! Units are fixed point, 1/256 voxel; voxel `v` spans `[256 v, 256 v + 256)`. Squares are
 //! taken in `i128`, so no product overflows for any position a `svet-world` coordinate can name.
 
-use std::sync::{PoisonError, RwLock, RwLockReadGuard};
-
 use svet_world::fixed::isqrt;
 use svet_world::packed::PackedClass;
 use svet_world::{
@@ -393,10 +391,6 @@ fn extend(lo0: [i64; 3], hi0: [i64; 3], delta: [i64; 3]) -> ([i64; 3], [i64; 3])
     (lo, hi)
 }
 
-fn read<T>(l: &RwLock<T>) -> RwLockReadGuard<'_, T> {
-    l.read().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// The solid boxes meeting the half-open fixed-point region `[lo, hi)`, in ascending chunk,
 /// brick and voxel order. A `Uniform` solid brick is one box covering the whole brick, read
 /// without touching a voxel array; a `Full` brick yields its non-air voxels inside the region
@@ -444,7 +438,7 @@ fn collect_into(
         let Some(chunk) = store.get(coord) else {
             return;
         };
-        let chunk = read(&chunk);
+        let chunk = chunk.read();
         let c = coord.0.map(i64::from);
         let cv = c.map(|v| v * ce);
         let blo = [0, 1, 2].map(|k| (vlo[k].max(cv[k]) - cv[k]) / be);
@@ -715,7 +709,7 @@ pub(crate) fn liquid_submergence(world: &World, body: &Body) -> Option<LiquidCon
                 let Some(chunk) = store.get(ChunkCoord([cx as i32, cy as i32, cz as i32])) else {
                     continue;
                 };
-                let chunk = read(&chunk);
+                let chunk = chunk.read();
                 let cv = [cx * ce, cy * ce, cz * ce];
                 let blo = [0, 1, 2].map(|k| (vlo[k].max(cv[k]) - cv[k]) / be);
                 let bhi = [0, 1, 2].map(|k| (vhi[k].min(cv[k] + ce - 1) - cv[k]) / be);

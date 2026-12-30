@@ -563,7 +563,10 @@ fn lookup_walk(v: vec3<i32>, coarse: bool, brick_coarse: bool) -> Cell {
         return Cell(0, entry & MATERIAL_MASK, ABSENT, 0u, brick, false);
     }
     if (brick_coarse && (entry & TRANSLUCENT_BIT) == 0u && !walk.brick_absorb) {
-        let mat = select(0u, brick_first_material(entry), march_material);
+        var mat = 0u;
+        if (march_material) {
+            mat = brick_first_material(entry);
+        }
         return Cell(0, mat, ABSENT, 0u, 8 * cell, false);
     }
     let unit = entry & UNIT_MASK;
@@ -1061,7 +1064,9 @@ fn surface_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> {
     if (w >= 1.0) {
         return g;
     }
-    return normalize(mix(nf, g, w));
+    let m = mix(nf, g, w);
+    let l2 = dot(m, m);
+    return select(nf, m * inverseSqrt(max(l2, 1e-12)), l2 > 1e-12);
 }
 
 // The direction the shadow ray of a voxel-walk hit `h` leaves along: its entry face's normal:

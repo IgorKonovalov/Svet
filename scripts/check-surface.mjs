@@ -65,14 +65,14 @@ const PINS = {
   // 0
   "svet": [
   ],
-  // 97
+  // 98
   "svet-world": [
     "AIR", "Anchors", "BRICK_EDGE", "BodyStepResult", "CHUNK_EDGE", "CarveBodyResult",
-    "CellChange", "CellCoord", "ChunkCoord", "ChunkExtent", "CoarseCell", "CoarseGrid",
-    "DetachResult", "DropResult", "Dynamics", "EditError", "EditOp", "EditResult", "FIXED_ONE",
-    "Face", "Field", "Fixed3", "FnSource", "Hit", "InputLog", "LiquidOptics", "LoadCell",
-    "LoadGraph", "LogFile", "MAX_HYDROSTATIC_FLOOD", "MAX_MATERIALS", "MacroSurface", "Material",
-    "MaterialFlags", "MaterialId", "MaterialTable", "Mode", "Op", "OpLog", "OpResult",
+    "CellChange", "CellCoord", "ChunkCoord", "ChunkExtent", "ChunkHandle", "CoarseCell",
+    "CoarseGrid", "DetachResult", "DropResult", "Dynamics", "EditError", "EditOp", "EditResult",
+    "FIXED_ONE", "Face", "Field", "Fixed3", "FnSource", "Hit", "InputLog", "LiquidOptics",
+    "LoadCell", "LoadGraph", "LogFile", "MAX_HYDROSTATIC_FLOOD", "MAX_MATERIALS", "MacroSurface",
+    "Material", "MaterialFlags", "MaterialId", "MaterialTable", "Mode", "Op", "OpLog", "OpResult",
     "PileResult", "Prefab", "PrefabRegistry", "QueryStats", "Region", "RemoveResult", "Residency",
     "Rot", "Run", "SettleResult", "Shape", "ShearFailure", "SpawnBodyResult", "StampPolicy",
     "StampedSource", "StreamConfig", "StreamError", "StreamEvents", "Streamer", "StressSettings",

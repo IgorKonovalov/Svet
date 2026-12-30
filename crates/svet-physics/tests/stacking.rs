@@ -394,3 +394,271 @@ fn sleeping_prop_blocks_sim_sweep_walkable_and_audio_occlusion() {
         "sleeping Prop must occlude audio ray: {prop_occ:?}"
     );
 }
+
+fn setup_mixed_narrowphase_scene() -> (World, BodyWorld) {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2200,
+        friction: 170,
+        restitution: 18,
+        compressive_strength: 16_000,
+        tensile_strength: 16_000,
+        ..Material::named("stone")
+    });
+    let tile = table.push(Material {
+        density: 2000,
+        friction: 150,
+        restitution: 22,
+        compressive_strength: 16_000,
+        tensile_strength: 16_000,
+        ..Material::named("tile")
+    });
+
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 1]),
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if z < 8 {
+                if x < 32 && (x + y) % 2 == 0 {
+                    tile
+                } else {
+                    stone
+                }
+            } else if z == 8 && (14..22).contains(&x) && (18..34).contains(&y) {
+                tile
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+
+    let l_beam = Arc::new(Prefab::from_fn([12, 12, 4], |[x, y, _z]| {
+        Some(if x < 5 || y < 5 { stone } else { AIR })
+    }));
+    let u_frame = Arc::new(Prefab::from_fn([16, 12, 4], |[x, y, _z]| {
+        Some(if !(4..12).contains(&x) || y < 4 {
+            stone
+        } else {
+            AIR
+        })
+    }));
+    let t_beam = Arc::new(Prefab::from_fn([14, 12, 4], |[x, y, _z]| {
+        Some(if y < 4 || (5..9).contains(&x) {
+            tile
+        } else {
+            AIR
+        })
+    }));
+    let chip_6 = Arc::new(Prefab::new([6, 6, 6], vec![stone; 216], None));
+    let chip_8x4 = Arc::new(Prefab::new([8, 6, 4], vec![tile; 192], None));
+    let wide_slab = Arc::new(Prefab::new([14, 14, 4], vec![stone; 14 * 14 * 4], None));
+
+    let mut base = BodyWorld::new(SolverSettings {
+        sleep_ticks: 60,
+        ..SolverSettings::default()
+    });
+    let mats = world.materials();
+    let tilt_x = quat_q30_from_axis_angle([1, 0, 0], 1800);
+    let tilt_y = quat_q30_from_axis_angle([0, 1, 0], -2100);
+    let spawns = [
+        (
+            1,
+            BodyKind::Prop,
+            &u_frame,
+            [22, 26, 10],
+            -2,
+            tilt_x,
+            [10, -6, -4],
+        ),
+        (
+            2,
+            BodyKind::Prop,
+            &l_beam,
+            [24, 25, 14],
+            -4,
+            tilt_y,
+            [-8, 6, -4],
+        ),
+        (
+            3,
+            BodyKind::Prop,
+            &t_beam,
+            [24, 26, 18],
+            -6,
+            QUAT_Q30_IDENTITY,
+            [6, 4, -4],
+        ),
+        (
+            4,
+            BodyKind::Debris,
+            &chip_6,
+            [29, 26, 13],
+            -3,
+            tilt_x,
+            [-12, 5, -4],
+        ),
+        (
+            5,
+            BodyKind::Prop,
+            &wide_slab,
+            [46, 26, 10],
+            -2,
+            QUAT_Q30_IDENTITY,
+            [8, -4, -4],
+        ),
+        (
+            6,
+            BodyKind::Debris,
+            &chip_6,
+            [45, 26, 15],
+            -4,
+            tilt_y,
+            [-6, 8, -4],
+        ),
+        (
+            7,
+            BodyKind::Debris,
+            &chip_8x4,
+            [46, 26, 20],
+            -6,
+            tilt_x,
+            [5, -7, -4],
+        ),
+        (
+            8,
+            BodyKind::Debris,
+            &chip_8x4,
+            [51, 26, 14],
+            -3,
+            QUAT_Q30_IDENTITY,
+            [-10, 4, -4],
+        ),
+    ];
+    for (id, kind, p, [x, y, z], dz, rot, vel) in spawns {
+        let pos = Fixed3([x * FIXED_ONE, y * FIXED_ONE, z * FIXED_ONE + dz]);
+        assert!(base.spawn_with_id(
+            svet_physics::BodyId(id),
+            kind,
+            Arc::clone(p),
+            &mats,
+            (pos, rot),
+            (Fixed3(vel), [0; 3]),
+        ));
+    }
+    drop(mats);
+    (world, base)
+}
+
+/// Plan 0219 Phase 1 done-when: stepping a mixed cluster of multi-box compound `Prop`s (L-beam,
+/// U-frame, T-beam) and 1-box `Debris` / `Prop` blocks over `Brick::Uniform` + `Brick::Full`
+/// terrain produces bit-identical `Manifold` contact points, penetrations and warm-started
+/// normal/tangent impulses against both cold per-tick scratch and the forced multi-box compound
+/// narrowphase path, while keeping every `PhysicsScratch` vector capacity constant (`0` growth)
+/// after tick 1.
+#[test]
+fn mixed_compound_props_and_single_box_debris_match_general_narrowphase_with_zero_scratch_growth() {
+    let (world, base) = setup_mixed_narrowphase_scene();
+
+    // Verify mix of multi-box Props and 1-box Debris/Props.
+    assert!(base.get(svet_physics::BodyId(1)).unwrap().boxes.len() >= 3);
+    assert!(base.get(svet_physics::BodyId(2)).unwrap().boxes.len() >= 2);
+    assert!(base.get(svet_physics::BodyId(3)).unwrap().boxes.len() >= 2);
+    assert_eq!(base.get(svet_physics::BodyId(4)).unwrap().boxes.len(), 1);
+    assert_eq!(base.get(svet_physics::BodyId(5)).unwrap().boxes.len(), 1);
+    assert_eq!(base.get(svet_physics::BodyId(6)).unwrap().boxes.len(), 1);
+
+    let mut bw_fast_warm = base.clone();
+    let mut bw_fast_cold = base.clone();
+    let mut bw_compound_cold = base;
+    bw_compound_cold.set_force_compound_narrowphase(true);
+
+    // Tick 1: warm up PhysicsScratch on the fully engaged mixed cluster.
+    bw_fast_cold.reset_physics_scratch();
+    bw_compound_cold.reset_physics_scratch();
+    let stats_1 = bw_fast_warm.step(&world);
+    assert_eq!(stats_1, bw_fast_cold.step(&world));
+    assert_eq!(stats_1, bw_compound_cold.step(&world));
+    assert_eq!(stats_1.active_bodies, 8);
+    assert!(
+        bw_fast_warm.manifolds().len() >= 8,
+        "tick 1 must engage world, 1-box and compound manifolds, got {}",
+        bw_fast_warm.manifolds().len()
+    );
+    assert_eq!(bw_fast_warm.manifolds(), bw_fast_cold.manifolds());
+    assert_eq!(bw_fast_warm.manifolds(), bw_compound_cold.manifolds());
+    assert_eq!(bw_fast_warm.bodies(), bw_compound_cold.bodies());
+
+    let caps_tick_1 = bw_fast_warm.physics_scratch_capacities();
+    let bytes_tick_1 = bw_fast_warm.physics_scratch_bytes();
+    assert!(
+        bytes_tick_1 > 0 && bytes_tick_1 < 256 * 1024,
+        "expected bounded warm PhysicsScratch (< 256 KiB), got {bytes_tick_1} B"
+    );
+
+    let mut saw_debris_warm_impulse = false;
+    let mut saw_compound_warm_impulse = false;
+    let mut saw_tangent_impulse = false;
+
+    for tick in 2..=40u32 {
+        bw_fast_cold.reset_physics_scratch();
+        bw_compound_cold.reset_physics_scratch();
+
+        let s_warm = bw_fast_warm.step(&world);
+        let s_cold = bw_fast_cold.step(&world);
+        let s_comp = bw_compound_cold.step(&world);
+
+        assert_eq!(s_warm, s_cold, "SolverStats diverged at tick {tick}");
+        assert_eq!(
+            s_warm, s_comp,
+            "1-box fast path stats diverged at tick {tick}"
+        );
+        assert_eq!(
+            bw_fast_warm.manifolds(),
+            bw_fast_cold.manifolds(),
+            "warm PhysicsScratch manifolds diverged from fresh scratch at tick {tick}"
+        );
+        assert_eq!(
+            bw_fast_warm.manifolds(),
+            bw_compound_cold.manifolds(),
+            "1-box fast path manifolds diverged from compound narrowphase at tick {tick}"
+        );
+        assert_eq!(
+            bw_fast_warm.bodies(),
+            bw_compound_cold.bodies(),
+            "poses/velocities diverged at tick {tick}"
+        );
+        assert_eq!(
+            bw_fast_warm.state_hash(),
+            bw_compound_cold.state_hash(),
+            "state_hash diverged at tick {tick}"
+        );
+        assert_eq!(
+            bw_fast_warm.physics_scratch_capacities(),
+            caps_tick_1,
+            "PhysicsScratch grew capacity after tick 1 at tick {tick}: {:?} vs {:?}",
+            bw_fast_warm.physics_scratch_capacities(),
+            caps_tick_1
+        );
+        assert_eq!(bw_fast_warm.physics_scratch_bytes(), bytes_tick_1);
+
+        for m in bw_fast_warm.manifolds() {
+            for p in m.active_points() {
+                if p.normal_impulse > 0 {
+                    if m.body_b.0 >= 4 {
+                        saw_debris_warm_impulse = true;
+                    } else {
+                        saw_compound_warm_impulse = true;
+                    }
+                }
+                if p.tangent_impulse != [0, 0] {
+                    saw_tangent_impulse = true;
+                }
+            }
+        }
+    }
+
+    assert!(
+        saw_debris_warm_impulse && saw_compound_warm_impulse && saw_tangent_impulse,
+        "expected warm normal + tangent impulses across both 1-box Debris and compound Props"
+    );
+}

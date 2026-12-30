@@ -323,8 +323,12 @@ What the game asks:
   `GpuWorld::set_far` places the levels and `Frame::set_far_field` draws them, under
   `BuildSettings::far_draw`. The streamer's side, the view it fills first, is under
   [Who writes the world](#who-writes-the-world).
-- **Air between the eye and a hit.** `RenderSettings::aerial` is on in every profile and off
-  on a bare `Frame`; `Sky::haze` and `Sky::mist` are its media.
+- **Air, participating media and micro-rubble.** `RenderSettings::aerial` is on in every profile
+  and off on a bare `Frame`; `Sky::haze` and `Sky::mist` are its atmospheric media,
+  `Frame::set_media(&[MediaVolume])` (`VolumetricQuality`, ADR-0133) injects bounded 3D temporal
+  froxel dust, fog and smoke volumes (`svet_runtime::media::ThermalEmitter` couples fire/smoke
+  plumes with flickering lights), and `Frame::push_rubble(&[GpuRubbleSpawn])` (ADR-0138) feeds the
+  `64K`-slot cosmetic GPU micro-rubble ring (`+0 B` when idle).
 - **Optical liquids.** `Material::liquid` configures `LiquidOptics` on `LIQUID | TRANSLUCENT`
   rows, `Frame::set_liquid` (`LiquidParams::wind_waves`) drives metric Gerstner wave normals,
   refraction and underwater Beer-Lambert / Snell's-window optics, and

@@ -127,7 +127,11 @@ const ENTITY_MAX_STEPS: u32 = 200u;
 // caches the active 4x4x4 block's 64-bit occupancy mask across 1-voxel steps (Plan 0190 Phase 3).
 fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     var miss = EntityHit(false, limit, k, vec3<f32>(0.0), 0u);
+    let ed_len = arrayLength(&entity_data);
     let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+    if (base + 31u >= ed_len) {
+        return miss;
+    }
     let sz = entity_data[base + 28u];
     if ((sz & ENTITY_HIDDEN) != 0u) {
         return miss;
@@ -148,6 +152,9 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     }
     var axis = select(-1, span.axis, span.t0 > 0.0);
     let vol = entity_data[base + 24u];
+    if (vol + 6u >= ed_len) {
+        return miss;
+    }
     let blk = vol + entity_data[vol + 3u];
     let pfx = vol + entity_data[vol + 4u];
     let bdata = vol + entity_data[vol + 5u];
@@ -242,7 +249,8 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
     if (!ENTITIES) {
         return best;
     }
-    if (entity_data[ENTITY_HEADER_WORD] == 0u) {
+    let ed_len = arrayLength(&entity_data);
+    if (ENTITY_HEADER_WORD + 4u >= ed_len || entity_data[ENTITY_HEADER_WORD] == 0u) {
         return best;
     }
     let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
@@ -261,6 +269,9 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
         }
         top -= 1;
         let w = stack[top] * ENTITY_NODE_WORDS;
+        if (w + 7u >= ed_len) {
+            continue;
+        }
         let a = entity_data[w + 6u];
         let b = entity_data[w + 7u];
         if ((a & ENTITY_LEAF_BIT) != 0u) {
@@ -277,8 +288,11 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
             if (count == 0u) {
                 continue;
             }
+            let first_base = ENTITY_INSTANCE_WORD + first * ENTITY_INSTANCE_WORDS;
+            if (first_base + 31u >= ed_len) {
+                continue;
+            }
             if (has_ghosts) {
-                let first_base = ENTITY_INSTANCE_WORD + first * ENTITY_INSTANCE_WORDS;
                 if ((entity_data[first_base + 26u] & ENTITY_GHOST) != 0u) {
                     continue;
                 }
@@ -287,6 +301,9 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
             for (var k = first; k < first + count; k++) {
                 // Skip variant-hidden parts (ADR-0068) and per-part world AABBs (ADR-0123).
                 let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                if (base + 31u >= ed_len) {
+                    break;
+                }
                 if ((entity_data[base + 28u] & ENTITY_HIDDEN) != 0u) {
                     continue;
                 }
@@ -317,6 +334,9 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
         } else if (top <= i32(ENTITY_STACK) - 2) {
             let wa = a * ENTITY_NODE_WORDS;
             let wb = b * ENTITY_NODE_WORDS;
+            if (wa + 5u >= ed_len || wb + 5u >= ed_len) {
+                continue;
+            }
             let ta = entity_box_entry(
                 o,
                 inv,
@@ -486,7 +506,9 @@ fn entity_wire_corner(
 
 fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32) -> GhostHit {
     var best = GhostHit(false, false, t_limit, 0u, 0u);
-    if (!ENTITIES || entity_data[ENTITY_HEADER_WORD] == 0u || entity_data[ENTITY_HEADER_WORD + 4u] == 0u) {
+    let ed_len = arrayLength(&entity_data);
+    if (!ENTITIES || ENTITY_HEADER_WORD + 4u >= ed_len
+        || entity_data[ENTITY_HEADER_WORD] == 0u || entity_data[ENTITY_HEADER_WORD + 4u] == 0u) {
         return best;
     }
     let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
@@ -499,6 +521,9 @@ fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32
         }
         top -= 1;
         let w = stack[top] * ENTITY_NODE_WORDS;
+        if (w + 7u >= ed_len) {
+            continue;
+        }
         let lo = vec3<f32>(entity_f(w), entity_f(w + 1u), entity_f(w + 2u));
         let hi = vec3<f32>(entity_f(w + 3u), entity_f(w + 4u), entity_f(w + 5u));
         if (!entity_hits_box(o, inv, lo, hi, best.t + 1e-3)) {
@@ -510,7 +535,7 @@ fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32
             let first = a & ~ENTITY_LEAF_BIT;
             let count = b & ~ENTITY_LEAF_MOVED;
             let first_base = ENTITY_INSTANCE_WORD + first * ENTITY_INSTANCE_WORDS;
-            if (count == 0u || (entity_data[first_base + 26u] & ENTITY_GHOST) == 0u) {
+            if (count == 0u || first_base + 31u >= ed_len || (entity_data[first_base + 26u] & ENTITY_GHOST) == 0u) {
                 continue;
             }
             // Compute the current-frame wireframe bounding box `[box_lo, box_hi]` from the
@@ -524,6 +549,9 @@ fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32
             if (wire_bars || wire_corners) {
                 for (var wk = wire_first; wk < first + count; wk++) {
                     let wb = ENTITY_INSTANCE_WORD + wk * ENTITY_INSTANCE_WORDS;
+                    if (wb + 31u >= ed_len) {
+                        break;
+                    }
                     let wsz = entity_data[wb + 28u];
                     let wsize = vec3<f32>(
                         f32(wsz & 0xFFu),
@@ -538,6 +566,9 @@ fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32
             let leaf_ext = (hi - lo) * (1.0 / 65535.0);
             for (var k = first; k < first + count; k++) {
                 let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                if (base + 31u >= ed_len) {
+                    break;
+                }
                 let flags = entity_data[base + 26u];
                 let sz = entity_data[base + 28u];
                 if ((flags & ENTITY_GHOST) == 0u || (sz & ENTITY_HIDDEN) != 0u) {
@@ -651,6 +682,9 @@ fn entity_info(e: EntityHit) -> vec4<u32> {
 
 // Whether any drawn part moved since the frame before (the header's fourth word).
 fn entities_any_moved() -> bool {
+    if (ENTITY_HEADER_WORD + 3u >= arrayLength(&entity_data)) {
+        return false;
+    }
     return entity_data[ENTITY_HEADER_WORD + 3u] != 0u;
 }
 
@@ -661,5 +695,8 @@ fn entity_shadow_scale(rec: HitRecord) -> f32 {
         return 1.0;
     }
     let base = ENTITY_INSTANCE_WORD + (rec.instance & ENTITY_SLOT_MASK) * ENTITY_INSTANCE_WORDS;
+    if (base + 27u >= arrayLength(&entity_data)) {
+        return 1.0;
+    }
     return entity_f(base + 27u);
 }

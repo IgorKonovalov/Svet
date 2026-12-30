@@ -13,7 +13,7 @@
 
 [Website](https://svetengine.com) · [Download](#try-it-now) · [itch.io](https://svetengine.itch.io/svet) · [Gallery](#gallery) · [Architecture](#architecture) · [Library](#use-it-as-a-library) · [Headless & Agents](#headless-editor--agent-cli) · [Docs](docs/development.md) · [@svet_voxel](https://x.com/svet_voxel)
 
-<img src="docs/images/nepal-tarn.webp" alt="1:1 Khumbu Himalayas Dingboche turquoise glacial tarn with moraine boulders, krummholz junipers and snow-draped Ama Dablam rising behind" width="100%">
+<img src="docs/images/fungal-grove.webp" alt="Giant voxel mushrooms backlit by golden 3D froxel sun shafts and morning mist in a rare fungal grove biome" width="100%">
 
 </div>
 
@@ -57,11 +57,13 @@ Keys: `WASD` + mouse fly (`Shift` 4x faster, `Shift+Ctrl` 32x turbo) · Left/Rig
 
 <table>
 <tr>
+<td colspan="2"><img src="docs/images/nepal-tarn.webp" alt="1:1 Khumbu Himalayas Dingboche turquoise glacial tarn with moraine boulders, krummholz junipers and snow-draped Ama Dablam rising behind" width="100%"><br><sub><b>1:1 Khumbu Himalayas &amp; Ama Dablam</b> — public-domain NASADEM relief spanning 5.2 km with 20 km toroidal far skirt, moraine boulders, krummholz junipers and turquoise tarn water (<code>--source nepal --shot tarn</code>).</sub></td>
+</tr>
+<tr>
 <td colspan="2"><img src="docs/images/mountains-lake.webp" alt="U-shaped alpine glacial valley at 09:30 with 1.5 km granite spires, couloir snow pockets, whorled subalpine conifer timberline and turquoise-to-sapphire lake reflections" width="100%"><br><sub><b>1.5 km alpine mountains &amp; glacial lake</b> — deterministic integer ridged peaks, couloir snow pockets, whorled subalpine conifer timberline and deep <code>LIQUID</code> lake reflections (<code>--source mountains --shot lake --time 09:30</code>).</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/images/atoll-lagoon.webp" alt="Tropical turquoise coral lagoon with palm-crowned motus, Seychelles granite karst outcrops, cumulus clouds and 20 km open ocean horizon" width="100%"><br><sub><b>Tropical coral lagoon &amp; karst</b> — shallow turquoise carbonate reef, Seychelles granite sea-stacks, coconut palms and 20 km ocean skirt (<code>--source beach --shot overlook</code>).</sub></td>
-<td width="50%"><img src="docs/images/fungal-grove.webp" alt="Giant voxel mushrooms backlit by golden 3D froxel sun shafts and morning mist in a rare fungal grove biome" width="100%"><br><sub><b>Giant fungal grove &amp; god-rays</b> — rare procedural mushroom biome backlit by 3D temporal froxel volumetric shafts (<code>--source outdoor --trees forest --woods biomes</code>).</sub></td>
+<td colspan="2"><img src="docs/images/atoll-lagoon.webp" alt="Tropical turquoise coral lagoon with palm-crowned motus, Seychelles granite karst outcrops, cumulus clouds and 20 km open ocean horizon" width="100%"><br><sub><b>Tropical coral lagoon &amp; karst</b> — shallow turquoise carbonate reef, Seychelles granite sea-stacks, coconut palms and 20 km ocean skirt (<code>--source beach --shot overlook</code>).</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/ruins-lake.webp" alt="Canyon basin lake at 09:00 with rippled turquoise-rim water, lakeside pines and reeds, ruined tower and steep stratified red cliffs" width="100%"><br><sub><b>Canyon basin lake &amp; ruins</b> — stratified red rock beds, rippled Fresnel/Snell <code>LIQUID</code> water, canyon pines and ruined tower (<code>--source ruins --shot lake</code>).</sub></td>
@@ -149,7 +151,7 @@ flowchart TB
 
 **Full visual architecture guide:** [docs/architecture.md](docs/architecture.md) walks through every subsystem across layers of zoom — [crate dependency DAG](docs/architecture.md#zoom-0--workspace--crate-dependency-graph), [threads & deployment](docs/architecture.md#zoom-1--runtime-threads-processes--deployment), [storage, streaming & VRAM mirror](docs/architecture.md#zoom-2--voxel-storage-streaming--gpu-mirror), [GPU frame pipeline](docs/architecture.md#zoom-3--gpu-frame-pipeline), [edit & replication lifecycle](docs/architecture.md#flow-a--deterministic-edit--replication-lifecycle), [live background GI bake](docs/architecture.md#flow-b--live-background-gi-bake-loop), [entities/sim/audio/DST](docs/architecture.md#flow-c--entities-simulation-assets-audio--dst), and [editor & agent CLI](docs/architecture.md#flow-d--editor-agent-cli--verification-loop).
 
-**Target baseline:** 60 fps (`<= 16.6 ms`) at 1080p (`Floor`, FSR 2 at 2x) on discrete 6 GB GPUs (GTX 1660 / RX 5600 class; `Portable` provides a `<= 1.26 GiB` 720p low-VRAM preset without an iGPU or Metal frame-time gate). Dev-box brackets ([docs/nfr.md](docs/nfr.md)): **RTX 3080 Laptop** 1080p settled GPU p50 spans `2.67–16.42 ms` on `Floor` (`<= 16.6 ms` across every scene) and `4.86–15.99 ms` on `Rich` across cave, `5 cm` Notre-Dame, castle, woods, ruins, tropical atoll and `5.2 km` Nepal (`20.41–20.47 ms` `Rich` on 5-level `1.5 km` `mountains lake`).
+**Target baseline:** 60 fps (`<= 16.6 ms`) at 1080p (`Floor`, FSR 2 at 2x) on discrete 6 GB GPUs (GTX 1660 / RX 5600 class; `Portable` provides a `<= 1.26 GiB` 720p low-VRAM preset without an iGPU or Metal frame-time gate). Dev-box brackets ([docs/nfr.md](docs/nfr.md)): **RTX 3080 Laptop** 1080p settled GPU p50 spans `2.67–16.42 ms` on `Floor` (`<= 16.6 ms` across every scene) and `4.86–16.36 ms` on `Rich` across cave, `5 cm` Notre-Dame, castle, woods, ruins, tropical atoll and `5.2 km` Nepal (`20.41–20.47 ms` `Rich` on 5-level `1.5 km` `mountains lake`).
 
 ---
 

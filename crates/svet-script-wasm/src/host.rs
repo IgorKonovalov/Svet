@@ -13,14 +13,13 @@ use std::ptr::NonNull;
 
 use svet_net::{ClientInput, Host, Logic, LogicError, TickOutput};
 use svet_world::wire::{Reader, decode_op, encode_op};
-use svet_world::{
-    CellCoord, EditError, Face, Fixed3, MaterialId, Op, OpResult, Region, ShearFailure, VoxelCoord,
-};
+use svet_world::{CellCoord, Face, Fixed3, Op, Region, ShearFailure, VoxelCoord};
 use wasmtime::StoreContextMut;
 use wasmtime::component::{Component, Linker, LinkerInstance, ResourceTable};
 use wasmtime::{Engine, ResourceLimiter, Store, Trap};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
+pub use crate::rates::WorkRates;
 use crate::wasi::{WasiHandles, context, ready_timer, stream_state};
 use crate::{ANSWER_UNDECODABLE, encode_answer};
 
@@ -67,286 +66,8 @@ impl Default for WasmConfig {
     }
 }
 
-/// Maximum physics ticks accepted by a single `Op::BodyStep` call (matching `svet-physics`).
-const MAX_BODY_STEP_TICKS: u16 = 64;
-/// Upper-bound voxel work pre-charged for `Stamp`, `SpawnBody` and `Settle` (covers up to
-/// `128^3` stamps and sparse `720`-axis bodies up to `svet-physics`'s `MAX_BODY_SOLID_VOXELS`).
-const BODY_OP_PRECHARGE_VOXELS: u64 = 128 * 128 * 128;
-/// Voxel-equivalent fuel pre-charged per tick of `Op::BodyStep`.
-const BODY_STEP_VOXELS_PER_TICK: u64 = 4096;
 /// Maximum live host resource handles per Wasm instance (`ResourceTable::set_max_capacity`).
 const MAX_RESOURCE_TABLE_CAPACITY: usize = 4096;
-
-/// The fuel a host import is charged, on top of the guest's own instructions.
-///
-/// Before any host work, the imports that take a list are charged `per_byte` for each byte
-/// of it: `apply` its op bytes, `unsupported` 12 per changed cell. The charge for the work
-/// itself: every call `per_call`; `apply` also `per_voxel` for each voxel in the op's bounds
-/// (an edit's shape bounds, a stamp's or a region op's changed bounds) and `64 x per_voxel`
-/// for each chunk it touched; `raycast` `per_step` for each step of its walk; `count_in_box`
-/// `per_voxel` for each voxel it counted; `unsupported` `per_step` for each cell the support
-/// query looked at. A refused or undecodable call is charged its bytes and `per_call` only.
-/// The steps come from the lent host's stats (`Host::raycast_with_steps`,
-/// `Host::unsupported_with_steps`); a host that does not report them is charged none.
-///
-/// The four imports that touch or walk the world (`apply`, `raycast`, `count-in-box`,
-/// `unsupported`) are charged an upper bound of that work **before** the host call
-/// ([`WorkRates::apply_bound`], [`WorkRates::ray_bound`], [`WorkRates::count_bound`],
-/// [`WorkRates::support_bound`]) and settle after it: the difference is refunded, or, past a
-/// bound a host exceeded, charged. A call that completes is so charged exactly what the work
-/// cost; a bound past the fuel left ends the call before any host mutation or walk.
-/// `material-at` is charged after the host returns. A charge past the fuel left ends the call
-/// as [`LogicError::Fuel`], as an instruction overrun does. Every charge comes from integer
-/// counts the world produces, so it is the same on every machine.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WorkRates {
-    /// Fuel per voxel an import's work covers.
-    pub per_voxel: u64,
-    /// Fuel per step of a ray walk or cell of a support query.
-    pub per_step: u64,
-    /// Fuel per import call.
-    pub per_call: u64,
-    /// Fuel per byte of an import's list argument.
-    pub per_byte: u64,
-}
-
-impl WorkRates {
-    /// 10 per voxel, 10 per step, 100 per call, 1 per argument byte.
-    pub const DEFAULT: Self = Self {
-        per_voxel: 10,
-        per_step: 10,
-        per_call: 100,
-        per_byte: 1,
-    };
-
-    /// No charge: the guest's instructions alone use fuel.
-    pub const ZERO: Self = Self {
-        per_voxel: 0,
-        per_step: 0,
-        per_call: 0,
-        per_byte: 0,
-    };
-
-    /// The upper bound charged for an `apply` of `op` **before** `host.apply` mutates the
-    /// world: shapes and region lists outside [`svet_world::WorldLimits::DEFAULT`] are refused
-    /// in O(1) by the world so their bound is `per_call`; in-range edits pre-charge their
-    /// voxel bounds and region ops pre-charge `512` voxels per cell.
-    pub fn apply_bound(&self, op: &Op) -> u64 {
-        let limits = svet_world::WorldLimits::DEFAULT;
-        let voxels = match op {
-            Op::Edit(e) => {
-                if e.shape.check(&limits).is_err() {
-                    0
-                } else {
-                    e.shape.voxel_bounds().map_or(0, |(lo, hi)| {
-                        (0..3)
-                            .map(|k| hi[k].abs_diff(lo[k]).saturating_add(1))
-                            .fold(1u64, u64::saturating_mul)
-                    })
-                }
-            }
-            Op::Drop { cells, .. }
-            | Op::Remove { cells, .. }
-            | Op::Pile { cells, .. }
-            | Op::Detach { cells, .. } => {
-                let max_cell = (limits.coord_max.unsigned_abs()
-                    / (svet_world::FIXED_ONE as u64 * svet_world::BRICK_EDGE as u64))
-                    .min((i32::MAX / svet_world::BRICK_EDGE - 1) as u64);
-                let out_of_range = limits.check_region(cells.len()).is_err()
-                    || cells
-                        .iter()
-                        .any(|c| c.0.iter().any(|v| u64::from(v.unsigned_abs()) > max_cell));
-                if out_of_range {
-                    0
-                } else {
-                    (cells.len() as u64).saturating_mul(512)
-                }
-            }
-            Op::Stamp { .. } | Op::SpawnBody { .. } | Op::Settle { .. } => BODY_OP_PRECHARGE_VOXELS,
-            Op::BodyStep { ticks } => {
-                if *ticks > MAX_BODY_STEP_TICKS {
-                    0
-                } else {
-                    u64::from((*ticks).max(1)).saturating_mul(BODY_STEP_VOXELS_PER_TICK)
-                }
-            }
-            Op::CarveBody { shape, .. } => {
-                if shape.check(&limits).is_err() {
-                    0
-                } else {
-                    shape.voxel_bounds().map_or(0, |(lo, hi)| {
-                        (0..3)
-                            .map(|k| hi[k].abs_diff(lo[k]).saturating_add(1))
-                            .fold(1u64, u64::saturating_mul)
-                    })
-                }
-            }
-        };
-        self.per_call
-            .saturating_add(self.per_voxel.saturating_mul(voxels))
-    }
-
-    /// The charge for an `apply` of `op` that gave `result`.
-    pub fn apply_cost(&self, op: &Op, result: &Result<OpResult, EditError>) -> u64 {
-        let Ok(r) = result else {
-            return self.per_call;
-        };
-        if let (Op::BodyStep { ticks }, OpResult::BodyStep(bs)) = (op, r) {
-            let steps = u64::from((*ticks).max(1)).saturating_mul(
-                u64::from(bs.active_bodies)
-                    .max(1)
-                    .saturating_mul(64)
-                    .saturating_add(u64::from(bs.contacts_solved).saturating_mul(8)),
-            );
-            let crushed_voxels = bs
-                .crushed
-                .iter()
-                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
-            let chunks = bs.touched.len() as u64;
-            return self
-                .per_call
-                .saturating_add(self.per_step.saturating_mul(steps))
-                .saturating_add(
-                    self.per_voxel
-                        .saturating_mul(crushed_voxels.saturating_add(chunks.saturating_mul(64))),
-                );
-        }
-        if let OpResult::SpawnBody(sb) = r {
-            let voxels = sb
-                .voxels
-                .iter()
-                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
-            return self
-                .per_call
-                .saturating_add(self.per_voxel.saturating_mul(voxels));
-        }
-        if let OpResult::CarveBody(cb) = r {
-            let removed = cb
-                .removed
-                .iter()
-                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
-            let shape_voxels = match op {
-                Op::CarveBody { shape, .. } => shape.voxel_bounds().map_or(0, |(lo, hi)| {
-                    (0..3)
-                        .map(|k| hi[k].abs_diff(lo[k]).saturating_add(1))
-                        .fold(1u64, u64::saturating_mul)
-                }),
-                _ => 0,
-            };
-            let voxels = removed.max(shape_voxels);
-            return self
-                .per_call
-                .saturating_add(self.per_voxel.saturating_mul(voxels));
-        }
-        if let (Op::Detach { cells, .. }, OpResult::Detach(d)) = (op, r) {
-            let voxels = (cells.len() as u64).saturating_mul(512);
-            let chunks = d.touched.len() as u64;
-            return self.per_call.saturating_add(
-                self.per_voxel
-                    .saturating_mul(voxels.saturating_add(chunks.saturating_mul(64))),
-            );
-        }
-        if let OpResult::Settle(s) = r {
-            let placed = s
-                .placed
-                .iter()
-                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
-            let chunks = s.touched.len() as u64;
-            return self.per_call.saturating_add(
-                self.per_voxel
-                    .saturating_mul(placed.saturating_add(chunks.saturating_mul(64))),
-            );
-        }
-        let bounds = match op {
-            Op::Edit(e) => e.shape.voxel_bounds(),
-            _ => r
-                .aabb()
-                .map(|(lo, hi)| (lo.0.map(i64::from), hi.0.map(i64::from))),
-        };
-        let mut voxels = bounds.map_or(0, |(lo, hi)| {
-            (0..3)
-                .map(|k| hi[k].abs_diff(lo[k]).saturating_add(1))
-                .fold(1u64, u64::saturating_mul)
-        });
-        if let Op::Drop { cells, .. } | Op::Remove { cells, .. } | Op::Pile { cells, .. } = op {
-            voxels = voxels.max((cells.len() as u64).saturating_mul(512));
-        }
-        let chunks = r.edit_result().touched.len() as u64;
-        self.per_call.saturating_add(
-            self.per_voxel
-                .saturating_mul(voxels.saturating_add(chunks.saturating_mul(64))),
-        )
-    }
-
-    /// The charge, before any host work, for an argument list of `bytes` bytes.
-    pub fn bytes_cost(&self, bytes: usize) -> u64 {
-        self.per_byte
-            .saturating_mul(u64::try_from(bytes).unwrap_or(u64::MAX))
-    }
-
-    /// The charge for a `raycast` or an `unsupported` whose work took `steps`.
-    pub fn steps_cost(&self, steps: u64) -> u64 {
-        self.per_call
-            .saturating_add(self.per_step.saturating_mul(steps))
-    }
-
-    /// The charge for a `count_in_box` that returned `counts`.
-    pub fn count_cost(&self, counts: &[(MaterialId, u64)]) -> u64 {
-        let voxels = counts.iter().fold(0u64, |n, &(_, c)| n.saturating_add(c));
-        self.per_call
-            .saturating_add(self.per_voxel.saturating_mul(voxels))
-    }
-
-    /// The most a `count_in_box` over the inclusive box `lo..=hi` can be charged: every voxel
-    /// of the box counted. A box reversed on an axis counts nothing.
-    pub fn count_bound(&self, lo: VoxelCoord, hi: VoxelCoord) -> u64 {
-        let voxels = (0..3)
-            .map(|k| {
-                let (l, h) = (i64::from(lo.0[k]), i64::from(hi.0[k]));
-                if h < l {
-                    0
-                } else {
-                    (h - l + 1).cast_unsigned()
-                }
-            })
-            .fold(1u64, u64::saturating_mul);
-        self.per_call
-            .saturating_add(self.per_voxel.saturating_mul(voxels))
-    }
-
-    /// The most a `raycast` along `origin + dir * t / 256`, `0 <= t <= max`, can be charged.
-    /// Each step of the world's walk leaves a cell of one or more whole voxels, so it crosses
-    /// at least one voxel plane; the ray crosses at most `ceil(|dir[k]| x max / 2^16) + 1`
-    /// planes on axis `k`, and the hit's cell is one step more.
-    pub fn ray_bound(&self, dir: Fixed3, max: i64) -> u64 {
-        let t = u128::from(max.max(0).cast_unsigned());
-        let steps = dir.0.iter().fold(1u128, |n, &d| {
-            let reach = u128::from(d.unsigned_abs()) * t;
-            n.saturating_add(reach.div_ceil(1 << 16)).saturating_add(1)
-        });
-        self.steps_cost(u64::try_from(steps).unwrap_or(u64::MAX))
-    }
-
-    /// The most an `unsupported` over `changed` can be charged by a host flooding under
-    /// `max_region` (`svet_world::find_unsupported_with_stats`): each of the `d` distinct
-    /// cells and its six neighbours is a candidate, and each candidate starts at most one
-    /// flood of at most `max_region + 1` cells, so `7 d (max_region + 2)` steps.
-    pub fn support_bound(&self, changed: &[CellCoord], max_region: u32) -> u64 {
-        let mut cells = changed.to_vec();
-        cells.sort_unstable();
-        cells.dedup();
-        let steps = (cells.len() as u64)
-            .saturating_mul(7)
-            .saturating_mul(u64::from(max_region) + 2);
-        self.steps_cost(steps)
-    }
-}
-
-impl Default for WorkRates {
-    fn default() -> Self {
-        Self::DEFAULT
-    }
-}
 
 /// The server's host, lent to the store for one call.
 struct Lent(Option<NonNull<dyn Host>>);
@@ -356,18 +77,22 @@ struct Lent(Option<NonNull<dyn Host>>);
 // another thread, and it is cleared before that borrow ends.
 unsafe impl Send for Lent {}
 
-/// The cap on memory growth across all of a store's linear memories; records whether the
-/// component hit it. A component with several core instances has several memories, and none
-/// of them shrinks or is freed while the store lives.
+/// The cap on memory, table and instance growth across all of a store's core instances;
+/// records whether the component hit it.
 struct Limits {
     memory_bytes: usize,
     /// The bytes of every memory accepted so far.
     total: usize,
+    /// Cumulative elements across every table accepted so far.
+    table_elements: usize,
     hit: bool,
 }
 
-/// Table elements a component may grow a table to.
+/// Cumulative table elements a component may allocate across its tables.
 const TABLE_ELEMENTS: usize = 1 << 16;
+const MAX_INSTANCES: usize = 64;
+const MAX_TABLES: usize = 64;
+const MAX_MEMORIES: usize = 16;
 
 impl ResourceLimiter for Limits {
     fn memory_growing(
@@ -391,11 +116,31 @@ impl ResourceLimiter for Limits {
 
     fn table_growing(
         &mut self,
-        _current: usize,
+        current: usize,
         desired: usize,
         _maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
-        Ok(desired <= TABLE_ELEMENTS)
+        let total = self
+            .table_elements
+            .saturating_add(desired.saturating_sub(current));
+        if desired > TABLE_ELEMENTS || total > TABLE_ELEMENTS {
+            self.hit = true;
+            return Ok(false);
+        }
+        self.table_elements = total;
+        Ok(true)
+    }
+
+    fn instances(&self) -> usize {
+        MAX_INSTANCES
+    }
+
+    fn tables(&self) -> usize {
+        MAX_TABLES
+    }
+
+    fn memories(&self) -> usize {
+        MAX_MEMORIES
     }
 }
 
@@ -712,11 +457,17 @@ fn add_unsupported(
                 &mut store,
                 rates.bytes_cost(changed.len().saturating_mul(12)),
             )?;
-            let changed: Vec<CellCoord> = changed
+            if changed.len() > crate::rates::DEFAULT_MAX_CHANGED_CELLS {
+                charge(&mut store, rates.per_call)?;
+                return Ok((Vec::new(),));
+            }
+            let mut changed: Vec<CellCoord> = changed
                 .into_iter()
                 .map(|c| CellCoord([c.x, c.y, c.z]))
                 .collect();
-            let bound = rates.support_bound(&changed, support_max_region);
+            changed.sort_unstable();
+            changed.dedup();
+            let bound = rates.support_bound_distinct(changed.len(), support_max_region);
             precharge(&mut store, "unsupported", bound)?;
             let (regions, steps) =
                 guarded(|| Ok(store.data_mut().host()?.unsupported_with_steps(&changed)))?;
@@ -740,11 +491,17 @@ fn add_overstressed(
                 &mut store,
                 rates.bytes_cost(changed.len().saturating_mul(12)),
             )?;
-            let changed: Vec<CellCoord> = changed
+            if changed.len() > crate::rates::DEFAULT_MAX_CHANGED_CELLS {
+                charge(&mut store, rates.per_call)?;
+                return Ok((Vec::new(),));
+            }
+            let mut changed: Vec<CellCoord> = changed
                 .into_iter()
                 .map(|c| CellCoord([c.x, c.y, c.z]))
                 .collect();
-            let bound = rates.support_bound(&changed, support_max_region);
+            changed.sort_unstable();
+            changed.dedup();
+            let bound = rates.support_bound_distinct(changed.len(), support_max_region);
             precharge(&mut store, "overstressed", bound)?;
             let (failures, steps) =
                 guarded(|| Ok(store.data_mut().host()?.overstressed_with_steps(&changed)))?;
@@ -903,6 +660,7 @@ impl WasmLogic {
                 limits: Limits {
                     memory_bytes,
                     total: 0,
+                    table_elements: 0,
                     hit: false,
                 },
             },
@@ -1130,12 +888,24 @@ mod tests {
         let mut limits = Limits {
             memory_bytes: 64 * MIB,
             total: 0,
+            table_elements: 0,
             hit: false,
         };
+        assert_eq!(
+            (limits.instances(), limits.tables(), limits.memories()),
+            (MAX_INSTANCES, MAX_TABLES, MAX_MEMORIES)
+        );
         assert!(limits.memory_growing(0, 40 * MIB, None).unwrap());
         assert!(!limits.hit);
         assert!(limits.memory_growing(0, 40 * MIB, None).is_err());
         assert!(limits.hit);
         assert_eq!(limits.total, 40 * MIB);
+
+        limits.hit = false;
+        assert!(limits.table_growing(0, 40_000, None).unwrap());
+        assert!(!limits.hit);
+        assert!(!limits.table_growing(0, 30_000, None).unwrap());
+        assert!(limits.hit);
+        assert_eq!(limits.table_elements, 40_000);
     }
 }

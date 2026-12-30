@@ -822,6 +822,10 @@ impl Prefab {
         }
     }
 
+    /// Cap decoded brick grid count (`64^3 = 262,144` bricks = `512^3` voxels) so a compact
+    /// malicious record cannot trigger billion-step FNV hashing or unbounded allocations.
+    const MAX_DECODE_BRICKS: usize = 262_144;
+
     /// Reads a prefab as [`Prefab::encode`] writes it (`LOG_FORMAT` 3). Bytes that end inside
     /// it (or a grid of more bricks than the bytes left) are [`WireError::Truncated`], a size
     /// with a dimension of zero or past `i32::MAX` [`WireError::PrefabSize`], a brick tag past
@@ -840,10 +844,7 @@ impl Prefab {
             .try_fold(1usize, |n, &g| n.checked_mul(g as usize))
             .filter(|&n| n <= r.remaining())
             .ok_or(WireError::Truncated { at: r.entry() })?;
-        /// Cap decoded brick grid count (`64^3 = 262,144` bricks = `512^3` voxels) so a compact
-        /// malicious record of `Uniform` bricks cannot trigger billion-step FNV hashing in `id()`.
-        const MAX_DECODE_BRICKS: usize = 262_144;
-        if n > MAX_DECODE_BRICKS {
+        if n > Self::MAX_DECODE_BRICKS {
             return Err(WireError::PrefabSize { at: r.entry() });
         }
         let e = PREFAB_BRICK_EDGE;
@@ -936,6 +937,14 @@ impl Prefab {
     /// [`WireError::PrefabSize`]; the value is made canonical as by [`Prefab::new`].
     pub fn decode_dense(r: &mut Reader<'_>) -> Result<Self, WireError> {
         let size = wire_size(r)?;
+        let grid = Self::grid_of(size);
+        let bricks = grid
+            .iter()
+            .try_fold(1usize, |n, &g| n.checked_mul(g as usize))
+            .ok_or(WireError::PrefabSize { at: r.entry() })?;
+        if bricks > Self::MAX_DECODE_BRICKS {
+            return Err(WireError::PrefabSize { at: r.entry() });
+        }
         let truncated = WireError::Truncated { at: r.entry() };
         let n = voxel_count(size).ok_or(truncated)?;
         let raw = r.take(n.checked_mul(2).ok_or(truncated)?)?;

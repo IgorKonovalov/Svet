@@ -155,7 +155,7 @@ fn chunk_cells(
     stats: &mut QueryStats,
 ) -> Option<Box<[CoarseCell; CHUNK_BRICKS]>> {
     let chunk = world.store.get(c)?;
-    let chunk = read(&chunk);
+    let chunk = chunk.read();
     let mut cells = Box::new([CoarseCell::default(); CHUNK_BRICKS]);
     for (cell, brick) in cells.iter_mut().zip(chunk.bricks()) {
         *cell = CoarseCell::of_counted(brick, stats);

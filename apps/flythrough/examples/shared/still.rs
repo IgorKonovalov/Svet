@@ -1,4 +1,4 @@
-//! What the headless stills and clips share (`hero`, `clip`): the world, the device, the
+//! What the headless clip recorder shares (`clip`): the world, the device, the
 //! mirror synced until its light samples settle, the frame at the fly-through's upscaler and
 //! look, and the PNG writer.
 
@@ -24,15 +24,13 @@ pub enum Source {
     /// The outdoor hills, bounded to [`outdoor_extent`] around the mouth.
     #[allow(
         dead_code,
-        reason = "the clip frames the showcase, level and ruins only"
+        reason = "the clip frames the showcase, level, ruins and castle"
     )]
     Outdoor,
     /// The ruins canyon's first lake and sandy shore, bounded to [`ruins_extent`].
-    #[allow(dead_code, reason = "hero frames showcase, level and outdoor only")]
     Ruins,
     /// The outdoor crusader fortress's cypress processional way and gate, bounded to
     /// [`castle_extent`].
-    #[allow(dead_code, reason = "hero frames showcase, level and outdoor only")]
     Castle,
 }
 

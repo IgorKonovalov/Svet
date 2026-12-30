@@ -185,9 +185,7 @@ pub(crate) fn spawn_hash_line(world: &World, spawn: VoxelCoord) -> String {
         let Some(chunk) = world.store().get(*k) else {
             continue;
         };
-        let chunk = chunk
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let chunk = chunk.read();
         for b in chunk.bricks() {
             outdoor_ids += (0..BRICK_VOXELS)
                 .filter(|&i| matches!(b.get(i), GRASS | SOIL))

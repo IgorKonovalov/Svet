@@ -277,49 +277,76 @@ impl Material {
     ) -> Result<Self, crate::wire::WireError> {
         r.begin();
         let at = r.entry();
+        let invalid = || crate::wire::WireError::InvalidMaterial { at };
+        let non_neg = |v: f32| -> Result<f32, crate::wire::WireError> {
+            if !v.is_finite() || v < 0.0 {
+                return Err(invalid());
+            }
+            Ok(if v == 0.0 { 0.0 } else { v })
+        };
+        let unit = |v: f32| -> Result<f32, crate::wire::WireError> {
+            if !v.is_finite() || !(0.0..=1.0).contains(&v) {
+                return Err(invalid());
+            }
+            Ok(if v == 0.0 { 0.0 } else { v })
+        };
+        let min_one = |v: f32| -> Result<f32, crate::wire::WireError> {
+            if !v.is_finite() || v < 1.0 {
+                return Err(invalid());
+            }
+            Ok(v)
+        };
         let name_len = r.u32()? as usize;
         let name_bytes = r.take(name_len)?;
         let name = std::str::from_utf8(name_bytes)
-            .map_err(|_| crate::wire::WireError::InvalidMaterial { at })?
+            .map_err(|_| invalid())?
             .to_owned();
         let albedo = [
-            f32::from_bits(r.u32()?),
-            f32::from_bits(r.u32()?),
-            f32::from_bits(r.u32()?),
+            non_neg(f32::from_bits(r.u32()?))?,
+            non_neg(f32::from_bits(r.u32()?))?,
+            non_neg(f32::from_bits(r.u32()?))?,
         ];
-        let roughness = f32::from_bits(r.u32()?);
+        let roughness = unit(f32::from_bits(r.u32()?))?;
         let emission = [
-            f32::from_bits(r.u32()?),
-            f32::from_bits(r.u32()?),
-            f32::from_bits(r.u32()?),
+            non_neg(f32::from_bits(r.u32()?))?,
+            non_neg(f32::from_bits(r.u32()?))?,
+            non_neg(f32::from_bits(r.u32()?))?,
         ];
         let hardness_word = r.u32()?;
         let flags = MaterialFlags(r.u32()?);
+        const ALL_FLAGS: u32 = MaterialFlags::INDESTRUCTIBLE.0
+            | MaterialFlags::TRANSLUCENT.0
+            | MaterialFlags::LIQUID.0;
+        if flags.0 & !ALL_FLAGS != 0
+            || (flags.contains(MaterialFlags::LIQUID)
+                && !flags.contains(MaterialFlags::TRANSLUCENT))
+        {
+            return Err(invalid());
+        }
         let acoustic = [
-            f32::from_bits(r.u32()?),
-            f32::from_bits(r.u32()?),
-            f32::from_bits(r.u32()?),
+            unit(f32::from_bits(r.u32()?))?,
+            unit(f32::from_bits(r.u32()?))?,
+            unit(f32::from_bits(r.u32()?))?,
         ];
         let payload = r.u64()?;
-        let opacity = f32::from_bits(r.u32()?);
+        let opacity = unit(f32::from_bits(r.u32()?))?;
         let liquid = if flags.contains(MaterialFlags::LIQUID) {
             Some(LiquidOptics {
                 absorption_m: [
-                    f32::from_bits(r.u32()?),
-                    f32::from_bits(r.u32()?),
-                    f32::from_bits(r.u32()?),
+                    non_neg(f32::from_bits(r.u32()?))?,
+                    non_neg(f32::from_bits(r.u32()?))?,
+                    non_neg(f32::from_bits(r.u32()?))?,
                 ],
-                scattering_m: f32::from_bits(r.u32()?),
-                ior: f32::from_bits(r.u32()?),
-                wave_scale: f32::from_bits(r.u32()?),
+                scattering_m: non_neg(f32::from_bits(r.u32()?))?,
+                ior: min_one(f32::from_bits(r.u32()?))?,
+                wave_scale: non_neg(f32::from_bits(r.u32()?))?,
             })
         } else {
             None
         };
         let defaults = Self::named(name);
         let hardness = if format >= 7 {
-            u16::try_from(hardness_word)
-                .map_err(|_| crate::wire::WireError::InvalidMaterial { at })?
+            u16::try_from(hardness_word).map_err(|_| invalid())?
         } else {
             defaults.hardness
         };
@@ -589,5 +616,95 @@ mod tests {
         );
         let wet_back = crate::LogFile::decode(&wet_bytes).expect("wet log decodes");
         assert_eq!(wet_back.materials, vec![rock, water]);
+    }
+
+    #[test]
+    fn decode_format_rejects_non_finite_out_of_range_and_bad_flags() {
+        use crate::wire::{Reader, WireError};
+
+        let encode_one = |m: &Material| {
+            let mut out = Vec::new();
+            m.encode(&mut out);
+            out
+        };
+        let valid_dry = Material::named("stone");
+        let valid_wet = Material::liquid("water", LiquidOptics::default());
+        assert_eq!(
+            Material::decode_format(&mut Reader::new(&encode_one(&valid_dry)), 7).unwrap(),
+            valid_dry
+        );
+        assert_eq!(
+            Material::decode_format(&mut Reader::new(&encode_one(&valid_wet)), 7).unwrap(),
+            valid_wet
+        );
+
+        let bad_cases = [
+            Material {
+                albedo: [f32::NAN, 0.5, 0.5],
+                ..valid_dry.clone()
+            },
+            Material {
+                albedo: [-0.01, 0.5, 0.5],
+                ..valid_dry.clone()
+            },
+            Material {
+                roughness: 1.5,
+                ..valid_dry.clone()
+            },
+            Material {
+                emission: [0.0, f32::INFINITY, 0.0],
+                ..valid_dry.clone()
+            },
+            Material {
+                flags: MaterialFlags(8),
+                ..valid_dry.clone()
+            },
+            Material {
+                flags: MaterialFlags::LIQUID,
+                liquid: Some(LiquidOptics::default()),
+                ..valid_dry.clone()
+            },
+            Material {
+                acoustic: [0.2, 1.1, 0.0],
+                ..valid_dry.clone()
+            },
+            Material {
+                opacity: -0.1,
+                ..valid_dry.clone()
+            },
+            Material {
+                liquid: Some(LiquidOptics {
+                    ior: 0.9,
+                    ..LiquidOptics::default()
+                }),
+                ..valid_wet.clone()
+            },
+            Material {
+                liquid: Some(LiquidOptics {
+                    absorption_m: [0.1, -0.01, 0.1],
+                    ..LiquidOptics::default()
+                }),
+                ..valid_wet.clone()
+            },
+            Material {
+                liquid: Some(LiquidOptics {
+                    scattering_m: f32::NEG_INFINITY,
+                    ..LiquidOptics::default()
+                }),
+                ..valid_wet.clone()
+            },
+            Material {
+                liquid: Some(LiquidOptics {
+                    wave_scale: -1.0,
+                    ..LiquidOptics::default()
+                }),
+                ..valid_wet
+            },
+        ];
+        for (i, bad) in bad_cases.iter().enumerate() {
+            let bytes = encode_one(bad);
+            let err = Material::decode_format(&mut Reader::new(&bytes), 7).unwrap_err();
+            assert_eq!(err, WireError::InvalidMaterial { at: 0 }, "case {i}");
+        }
     }
 }

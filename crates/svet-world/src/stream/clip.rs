@@ -22,10 +22,11 @@
 //! the focus full chunks change, and when the view turns past a fixed step of 8 degrees.
 //! Where the workers take them among the near jobs is `workers.rs`'s `Queue::take`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::residency::{ShellKey, shell_offsets};
+use super::types::{ChunkMap, ChunkSet};
 use super::workers::{ViewSnapshot, lock};
 use super::{MAX_INCREMENTAL_STEP, Streamer, incremental_step, unit_steps};
 use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
@@ -312,11 +313,11 @@ impl ClipKey {
 struct Level {
     /// The focus chunks of this level, sorted and deduplicated.
     focus: Vec<ChunkCoord>,
-    resident: HashSet<ChunkCoord>,
+    resident: ChunkSet,
     /// Queued or running.
-    in_flight: HashSet<ChunkCoord>,
+    in_flight: ChunkSet,
     /// The tick at which each clip chunk with a job was first wanted.
-    wanted_since: HashMap<ChunkCoord, u64>,
+    wanted_since: ChunkMap<u64>,
     /// The next poll sweeps this level.
     sweep: bool,
     /// The next sweep scans every resident of the level.
@@ -541,7 +542,7 @@ impl ClipPlan {
             l.in_flight.remove(&k.at.chunk);
             false
         });
-        let mut wanted = HashSet::new();
+        let mut wanted = ChunkSet::default();
         let kept = jobs.len();
         for f in l.focus.clone() {
             for dx in -r..=r {

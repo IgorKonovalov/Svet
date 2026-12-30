@@ -404,9 +404,7 @@ pub fn chunks_holding(
         let Some(chunk) = world.store().get(c) else {
             continue;
         };
-        let chunk = chunk
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let chunk = chunk.read();
         let holds = chunk.bricks().iter().any(|b| match b {
             Brick::Uniform(m) => rows.contains(m),
             Brick::Full(p) => match p.wide_ids() {

@@ -162,15 +162,21 @@ fn tile_weight(i: u32) -> f32 {
     return 1.0 + ex.strength * exp(-dot(d, d) / (2.0 * s * s));
 }
 
+fn ex_is_finite(x: f32) -> bool {
+    return (bitcast<u32>(x) & 0x7F800000u) != 0x7F800000u && x >= -1e30 && x <= 1e30;
+}
+
 @compute @workgroup_size(256, 1, 1)
 fn exposure(@builtin(local_invocation_index) lane: u32) {
-    let n = ex.tiles.x * ex.tiles.y;
+    let n = min(ex.tiles.x * ex.tiles.y, arrayLength(&tiles));
     var acc = vec4<f32>(0.0);
-    if ((ex.mode & EX_METER) != 0u) {
+    if ((ex.mode & EX_METER) != 0u && ex.tiles.x > 0u) {
         for (var i = lane; i < n; i += 256u) {
             let t = tiles[i];
-            let w = tile_weight(i);
-            acc += w * vec4<f32>(t.xyz, 0.0);
+            if (ex_is_finite(t.x) && ex_is_finite(t.y) && ex_is_finite(t.z)) {
+                let w = tile_weight(i);
+                acc += w * vec4<f32>(t.xyz, 0.0);
+            }
         }
     }
     partial[lane] = acc;
@@ -186,9 +192,15 @@ fn exposure(@builtin(local_invocation_index) lane: u32) {
     }
     let sum = partial[0];
     var s = state;
+    if (!ex_is_finite(s.adapted_log2)) {
+        s.adapted_log2 = target_of(0.0);
+    }
+    if (!ex_is_finite(s.current) || !(s.current > 0.0)) {
+        s.current = clamp(ex.key / exp2(s.adapted_log2), ex.min_e, max(ex.max_e, ex.min_e));
+    }
     let used = select(ex.manual, s.current, (ex.mode & EX_AUTO) != 0u);
     s.flags = 0u;
-    let metered = sum.y > 0.0;
+    let metered = ex_is_finite(sum.x) && ex_is_finite(sum.y) && ex_is_finite(sum.z) && sum.y > 0.0;
     if (metered) {
         s.metered_log2 = sum.x / sum.y;
         s.sky = sum.z / sum.y;
@@ -201,6 +213,9 @@ fn exposure(@builtin(local_invocation_index) lane: u32) {
             s.adapted_log2 = target_of(s.metered_log2);
         } else if (metered && ex.dt > 0.0) {
             s.adapted_log2 = step_capped(s.adapted_log2, target_of(s.metered_log2), ex.dt);
+        }
+        if (!ex_is_finite(s.adapted_log2)) {
+            s.adapted_log2 = target_of(0.0);
         }
         s.current = clamp(ex.key / exp2(s.adapted_log2), ex.min_e, max(ex.max_e, ex.min_e));
     } else {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::clip::StreamView;
-use super::types::EVICT_MAX_PER_POLL;
+use super::types::{ChunkMap, ChunkSet, EVICT_MAX_PER_POLL};
 use super::{
     EVICT_PER_POLL, FullResidencyCursor, FullResidencyDelta, MAX_INCREMENTAL_STEP, Residency, Tier,
     incremental_step, unit_step, unit_steps,
@@ -146,7 +146,7 @@ pub(super) struct ResidencyPlan {
     pub(super) sweep: bool,
     /// Every change goes through [`ResidencyPlan::set_resident`] and
     /// [`ResidencyPlan::unset_resident`], which keep `resident_full`.
-    pub(super) resident: HashMap<ChunkCoord, Tier>,
+    pub(super) resident: ChunkMap<Tier>,
     /// The `Tier::Full` entries of `resident`, kept by count so `stats` walks nothing.
     pub(super) resident_full: usize,
     /// The `Tier::Full` entries of `resident` as a set shared copy-on-write: a reader's snapshot
@@ -165,17 +165,17 @@ pub(super) struct ResidencyPlan {
     #[cfg(test)]
     pub(super) on_pending_blit: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Chunks with a load or demotion job queued or running, and the tier it produces.
-    pub(super) in_flight: HashMap<ChunkCoord, Tier>,
-    pub(super) load_failed: HashSet<ChunkCoord>,
+    pub(super) in_flight: ChunkMap<Tier>,
+    pub(super) load_failed: ChunkSet,
     /// The tick at which each chunk with a full load was first wanted full.
-    pub(super) wanted_since: HashMap<ChunkCoord, u64>,
+    pub(super) wanted_since: ChunkMap<u64>,
     /// The next sweep scans all of residency: set by a jump, several focus points, the first
     /// update and `set_radii`. Otherwise a sweep visits the shells the single focus moved
     /// across since `swept_focus`, plus `recheck`.
     sweep_full: bool,
     swept_focus: Option<ChunkCoord>,
     /// Chunks inserted outside their band since the last sweep, which the next one checks.
-    recheck: HashSet<ChunkCoord>,
+    recheck: ChunkSet,
     /// The evictions and demotions the last sweep found past its cap, each sorted: still
     /// resident, for the next sweep, which the flag `sweep` asks for. At the focus they were
     /// found at they stay due (nothing loads or demotes a chunk outside its band), so a sweep
@@ -202,10 +202,10 @@ pub(super) struct ResidencyPlan {
     /// The view the `Tier::Full` queue's keys are computed for (`Streamer::set_view`).
     pub(super) view: Option<StreamView>,
     /// Resident `Tier::Full` chunks known to be non-uniform (contain a material boundary).
-    surface: HashSet<ChunkCoord>,
+    surface: ChunkSet,
     /// Reference count of resident non-uniform `Tier::Full` chunks in each chunk's
     /// 26-neighborhood.
-    surface_adj: HashMap<ChunkCoord, u8>,
+    surface_adj: ChunkMap<u8>,
 }
 
 impl ResidencyPlan {
@@ -214,7 +214,7 @@ impl ResidencyPlan {
             residency,
             focus: Vec::new(),
             sweep: false,
-            resident: HashMap::new(),
+            resident: ChunkMap::default(),
             resident_full: 0,
             full: Arc::default(),
             full_id: NEXT_FULL_ID.fetch_add(1, Ordering::Relaxed),
@@ -225,12 +225,12 @@ impl ResidencyPlan {
             on_residency_mutate: None,
             #[cfg(test)]
             on_pending_blit: None,
-            in_flight: HashMap::new(),
-            load_failed: HashSet::new(),
-            wanted_since: HashMap::new(),
+            in_flight: ChunkMap::default(),
+            load_failed: ChunkSet::default(),
+            wanted_since: ChunkMap::default(),
             sweep_full: true,
             swept_focus: None,
-            recheck: HashSet::new(),
+            recheck: ChunkSet::default(),
             deferred: (Vec::new(), Vec::new()),
             removed_last_sweep: false,
             evict_pace_boost: false,
@@ -242,8 +242,8 @@ impl ResidencyPlan {
             tick: 0,
             priority: None,
             view: None,
-            surface: HashSet::new(),
-            surface_adj: HashMap::new(),
+            surface: ChunkSet::default(),
+            surface_adj: ChunkMap::default(),
         }
     }
 
@@ -450,7 +450,7 @@ impl ResidencyPlan {
         let r2 = self.residency.lod2();
         let full2 = self.residency.full2();
         let mut keys = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = ChunkSet::default();
         for f in &self.focus {
             for dx in -r..=r {
                 for dy in -r..=r {
@@ -501,7 +501,7 @@ impl ResidencyPlan {
             self.in_flight.remove(&job.key.coord);
         }
         let mut rebuilt = Vec::new();
-        let mut still_wanted = HashSet::new();
+        let mut still_wanted = ChunkSet::default();
         for key in wanted {
             if key.tier == Tier::Full {
                 still_wanted.insert(key.coord);
@@ -621,40 +621,72 @@ impl ResidencyPlan {
         };
         let lists = match step {
             Some((g, d)) => {
-                let mut visit: HashSet<ChunkCoord> = std::mem::take(&mut self.recheck);
+                let recheck = std::mem::take(&mut self.recheck);
                 let (mut evict, mut demote) = std::mem::take(&mut self.deferred);
+                let (mut new_evict, mut new_demote) = (Vec::new(), Vec::new());
                 if d != [0; 3] {
-                    visit.extend(evict.drain(..).map(|(c, _)| c));
-                    visit.extend(demote.drain(..));
+                    // `evict` and `demote` from `self.deferred` are already sorted and unique:
+                    // re-classify each in place without re-sorting or allocating a `HashSet`.
+                    evict.retain_mut(|entry| {
+                        let c = entry.0;
+                        let Some(&tier) = self.resident.get(&c) else {
+                            return false;
+                        };
+                        entry.1 = tier;
+                        let dist = self.d2(c);
+                        if dist > keep_lod2 {
+                            true
+                        } else {
+                            if tier == Tier::Full && dist > keep_full2 {
+                                new_demote.push(c);
+                            }
+                            false
+                        }
+                    });
+                    demote.retain(|&c| {
+                        let Some(&tier) = self.resident.get(&c) else {
+                            return false;
+                        };
+                        let dist = self.d2(c);
+                        if dist > keep_lod2 {
+                            new_evict.push((c, tier));
+                            false
+                        } else {
+                            tier == Tier::Full && dist > keep_full2
+                        }
+                    });
                     let mut cur = g;
                     for s in unit_steps(d) {
                         cur = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + s[k]));
                         for r2 in [keep_lod2, keep_full2] {
-                            for o in self.shell(r2, s, false).iter() {
-                                visit.insert(ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k])));
+                            let shell = self.shell(r2, s, false);
+                            for o in shell.iter() {
+                                let c = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k]));
+                                if let Some(&tier) = self.resident.get(&c) {
+                                    classify(self, c, tier, &mut new_evict, &mut new_demote);
+                                }
                             }
                         }
                     }
                 }
-                // At the same focus the deferred lists are kept whole and sorted; only the
-                // chunks visited now are classified and merged in.
-                let (kept_evict, kept_demote) = (evict.len(), demote.len());
                 #[expect(
                     clippy::iter_over_hash_type,
-                    reason = "classify pushes per coord; the lists are sorted and deduped below"
+                    reason = "new_evict and new_demote are sorted and deduped below"
                 )]
-                for c in visit {
+                for c in recheck {
                     if let Some(&tier) = self.resident.get(&c) {
-                        classify(self, c, tier, &mut evict, &mut demote);
+                        classify(self, c, tier, &mut new_evict, &mut new_demote);
                     }
                 }
-                if evict.len() > kept_evict {
-                    evict.sort_unstable();
-                    evict.dedup();
+                if !new_evict.is_empty() {
+                    new_evict.sort_unstable();
+                    new_evict.dedup();
+                    evict = merge_sorted_unique(evict, new_evict);
                 }
-                if demote.len() > kept_demote {
-                    demote.sort_unstable();
-                    demote.dedup();
+                if !new_demote.is_empty() {
+                    new_demote.sort_unstable();
+                    new_demote.dedup();
+                    demote = merge_sorted_unique(demote, new_demote);
                 }
                 #[cfg(any(test, feature = "stream-oracle"))]
                 if self.oracle {
@@ -727,8 +759,9 @@ impl ResidencyPlan {
         FullResidencyDelta::Whole(coords)
     }
 
-    /// Makes `coord` resident in `tier`, keeping the full count and full-residency delta log.
-    pub(super) fn set_resident(&mut self, coord: ChunkCoord, tier: Tier) {
+    /// Makes `coord` resident in `tier`, keeping the full count and full-residency delta log,
+    /// and returns its previous tier if any.
+    pub(super) fn set_resident(&mut self, coord: ChunkCoord, tier: Tier) -> Option<Tier> {
         #[cfg(test)]
         if let Some(cb) = &self.on_residency_mutate {
             cb();
@@ -748,6 +781,7 @@ impl ResidencyPlan {
             }
             _ => {}
         }
+        old
     }
 
     /// Makes `coord` not resident, keeping the full count and full-residency delta log.
@@ -1066,6 +1100,38 @@ impl QueuePlan {
     pub fn oracle_checks(&self) -> u64 {
         self.plan.oracle_checks.0
     }
+}
+
+/// Merges two ascending unique vectors into one ascending unique vector in `O(a.len() + b.len())`.
+fn merge_sorted_unique<T: Ord + Copy>(a: Vec<T>, b: Vec<T>) -> Vec<T> {
+    if a.is_empty() {
+        return b;
+    }
+    if b.is_empty() {
+        return a;
+    }
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    let (mut ia, mut ib) = (0, 0);
+    while ia < a.len() && ib < b.len() {
+        match a[ia].cmp(&b[ib]) {
+            std::cmp::Ordering::Less => {
+                out.push(a[ia]);
+                ia += 1;
+            }
+            std::cmp::Ordering::Greater => {
+                out.push(b[ib]);
+                ib += 1;
+            }
+            std::cmp::Ordering::Equal => {
+                out.push(a[ia]);
+                ia += 1;
+                ib += 1;
+            }
+        }
+    }
+    out.extend_from_slice(&a[ia..]);
+    out.extend_from_slice(&b[ib..]);
+    out
 }
 
 #[cfg(test)]

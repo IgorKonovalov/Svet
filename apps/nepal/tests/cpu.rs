@@ -911,6 +911,9 @@ fn clip_extent_hash(world: &World, level: u8, extent: ChunkExtent) -> u64 {
                 fnv1a_step(&mut h, &[1]);
                 fnv1a_step(&mut h, &m.to_le_bytes());
             }
+            Some(ClipChunk::Uploaded { non_empty }) => {
+                fnv1a_step(&mut h, &[3, u8::from(*non_empty)]);
+            }
             Some(ClipChunk::Cells(ch)) => {
                 fnv1a_step(&mut h, &[2]);
                 fnv1a_step(&mut h, &chunk_hash(ch).to_le_bytes());

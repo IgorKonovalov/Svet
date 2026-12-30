@@ -140,11 +140,10 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
     let key_dir = sky.key_dir;
     let cos_sun = dot(d, key_dir);
     let mid_alt_m = 0.5 * (base_m + top_m);
-    let key_l = select(
-        vec3<f32>(0.0),
-        sky.key_e * transmittance(mid_alt_m, max(key_dir.z, 0.02)),
-        has_key,
-    );
+    var key_l = vec3<f32>(0.0);
+    if (has_key) {
+        key_l = sky.key_e * transmittance(mid_alt_m, max(key_dir.z, 0.02));
+    }
     // Sky-view ambient: zenith sky on cloud tops, softer horizon/ground bounce on cloud bases.
     let amb_top = max(sky_radiance(vec3<f32>(0.0, 0.0, 1.0)), cloud_sky_e[5].xyz * (0.25 / CLOUD_PI));
     let amb_bot = max(sky_radiance(normalize(vec3<f32>(d.x, d.y, 0.08))), amb_top * 0.45) * 0.55;
@@ -199,8 +198,12 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
                 cached_seg_tau = seg_tau;
             }
             dense_steps += 1u;
-            let tau_sun = select(12.0, cached_tau_sun, has_key);
-            let ms = select(0.0, cloud_multi_scatter(tau_sun, cos_sun, h_frac), has_key);
+            var tau_sun = 12.0;
+            var ms = 0.0;
+            if (has_key) {
+                tau_sun = cached_tau_sun;
+                ms = cloud_multi_scatter(tau_sun, cos_sun, h_frac);
+            }
             // Energy-conserving sky ambient modulated by height & cloud interior depth.
             let amb_vis = mix(0.42, 1.0, h_frac) * exp(-sigma * 18.0);
             let amb_l = mix(amb_bot, amb_top, h_frac) * amb_vis;

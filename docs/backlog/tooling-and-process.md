@@ -7,11 +7,6 @@ CI, cross-platform debugging, fuzzing, profiler and debug-view entries from [`..
 `.github/actions/lavapipe` builds Mesa `26.2.6` by `sha256` to avoid Ubuntu runner Mesa `26.0.x` SIGSEGVs without unpinnable PPAs.
 **Pick up:** remove the tarball build once GitHub's pinned runner image ships Mesa `>= 26.2.6` natively.
 
-## Windows draws 2–3x darker than Linux on the laptop display (2026-11-15)
-
-`chore-surface-format` verified `Bgra8Unorm` and exact sRGB encode on both OSes, pointing at Windows HDR-on-SDR display brightness or AMD Vari-Bright on the iGPU panel.
-**Pick up:** compare raw PNG pixel bytes from identical poses on Windows and Linux at the owner's next Windows boot.
-
 ## The menu with a gamepad, in a window (2026-11-16)
 
 Headless unit tests cover `gilrs` pad routing (`Plan 0080`, `ADR-0019`); one live Linux window sanity check with a physical controller (`Start`, `South`, D-pad repeat, `East`, `Select`) remains unrun.
@@ -65,4 +60,4 @@ The `2026-12-30` `v0.104.0` overnight soak (`68fa7acf6` in `~/Work/svet-soak-log
 ## Post-roster codebase-wide deep architectural, lean and end-to-end performance audit (owner, 2026-12-27)
 
 Once all currently active M8/M10 plans in [`../plans/README.md`](../plans/README.md) close (following the model of [`../reviews/2026-12-25-weekly.md`](../reviews/2026-12-25-weekly.md) that spawned lean Plans `0189`–`0191`), run a fresh-session, isolated-worktree codebase-wide review and benchmark sweep across two pillars: (1) **Architectural, lean & anti-pattern audit** — `scripts/loc.mjs` growth, god-modules approaching `1,200` lines, unread/unpicked knobs & flags, crate-boundary and [`../references/anti-patterns.md`](../references/anti-patterns.md) compliance, frame-path allocations/locks, and determinism/safety invariants; and (2) **Full end-to-end performance & memory sweep** — settled + `32x` (`96 m/s`) turbo-flight + active physics/weather/volumetrics frame-time (`Floor` & `Rich` 1080p RTX 3080 + 6 GB discrete baseline VRAM probes), WGSL VGPR/occupancy stats, startup/pipeline compile times, and `World` + `BakeQueue` peak RSS across every flagship scene (`notre-dame`, `nepal`, `beach`, `mountains`, `ruins`, `castle`, `outdoor`, `crystals`), writing `docs/reviews/<date>-post-m10-audit.md` and concrete lean/optimization plans.
-**Pick up:** immediately after the active 19-plan roster in `docs/plans/README.md` finishes, ahead of the milestone release tag and `crates.io` publication.
+**Pick up:** the `v0.104.0` deep audit completed in [`2026-12-30-v0104-deep-audit.md`](../reviews/2026-12-30-v0104-deep-audit.md) (spawning open Plans `0218`–`0221`); run the next post-roster audit and full RTX/VRAM/RSS/startup benchmark sweep once the active plans in `docs/plans/README.md` finish.

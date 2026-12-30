@@ -927,6 +927,7 @@ fn clip_hash(world: &World) -> u64 {
         };
         match &*world.clip(at).unwrap() {
             ClipChunk::Uniform(m) => push(*m, 64 * 64 * 64, &mut h),
+            ClipChunk::Uploaded { .. } => unreachable!("headless streamer without release"),
             ClipChunk::Cells(chunk) => {
                 for b in chunk.bricks() {
                     match b {

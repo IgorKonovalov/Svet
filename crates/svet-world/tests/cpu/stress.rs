@@ -576,3 +576,53 @@ fn unsupported_sweeps_fringe_bricks_and_two_voxel_leaf_touch_never_anchors_neigh
     let total_voxels: u32 = r.counts.iter().map(|&(_, n)| n).sum();
     assert_eq!(total_voxels, 512 + 512 + 27 + 16);
 }
+
+#[test]
+fn duplicate_changed_cells_dedup_before_candidate_expansion_in_support_and_stress() {
+    let (table, stone, _, _, _) = castle_material_table();
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    let (mut writer, _res) = World::generate(extent, &UniformSource(AIR), &table).into_writer();
+    let world = Arc::clone(writer.world());
+    writer
+        .apply(&box_op([0, 0, 0], [64, 64, 8], Mode::Fill(stone)))
+        .unwrap();
+    writer
+        .apply(&box_op([16, 16, 16], [24, 24, 24], Mode::Fill(stone)))
+        .unwrap();
+    let grid = CoarseGrid::build(&world);
+    let single = [CellCoord([2, 2, 2])];
+    let dup = vec![CellCoord([2, 2, 2]); 25_000];
+
+    let sup_one = find_unsupported_with_stats(
+        &world,
+        &grid,
+        &SupportSettings::DEFAULT,
+        &Anchors::default(),
+        &single,
+    );
+    let sup_dup = find_unsupported_with_stats(
+        &world,
+        &grid,
+        &SupportSettings::DEFAULT,
+        &Anchors::default(),
+        &dup,
+    );
+    assert_eq!(sup_dup, sup_one);
+    assert_eq!(sup_dup.0.len(), 1);
+
+    let str_one = find_overstressed_with_stats(
+        &world,
+        &grid,
+        &StressSettings::DEFAULT,
+        &Anchors::default(),
+        &single,
+    );
+    let str_dup = find_overstressed_with_stats(
+        &world,
+        &grid,
+        &StressSettings::DEFAULT,
+        &Anchors::default(),
+        &dup,
+    );
+    assert_eq!(str_dup, str_one);
+}

@@ -1,6 +1,6 @@
 # 0219: Zero-alloc physics narrowphase and indexed wake
 
-> **Status:** approved 2026-12-30
+> **Status:** done 2026-12-30 (shipped zero-alloc `PhysicsScratch` narrowphase & constitutive buffers, inline 1-box fast paths, `0` non-test `.unwrap()`/`.expect()` in `svet-physics`, `sleep_x`-indexed incremental island wake at `34.84 µs` / `512` sleeping props, and `-26.95%` `64`-body colliding step `1.494 -> 1.091 ms` at `250.4 KiB < 256 KiB` scratch on Ryzen 9 5900HS)
 > **Created:** 2026-12-30
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0127, ADR-0135, ADR-0137, ADR-0139, ADR-0144
@@ -12,7 +12,7 @@ We eliminate all steady-state per-tick heap `Vec` and `BTreeMap` allocations acr
 
 ## Context & decision
 
-Following [Plans 0172](done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)–[0205](done/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md) ([ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md)), `docs/nfr.md` §8's `64`-body active colliding step climbed from `1.245 ms` to `1.490 ms` (`10 µs` below the `1.500 ms` ceiling). Static audit ([`2026-12-30-v0104-deep-audit.md`](../reviews/2026-12-30-v0104-deep-audit.md) §1.2 #2, §2.2) pinpointed the cause:
+Following [Plans 0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)–[0205](0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md) ([ADR-0127](../../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0144](../../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md)), `docs/nfr.md` §8's `64`-body active colliding step climbed from `1.245 ms` to `1.490 ms` (`10 µs` below the `1.500 ms` ceiling). Static audit ([`2026-12-30-v0104-deep-audit.md`](../../reviews/2026-12-30-v0104-deep-audit.md) §1.2 #2, §2.2) pinpointed the cause:
 1. `generate_world_manifolds` and `generate_body_body_manifolds` (`manifold.rs:194, 325, 1001–1166`) allocate fresh `obbs`, `raw: Vec<RawWorldBox>`, per-brick `local_boxes` and nested `groups` / `Vec<ContactPoint>` on every active body and pair every tick, even for 1-box `Debris` chips.
 2. `wake_and_regenerate_body_manifolds` (`world.rs:816–845`) allocates `was_sleeping: Vec<bool>` over all bodies, runs `wake_connected_aabbs` (`island.rs:53–77`) via `O(W * N_total)` brute-force `0..bodies.len()` scans ignoring `sleep_x` / `sleep_prefix_max_x`, and discards/rebuilds every `bp_pairs` manifold when a single body wakes; active contact ticks also allocate temporary `BTreeMap`s and `Vec`s in `crush.rs`, `fracture.rs` and `buckle.rs`.
 3. `solver.rs:355` and `manifold.rs:831,841,862,884` hold 5 of the workspace's 6 non-test library `.unwrap()` calls, and `manifold.rs` sits at `1,190 / 1,200` lines.
@@ -89,17 +89,32 @@ pub(crate) struct PhysicsScratch {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Zero-alloc `PhysicsScratch` narrowphase, 1-box fast path, and `.unwrap()` removal | dev | not started |
-| 2: Reusable constitutive scratch (`crush`, `fracture`, `buckle`) and `sleep_x`-indexed incremental wake | dev | not started |
-| 3: Counting-allocator zero-heap proof and exclusive `64`-body step `docs/nfr.md` §8 verification | dev | not started |
+| 1: Zero-alloc `PhysicsScratch` narrowphase, 1-box fast path, and `.unwrap()` removal | dev | done |
+| 2: Reusable constitutive scratch (`crush`, `fracture`, `buckle`) and `sleep_x`-indexed incremental wake | dev | done |
+| 3: Counting-allocator zero-heap proof and exclusive `64`-body step `docs/nfr.md` §8 verification | dev | done |
 
 ### Notes
 
+- Phase 1: Also split crate-internal `hydro/waves.rs`, `solver/body.rs` and `world/scratch.rs`,
+  and converted `paging::encode_props_spill` `.expect()` sites to `Result<Vec<u8>, SpillError>`
+  (+ `world.rs:664` `.expect()`) so every source file under `crates/svet-physics/src/` sits
+  `< 950` lines (`max = 948`) and `crates/svet-physics/src/` holds `0` non-test `.unwrap()` or
+  `.expect()` calls.
+- Phase 3: Also updated crate-internal `world.rs` (`sort_unstable_by_key` on unique manifold keys
+  to eliminate a `71 KiB` stdlib mergesort allocation per tick, hoisted `world.store()`,
+  `#[inline(never)]` on cold fracture/wake/LRU helpers), `world/scratch.rs`, `solver.rs` &
+  `solver/body.rs` (compact `72 B` `PreparedManifold` / `128 B` `PreparedPoint` keeping
+  `PhysicsScratch` at `250.4 KiB < 256 KiB`, plus bit-identical branchless `shr_round_fast` and
+  64-bit `point_vel_hi_i32` / `dot_axis_q30`), `manifold.rs` & `manifold/world_boxes.rs` (`O(N)`
+  volume-conserving uniform-slab merge), `fracture.rs` (`1..=4`-point centroid shift/64-bit
+  divide avoiding `__udivti3`), `crush.rs` and `scripts/test-changed.test.mjs` (`zero_alloc`
+  target row); ABBA `step_64_active_colliding` dropped `1.494 ms -> 1.091 ms` (`-26.95%`).
+
 ### Close triggers
 
-- **Public API changed:** none (`PhysicsScratch` is crate-private on `svet_physics::BodyWorld`)
-- **Budget readings:** `docs/nfr.md` §8 (`64` active colliding rigid-body step ABBA p50/p99 on AMD Ryzen 9 5900HS under `perf-lock.sh exclusive`, plus `0`-alloc steady-step verification) in `docs/plans/logs/0219.md`
-- **Tip check:** pending
+- **Public API changed:** none (`PhysicsScratch` is crate-private on `svet_physics::BodyWorld`; `#[doc(hidden)]` test/diagnostic hooks only)
+- **Budget readings:** `docs/nfr.md` §8 (`64` active colliding rigid-body step ABBA p50 `1.494 ms -> 1.091 ms`, `-26.95%` on AMD Ryzen 9 5900HS under `perf-lock.sh exclusive`, `1 wake + 512 sleeping` `34.84 µs`, plus `0`-alloc steady-step verification at `250.4 KiB < 256 KiB` scratch) in `docs/plans/logs/0219.md`
+- **Tip check:** passed — `scripts/lane.sh tip` exit 0 at `14e3f748b`
 - **Outstanding `human` phases:** none
 
 ## Followups

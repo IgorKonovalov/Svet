@@ -3,10 +3,12 @@
 
 use std::sync::Arc;
 
-use svet_physics::{BodyKind, BodyWorld, QUAT_Q30_IDENTITY, SolverSettings};
+use svet_physics::{
+    BodyId, BodyKind, BodyWorld, QUAT_Q30_IDENTITY, SolverSettings, quat_q30_from_axis_angle,
+};
 use svet_world::{
-    AIR, ChunkExtent, Dynamics, EditOp, FIXED_ONE, Fixed3, Material, MaterialFlags, MaterialId,
-    MaterialTable, Mode, Prefab, UniformSource, World, WorldWriter,
+    AIR, ChunkExtent, Dynamics, EditOp, FIXED_ONE, Fixed3, FnSource, Material, MaterialFlags,
+    MaterialId, MaterialTable, Mode, Prefab, UniformSource, VoxelCoord, World, WorldWriter,
 };
 
 struct ConstitutiveMats {
@@ -410,5 +412,254 @@ fn hardness_gates_impact_indentation_between_hard_striker_and_soft_earth_clod() 
         ashlar_writer.world().voxel_hash(),
         hash_before,
         "ashlar floor must remain completely untouched by equal-mass soft earth clod"
+    );
+}
+
+fn build_512_sleeping_props_and_four_stack() -> (World, BodyWorld, [BodyId; 4], Arc<Prefab>) {
+    let m = mats();
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [29, 3, 1]),
+        &FnSource(move |[_x, _y, z]: [i32; 3]| if z < 8 { m.bedrock } else { AIR }),
+        &m.table,
+    );
+    let prop_4 = Arc::new(Prefab::new([4, 4, 4], vec![m.ashlar; 64], None));
+    let stack_6 = Arc::new(Prefab::new([6, 6, 6], vec![m.oak; 216], None));
+
+    let mut bw = BodyWorld::new(SolverSettings {
+        sleep_ticks: 6,
+        ..SolverSettings::default()
+    });
+    // Spawn 512 non-overlapping sleeping Props across 256 X columns x 2 Y rows.
+    for k in 0..512i64 {
+        let col = k / 2;
+        let row = k % 2;
+        let x = (12 + col * 7) * FIXED_ONE;
+        let y = (20 + row * 120) * FIXED_ONE;
+        bw.spawn(
+            BodyKind::Prop,
+            Arc::clone(&prop_4),
+            &m.table,
+            Fixed3([x, y, 10 * FIXED_ONE]),
+            QUAT_Q30_IDENTITY,
+        )
+        .expect("prop spawns");
+    }
+    // Spawn a 4-body vertical sleeping stack at (x = 640, y = 80).
+    let mut stack_ids = [BodyId(0); 4];
+    for (layer, slot) in stack_ids.iter_mut().enumerate() {
+        let z = (11 + (layer as i64) * 6) * FIXED_ONE + (layer as i64 + 1) * 2;
+        *slot = bw
+            .spawn(
+                BodyKind::Prop,
+                Arc::clone(&stack_6),
+                &m.table,
+                Fixed3([640 * FIXED_ONE, 80 * FIXED_ONE, z]),
+                QUAT_Q30_IDENTITY,
+            )
+            .expect("stack body spawns");
+    }
+    for _ in 0..80 {
+        bw.step(&world);
+        if bw.awake_count() == 0 {
+            break;
+        }
+    }
+    assert_eq!(bw.bodies().len(), 516);
+    assert_eq!(bw.awake_count(), 0, "all 516 bodies must settle to sleep");
+    (world, bw, stack_ids, stack_6)
+}
+
+/// Plan 0219 Phase 2 done-when (a): waking a 4-body stack inside a `BodyWorld` containing `512`
+/// non-overlapping sleeping props inspects `< 32` sleeping X-interval candidates (vs `2,064`
+/// full-scan checks) across `wake_body`, `wake_region`, and contact-triggered wake, waking the
+/// exact 4-body transitive island while leaving all 512 non-overlapping props asleep.
+#[test]
+fn waking_four_body_stack_amid_512_sleeping_props_inspects_under_32_candidates() {
+    let (world, base, stack_ids, stack_6) = build_512_sleeping_props_and_four_stack();
+
+    // 1. Direct bottom-body wake (`wake_body`).
+    let mut bw_direct = base.clone();
+    bw_direct.wake_body(stack_ids[0]);
+    let cands_body = bw_direct.last_wake_candidates_inspected();
+    assert!(
+        cands_body > 0 && cands_body < 32,
+        "wake_body must inspect < 32 sleep_x candidates (vs 2,064 full scan), got {cands_body}"
+    );
+    let awake_direct: Vec<BodyId> = bw_direct
+        .bodies()
+        .iter()
+        .filter(|b| !b.sleeping)
+        .map(|b| b.id)
+        .collect();
+    assert_eq!(awake_direct, stack_ids);
+
+    // 2. Floor edit-box wake (`wake_region`).
+    let mut bw_region = base.clone();
+    bw_region.wake_region(VoxelCoord([637, 77, 6]), VoxelCoord([642, 82, 7]));
+    let cands_region = bw_region.last_wake_candidates_inspected();
+    assert!(
+        cands_region > 0 && cands_region < 32,
+        "wake_region must inspect < 32 sleep_x candidates (vs 2,064 full scan), got {cands_region}"
+    );
+    let awake_region: Vec<BodyId> = bw_region
+        .bodies()
+        .iter()
+        .filter(|b| !b.sleeping)
+        .map(|b| b.id)
+        .collect();
+    assert_eq!(awake_region, stack_ids);
+
+    // 3. Falling striker hitting the top of the 4-body stack during `step`.
+    let mut bw_hit = base;
+    let striker = bw_hit
+        .spawn_with_id(
+            BodyId(900),
+            BodyKind::Debris,
+            stack_6,
+            &world.materials(),
+            (
+                Fixed3([640 * FIXED_ONE, 80 * FIXED_ONE, 36 * FIXED_ONE]),
+                quat_q30_from_axis_angle([0, 1, 0], 1400),
+            ),
+            (Fixed3([0, 0, -48]), [0; 3]),
+        )
+        .then_some(BodyId(900))
+        .unwrap();
+    let mut woke_on_impact = false;
+    for _ in 0..12 {
+        bw_hit.step(&world);
+        if bw_hit.awake_count() == 5 {
+            woke_on_impact = true;
+            let cands_hit = bw_hit.last_wake_candidates_inspected();
+            assert!(
+                cands_hit > 0 && cands_hit < 32,
+                "contact wake must inspect < 32 sleep_x candidates, got {cands_hit}"
+            );
+            break;
+        }
+    }
+    assert!(woke_on_impact, "striker must wake the entire 4-body stack");
+    let mut expected = stack_ids.to_vec();
+    expected.push(striker);
+    let awake_hit: Vec<BodyId> = bw_hit
+        .bodies()
+        .iter()
+        .filter(|b| !b.sleeping)
+        .map(|b| b.id)
+        .collect();
+    assert_eq!(awake_hit, expected);
+}
+
+/// Plan 0219 Phase 2 done-when (b): incremental woken-pair manifold generation produces the
+/// exact same sorted `manifolds` slice (to the `Fixed3` unit and `BodyId` order) and body state
+/// as a full `bp_pairs` rebuild across staggered multi-stack wake events amid 512 sleeping props.
+#[test]
+fn incremental_woken_pair_manifolds_match_full_bp_pairs_rebuild_to_the_bit() {
+    let (world, mut base, _stack_ids, stack_6) = build_512_sleeping_props_and_four_stack();
+    let mats = world.materials();
+    let oak = mats.rows().iter().position(|r| r.name == "oak").unwrap() as u16;
+    let l_beam = Arc::new(Prefab::from_fn([10, 10, 4], |[x, y, _z]| {
+        Some(if x < 4 || y < 4 { oak } else { AIR })
+    }));
+
+    // Add a second sleeping 3-body compound L-beam + crate stack at (x = 664, y = 80).
+    for k in 0..3i64 {
+        let p = if k == 1 {
+            Arc::clone(&l_beam)
+        } else {
+            Arc::clone(&stack_6)
+        };
+        base.spawn(
+            BodyKind::Prop,
+            p,
+            &mats,
+            Fixed3([
+                664 * FIXED_ONE,
+                80 * FIXED_ONE,
+                (11 + k * 6) * FIXED_ONE + 2,
+            ]),
+            QUAT_Q30_IDENTITY,
+        )
+        .unwrap();
+    }
+    drop(mats);
+    for _ in 0..80 {
+        base.step(&world);
+        if base.awake_count() == 0 {
+            break;
+        }
+    }
+    assert_eq!(base.awake_count(), 0);
+
+    // Spawn 2 already-colliding awake floor bodies plus 2 staggered strikers hitting the 2 stacks.
+    let mats = world.materials();
+    let tilt = quat_q30_from_axis_angle([1, 0, 0], 1900);
+    for (id, pos, vel) in [
+        (
+            910,
+            Fixed3([620 * FIXED_ONE, 80 * FIXED_ONE, 11 * FIXED_ONE]),
+            Fixed3([14, 0, -4]),
+        ),
+        (
+            911,
+            Fixed3([626 * FIXED_ONE, 80 * FIXED_ONE, 11 * FIXED_ONE]),
+            Fixed3([-10, 6, -4]),
+        ),
+        (
+            912,
+            Fixed3([640 * FIXED_ONE, 80 * FIXED_ONE, 37 * FIXED_ONE]),
+            Fixed3([4, -3, -36]),
+        ),
+        (
+            913,
+            Fixed3([664 * FIXED_ONE, 80 * FIXED_ONE, 40 * FIXED_ONE]),
+            Fixed3([-5, 4, -18]),
+        ),
+    ] {
+        assert!(base.spawn_with_id(
+            BodyId(id),
+            BodyKind::Debris,
+            Arc::clone(&stack_6),
+            &mats,
+            (pos, tilt),
+            (vel, [0; 3]),
+        ));
+    }
+    drop(mats);
+
+    let mut bw_inc = base.clone();
+    let mut bw_full = base;
+    bw_full.set_force_full_wake_manifold_rebuild(true);
+
+    let mut wake_transitions = 0usize;
+    let mut prev_awake = bw_inc.awake_count();
+    for tick in 1..=48u32 {
+        let s_inc = bw_inc.step(&world);
+        let s_full = bw_full.step(&world);
+        if bw_inc.awake_count() > prev_awake {
+            wake_transitions += 1;
+        }
+        prev_awake = bw_inc.awake_count();
+
+        assert_eq!(s_inc, s_full, "SolverStats diverged at tick {tick}");
+        assert_eq!(
+            bw_inc.manifolds(),
+            bw_full.manifolds(),
+            "incremental woken-pair manifolds diverged from full bp_pairs rebuild at tick {tick}"
+        );
+        assert_eq!(
+            bw_inc.bodies(),
+            bw_full.bodies(),
+            "bodies diverged at tick {tick}"
+        );
+        assert_eq!(
+            bw_inc.state_hash(),
+            bw_full.state_hash(),
+            "state_hash diverged at tick {tick}"
+        );
+    }
+    assert!(
+        wake_transitions >= 2,
+        "expected >= 2 distinct stack wake events, got {wake_transitions}"
     );
 }

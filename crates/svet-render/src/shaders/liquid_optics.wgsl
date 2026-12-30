@@ -613,7 +613,8 @@ fn liquid_dry_shore_swash(px: vec2<i32>, gid_xy: vec2<u32>) -> LiquidDrySwash {
     let lace = liquid_lacy_foam(p_m.xy, footprint_m, advect_m);
     var foam_cov = 0.0;
     if (dz_m <= runup_m + 0.06) {
-        let front = exp(-pow((runup_m - dz_m) / 0.075, 2.0));
+        let u = (runup_m - dz_m) / 0.075;
+        let front = exp(-(u * u));
         let sheet = (1.0 - smoothstep(runup_m - 0.05, runup_m + 0.02, dz_m)) * (0.58 + 0.42 * lace);
         foam_cov = clamp((0.55 * front + 0.82 * sheet) * edge_fade * scale, 0.0, 0.92);
     }

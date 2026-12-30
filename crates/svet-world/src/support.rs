@@ -306,6 +306,18 @@ pub fn find_unsupported(
     find_unsupported_with_stats(world, grid, params, anchors, changed).0
 }
 
+/// Returns `changed` borrowed when already strictly sorted, or an owned sorted/deduplicated
+/// copy so `changed.len() * 7` candidate expansion cannot be amplified by duplicate cells.
+pub(crate) fn unique_cells(changed: &[CellCoord]) -> std::borrow::Cow<'_, [CellCoord]> {
+    if changed.windows(2).all(|w| w[0] < w[1]) {
+        return std::borrow::Cow::Borrowed(changed);
+    }
+    let mut unique = changed.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    std::borrow::Cow::Owned(unique)
+}
+
 /// [`find_unsupported`] plus the cells the query looked at: the candidates after
 /// deduplication (each changed cell and its six neighbours) plus every cell a flood took on,
 /// its start included. Neighbours a flood looked up and passed over (not load-bearing) are
@@ -340,8 +352,9 @@ fn find_unsupported_with_stats_and_partial(
     let rules = AnchorRules::new(world, &mats, params, anchors);
     let cap = usize::try_from(params.max_region).unwrap_or(usize::MAX);
 
-    let mut candidates: Vec<CellCoord> = Vec::with_capacity(changed.len() * 7);
-    for &c in changed {
+    let changed = unique_cells(changed);
+    let mut candidates: Vec<CellCoord> = Vec::with_capacity(changed.len().saturating_mul(7));
+    for &c in changed.as_ref() {
         candidates.push(c);
         candidates.extend(neighbors(c));
     }
@@ -771,8 +784,9 @@ impl SupportSettings {
         let max_cells = usize::try_from(self.max_region).unwrap_or(usize::MAX);
         let min_voxels = u32::from(self.solid_min).clamp(1, MIN_DETACH_VOXELS);
 
-        let mut candidates: Vec<CellCoord> = Vec::with_capacity(changed.len() * 7);
-        for &c in changed {
+        let changed = unique_cells(changed);
+        let mut candidates: Vec<CellCoord> = Vec::with_capacity(changed.len().saturating_mul(7));
+        for &c in changed.as_ref() {
             candidates.push(c);
             candidates.extend(neighbors(c));
         }

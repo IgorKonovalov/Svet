@@ -131,7 +131,12 @@ fn commit_residency_updates_plan_outside_store_write_lock() {
     streamer.plan.recheck_later(vec![lod_coord]);
     {
         let _store_read = world.store.chunks.read().expect("read lock");
-        let (evicted, demoting, placed) = streamer.commit_residency(&world, Vec::new(), Vec::new());
+        let commit::ResidencyCommitted {
+            evict: evicted,
+            demoting,
+            placed,
+            ..
+        } = streamer.commit_residency(&world, Vec::new(), Vec::new(), Vec::new(), Vec::new());
         assert!(
             evicted
                 .iter()

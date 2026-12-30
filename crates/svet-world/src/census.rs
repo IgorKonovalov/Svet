@@ -299,16 +299,18 @@ impl Distinct {
     }
 }
 
-/// The census of one clip level's clip chunks (ADR-0028): how many are one material (air, or
-/// solid) and how many hold cells, and the bricks of those that hold cells. A `Uniform` clip
-/// chunk adds no brick.
+/// The census of one clip level's clip chunks (ADR-0028, ADR-0152): how many are one material
+/// (air, or solid), how many released their clean cell payload after GPU upload, and how many
+/// currently hold cells in CPU RAM, plus the bricks of those that hold cells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct ClipCensus {
     /// Clip chunks all air.
     pub uniform_air: u64,
     /// Clip chunks all one solid material.
     pub uniform_solid: u64,
-    /// Clip chunks that hold cells.
+    /// Clip chunks whose clean `Cells` payload was released after GPU upload (`ADR-0152`).
+    pub uploaded: u64,
+    /// Clip chunks that currently hold cells in CPU RAM.
     pub cells: u64,
     /// The bricks of the `Cells` clip chunks.
     pub bricks: BrickCensus,
@@ -320,6 +322,7 @@ impl ClipCensus {
         match chunk {
             ClipChunk::Uniform(m) if *m == AIR => self.uniform_air += 1,
             ClipChunk::Uniform(_) => self.uniform_solid += 1,
+            ClipChunk::Uploaded { .. } => self.uploaded += 1,
             ClipChunk::Cells(c) => {
                 self.cells += 1;
                 let mut scratch = Distinct::default();
@@ -332,13 +335,14 @@ impl ClipCensus {
 
     /// Clip chunks of every kind.
     pub fn chunks(&self) -> u64 {
-        self.uniform_air + self.uniform_solid + self.cells
+        self.uniform_air + self.uniform_solid + self.uploaded + self.cells
     }
 
     /// Adds `other`'s counts.
     pub fn merge(&mut self, other: &Self) {
         self.uniform_air += other.uniform_air;
         self.uniform_solid += other.uniform_solid;
+        self.uploaded += other.uploaded;
         self.cells += other.cells;
         self.bricks.merge(&other.bricks);
     }
@@ -367,7 +371,7 @@ impl World {
             let Some(chunk) = self.store.get(coord) else {
                 continue;
             };
-            let chunk = read(&chunk);
+            let chunk = chunk.read();
             for b in chunk.bricks() {
                 c.bricks.add(b, &mats, &mut scratch);
             }

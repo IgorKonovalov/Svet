@@ -584,3 +584,259 @@ fn five_level_dissolve_stitch_has_zero_sky_pinholes_oblique_and_nadir() {
         "nadir view straddling switches must have 0 sky pinholes"
     );
 }
+
+const COMPACT_SWITCH: [f32; 6] = [220.0, 440.0, 880.0, 1760.0, 3520.0, 7000.0];
+
+struct StreamedSlopeArm {
+    writer: svet_world::WorldWriter,
+    residency: svet_world::Residency,
+    world: std::sync::Arc<World>,
+    streamer: svet_world::Streamer,
+    initial_events: svet_world::StreamEvents,
+}
+
+impl StreamedSlopeArm {
+    fn new(table: &svet_world::MaterialTable, focus: VoxelCoord) -> Self {
+        use std::sync::Arc;
+        use svet_render::bake::ChunkWork;
+        use svet_world::lod::{CLIP_LEVELS, ClipResidency};
+        use svet_world::stream::Residency;
+        use svet_world::{StreamConfig, Streamer};
+
+        let radii = Residency {
+            r_full: 2,
+            r_lod: 2,
+            hysteresis: 1,
+            clip: Some(ClipResidency {
+                levels: CLIP_LEVELS,
+                r_clip: 3,
+                r_clip_inner: Some(3),
+                hysteresis: 1,
+                rule: MipRule::Half,
+            }),
+        };
+        let (writer, mut residency) = World::new(table).into_writer();
+        let world = Arc::clone(writer.world());
+        let mut streamer = Streamer::new(
+            Arc::new(GentleSlope(GROUND)),
+            StreamConfig {
+                residency: radii,
+                workers: 2,
+                persist: Default::default(),
+            },
+        );
+        streamer.set_prep(Some(Arc::new(ChunkWork::new(table))));
+        streamer.update(&[focus]);
+        let initial_events = streamer.wait_idle(&mut residency);
+        Self {
+            writer,
+            residency,
+            world,
+            streamer,
+            initial_events,
+        }
+    }
+
+    fn carve_and_stamp(&mut self) -> svet_world::StreamEvents {
+        use svet_world::{EditOp, FIXED_ONE, Fixed3, Mode, Prefab, Rot};
+        let block = Prefab::uniform([10, 10, 10], GROUND);
+        let top_z = GentleSlope::top(24, 24);
+        let carve = self
+            .writer
+            .apply(&EditOp::sphere(
+                Fixed3::voxels([24, 24, i64::from(top_z)]),
+                10 * FIXED_ONE,
+                Mode::Carve,
+            ))
+            .expect("carve");
+        self.streamer.note_edits(&self.world, &carve.touched);
+        let stamp = self
+            .writer
+            .stamp(&block, [42, 42, top_z + 1], Rot::IDENTITY)
+            .expect("stamp");
+        self.streamer.note_edits(&self.world, &stamp.touched);
+        self.streamer.wait_idle(&mut self.residency)
+    }
+}
+
+fn make_compact_gpu(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {
+    let cfg = GpuWorldConfig {
+        budget_bytes: 128 << 20,
+        clip_window: 4,
+        clip_records: 2048,
+        clip_quads: 1 << 19,
+        ..GpuWorldConfig::new(MirrorWindow::Follow { side: 7 })
+    };
+    let mut gpu = GpuWorld::with_config(device, queue, cfg);
+    gpu.set_far(svet_world::lod::CLIP_LEVELS, COMPACT_SWITCH);
+    gpu
+}
+
+fn sync_compact_until_settled(gpu: &mut GpuWorld, world: &World) {
+    for _ in 0..128 {
+        let st = svet_render::test_support::sync_now(gpu, world).expect("mirror fits");
+        let far_pending = svet_render::debug::far_stats(gpu).map_or(0, |s| s.pending);
+        if st.pending_chunks == 0 && far_pending == 0 {
+            return;
+        }
+    }
+    panic!("GpuWorld failed to settle within 128 syncs");
+}
+
+fn assert_no_slope_holes(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    focus: VoxelCoord,
+) {
+    let eye = [
+        focus.0[0] as f32 + 0.5,
+        focus.0[1] as f32 + 0.5,
+        focus.0[2] as f32 + 260.5,
+    ];
+    let look = [
+        focus.0[0] as f32 + 160.5,
+        focus.0[1] as f32 + 0.5,
+        GentleSlope::top(focus.0[0] + 160, focus.0[1]) as f32,
+    ];
+    let cam = flythrough::camera_looking_at(eye, look);
+    frame.reset_history();
+    frame.render(gpu, &cam, &LightSettings::at_eye());
+    let recs =
+        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(frame));
+    let misses = recs.iter().filter(|r| r[3] & 1 == 0).count();
+    assert_eq!(misses, 0, "scroll focus {focus:?} had {misses} sky holes");
+}
+
+/// Plan 0216 Phase 3: on a streamed 5-level `GentleSlope` world, (a) once settled and uploaded,
+/// live `ClipChunk::Cells` count for unedited coordinates drops to `0` (`>= 85%` reduction in
+/// `World::clips` heap bytes); (b) carving and stamping in a near chunk whose covering `L1..L5`
+/// clips were already compacted regenerates and patches every affected `ClipMesh` bit-identically
+/// (`0` voxel or quad diff vs an uncompacted control); (c) `FarState::scroll` eviction and
+/// re-entry re-streams and re-uploads cleanly with `0` sky holes.
+#[test]
+fn streamed_five_level_compaction_edit_regeneration_and_scroll_reentry() {
+    use svet_world::ChunkCoord;
+    use svet_world::lod::{CLIP_LEVELS, ClipChunk};
+
+    let Some((device, queue)) = software_device(192 << 20) else {
+        return;
+    };
+    let table = cave_table();
+    let focus0 = VoxelCoord([32, 32, 32]);
+    let mut comp = StreamedSlopeArm::new(&table, focus0);
+    let pre_release_cells = comp.world.clip_cells_count();
+    let pre_release_heap = comp.world.clips_heap_bytes();
+    assert!(
+        pre_release_cells >= 40,
+        "settled 5-level GentleSlope must stream >= 40 Cells clips, got {pre_release_cells}"
+    );
+
+    let mut gpu_comp = make_compact_gpu(&device, &queue);
+    gpu_comp.set_focus(focus0);
+    gpu_comp.apply_events(&comp.initial_events);
+    sync_compact_until_settled(&mut gpu_comp, &comp.world);
+
+    // (a) Settled uploaded ring compacts all unedited `ClipChunk::Cells` to 0 (>= 85% heap drop).
+    assert_eq!(comp.world.clip_cells_count(), 0);
+    assert!(
+        comp.world.clips_heap_bytes() * 100 <= pre_release_heap * 15,
+        "World::clips heap bytes must drop by >= 85%: before={pre_release_heap}"
+    );
+    let far_st = svet_render::debug::far_stats(&gpu_comp).unwrap();
+    assert_eq!(far_st.refused, [0, 0, 0]);
+    assert!(far_st.cells.iter().sum::<u32>() > 0);
+
+    // (b) Runtime carve + stamp on compacted world vs uncompacted control.
+    let mut ctrl = StreamedSlopeArm::new(&table, focus0);
+    assert_eq!(ctrl.world.clip_cells_count(), pre_release_cells);
+    let ev_comp_edit = comp.carve_and_stamp();
+    let ev_ctrl_edit = ctrl.carve_and_stamp();
+
+    let target_chunk = ChunkCoord([0, 0, GentleSlope::top(24, 24).div_euclid(64)]);
+    for level in 1..=CLIP_LEVELS {
+        let at = ClipCoord::of_chunk(level, target_chunk);
+        let got_clip = comp.world.clip(at).expect("compacted patched clip");
+        let want_clip = ctrl.world.clip(at).expect("control patched clip");
+        assert!(matches!(got_clip.as_ref(), ClipChunk::Cells(_)));
+        assert_eq!(got_clip, want_clip, "L{level} {at:?} voxel/brick mismatch");
+        assert_eq!(
+            svet_render::debug::far_clip_quad_words(&comp.world, at),
+            svet_render::debug::far_clip_quad_words(&ctrl.world, at),
+            "L{level} {at:?} ClipMesh quad mismatch"
+        );
+    }
+
+    gpu_comp.apply_events(&ev_comp_edit);
+    sync_compact_until_settled(&mut gpu_comp, &comp.world);
+
+    let mut gpu_ctrl = make_compact_gpu(&device, &queue);
+    gpu_ctrl.set_focus(focus0);
+    gpu_ctrl.apply_events(&ctrl.initial_events);
+    gpu_ctrl.apply_events(&ev_ctrl_edit);
+    sync_compact_until_settled(&mut gpu_ctrl, &ctrl.world);
+
+    let mut frame = Frame::new(&device, &queue, 96, 54);
+    frame.set_far_field(true, COMPACT_SWITCH);
+    svet_render::debug::set_far_seam(&mut frame, 128.0, 128.0);
+    frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));
+
+    let nadir_edit = flythrough::camera_looking_at([24.5, 24.5, 360.5], [32.5, 32.5, 16.0]);
+    frame.reset_history();
+    frame.render(&gpu_comp, &nadir_edit, &LightSettings::at_eye());
+    let rec_comp =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+    let pos_comp = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
+    frame.reset_history();
+    frame.render(&gpu_ctrl, &nadir_edit, &LightSettings::at_eye());
+    let rec_ctrl =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+    let pos_ctrl = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
+    assert_eq!(rec_comp, rec_ctrl);
+    assert_eq!(pos_comp, pos_ctrl);
+
+    // (c) `FarState::scroll` eviction and re-entry with 0 sky holes and exact geometry match.
+    let focus_far = VoxelCoord([2_336, 32, GentleSlope::top(2_336, 32) + 16]);
+    comp.streamer.update(&[focus_far]);
+    let ev_far = comp.streamer.wait_idle(&mut comp.residency);
+    assert!(!ev_far.clip_evicted.is_empty());
+    gpu_comp.set_focus(focus_far);
+    gpu_comp.apply_events(&ev_far);
+    sync_compact_until_settled(&mut gpu_comp, &comp.world);
+    assert_no_slope_holes(&device, &queue, &mut frame, &gpu_comp, focus_far);
+
+    comp.streamer.update(&[focus0]);
+    let ev_back = comp.streamer.wait_idle(&mut comp.residency);
+    assert!(!ev_back.clip_loaded.is_empty());
+    gpu_comp.set_focus(focus0);
+    gpu_comp.apply_events(&ev_back);
+    sync_compact_until_settled(&mut gpu_comp, &comp.world);
+    assert_eq!(
+        svet_render::debug::far_stats(&gpu_comp).unwrap().refused,
+        [0, 0, 0]
+    );
+    assert_no_slope_holes(&device, &queue, &mut frame, &gpu_comp, focus0);
+
+    frame.reset_history();
+    frame.render(&gpu_comp, &nadir_edit, &LightSettings::at_eye());
+    let rec_reentry =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+    let pos_reentry = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
+    for (i, (got, want)) in rec_reentry.iter().zip(&rec_ctrl).enumerate() {
+        assert_eq!((got[2], got[3]), (want[2], want[3]), "pixel {i}");
+    }
+    assert_eq!(pos_reentry, pos_ctrl);
+}

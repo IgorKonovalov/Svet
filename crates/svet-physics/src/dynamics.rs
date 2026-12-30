@@ -2,16 +2,16 @@
 //! and `settle` (ADR-0127).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use svet_world::grow::SparseBricks;
 use svet_world::hash::mix64;
-use svet_world::layout::{Brick, Chunk};
+use svet_world::layout::Brick;
 use svet_world::{
     AIR, BRICK_EDGE, BodyStepResult, CHUNK_EDGE, CarveBodyResult, CellCoord, ChunkCoord,
-    DetachResult, Dynamics, EditError, EditOp, FIXED_ONE, Field, Fixed3, MaterialId, MaterialTable,
-    Mode, Prefab, PrefabRegistry, Rot, SettleResult, Shape, SpawnBodyResult, VoxelCoord, World,
-    WorldWriter, center_of_voxel,
+    ChunkHandle, DetachResult, Dynamics, EditError, EditOp, FIXED_ONE, Field, Fixed3, MaterialId,
+    MaterialTable, Mode, Prefab, PrefabRegistry, Rot, SettleResult, Shape, SpawnBodyResult,
+    VoxelCoord, World, WorldWriter, center_of_voxel,
 };
 
 use crate::shape::{
@@ -139,7 +139,7 @@ fn bake_air_clipped(
                     let Some(chunk_arc) = world.store().get(cc) else {
                         continue;
                     };
-                    let chunk = chunk_arc.read().unwrap_or_else(|e| e.into_inner());
+                    let chunk = chunk_arc.read();
                     let cmin = [cx * CHUNK_EDGE, cy * CHUNK_EDGE, cz * CHUNK_EDGE];
                     let x0 = vlo[0].max(cmin[0]);
                     let x1 = vhi[0].min(cmin[0] + CHUNK_EDGE - 1);
@@ -222,7 +222,7 @@ fn bake_air_clipped(
 /// [`retain_isolated_component_if_split`].
 struct ChunkHandleCache<'a> {
     world: &'a World,
-    chunks: BTreeMap<ChunkCoord, Option<Arc<RwLock<Chunk>>>>,
+    chunks: BTreeMap<ChunkCoord, Option<ChunkHandle>>,
 }
 
 impl<'a> ChunkHandleCache<'a> {
@@ -240,7 +240,7 @@ impl<'a> ChunkHandleCache<'a> {
             .entry(cc)
             .or_insert_with(|| self.world.store().get(cc));
         let arc = entry.as_ref()?;
-        let guard = arc.read().unwrap_or_else(|e| e.into_inner());
+        let guard = arc.read();
         Some(guard.brick(v.brick_slot()).get(v.index_in_brick()))
     }
 }
@@ -452,7 +452,7 @@ fn collect_detach_voxels(
     let mut voxels: BTreeMap<[i32; 3], MaterialId> = BTreeMap::new();
     let mut orig_cell_counts: BTreeMap<CellCoord, usize> = BTreeMap::new();
     for (handle, list) in chunk_handles {
-        let chunk = handle.read().unwrap_or_else(|e| e.into_inner());
+        let chunk = handle.read();
         for (cell, slot) in list {
             let base = cell.min_voxel().0;
             let mut count = 0usize;

@@ -288,7 +288,7 @@ fn the_level_spreads_over_capped_shards() {
     let mut full = Vec::new();
     for c in world.store().coords() {
         let chunk = world.store().get(c).unwrap();
-        let chunk = chunk.read().unwrap();
+        let chunk = chunk.read();
         for (slot, b) in chunk.bricks().iter().enumerate() {
             if b.is_full() {
                 full.push((c, slot));
@@ -326,7 +326,7 @@ fn the_level_spreads_over_capped_shards() {
         by_shard[k as usize] += 1;
         let words = &shards[k as usize][local as usize * UNIT_WORDS..];
         let chunk = world.store().get(c).unwrap();
-        let chunk = chunk.read().unwrap();
+        let chunk = chunk.read();
         let mut v = [AIR; BRICK_VOXELS];
         chunk.brick(slot).decode(&mut v);
         assert_eq!(decode(words, e), v, "{c:?} brick {slot}");
@@ -382,7 +382,7 @@ fn the_level_s_brick_bits_and_empty_bits_match_its_bricks() {
     let mut empty = 0;
     for c in world.store().coords() {
         let chunk = world.store().get(c).unwrap();
-        let chunk = chunk.read().unwrap();
+        let chunk = chunk.read();
         let mut want = [0u32; BITS_WORDS];
         for (b, brick) in chunk.bricks().iter().enumerate() {
             if *brick != Brick::Uniform(AIR) {
@@ -433,7 +433,7 @@ fn the_level_s_opaque_masks_are_its_solid_bits() {
     let mut checked = 0;
     for c in world.store().coords() {
         let chunk = world.store().get(c).unwrap();
-        let chunk = chunk.read().unwrap();
+        let chunk = chunk.read();
         for (slot, brick) in chunk.bricks().iter().enumerate() {
             if !brick.is_full() {
                 continue;

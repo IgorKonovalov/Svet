@@ -235,3 +235,96 @@ fn overhanging_cuboid_tips_iff_com_overhangs_edge() {
         outside[0].rot_q30
     );
 }
+
+/// Plan 0219 Phase 1: a multi-box hollow frame (`4` sub-boxes spanning `Brick::Full` patterned
+/// floor tiles, producing `> 12` coplanar contact candidates per tick) reduces cleanly to a
+/// maximal-spread 4-point support manifold and settles alongside a 1-box block via
+/// `step_world_bodies`.
+#[test]
+fn compound_frame_over_patterned_full_bricks_reduces_to_four_spread_contacts() {
+    let (table, stone, mortar) = ramp_table();
+    // Alternating stone/mortar tiles force `Brick::Full` extraction and > 8 coplanar contacts.
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if z < 8 {
+                if (x + y) % 2 == 0 { stone } else { mortar }
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+
+    let frame = Prefab::from_fn([20, 20, 4], |[x, y, _z]| {
+        let border = !(4..16).contains(&x) || !(4..16).contains(&y);
+        Some(if border { mortar } else { AIR })
+    });
+    let frame_shape = BodyShape::from_prefab(&frame, &table).expect("frame shape");
+    assert!(
+        frame_shape.boxes.len() >= 4,
+        "hollow frame must decompose into >= 4 sub-boxes"
+    );
+
+    let cube = Prefab::new([6, 6, 6], vec![mortar; 216], None);
+    let cube_shape = BodyShape::from_prefab(&cube, &table).expect("cube shape");
+    assert_eq!(cube_shape.boxes.len(), 1);
+
+    let mut bodies = vec![
+        RigidBody::from_shape(
+            BodyId(1),
+            BodyKind::Prop,
+            frame.id(),
+            &frame_shape,
+            Fixed3([24 * FIXED_ONE, 24 * FIXED_ONE, 10 * FIXED_ONE + 4]),
+            QUAT_Q30_IDENTITY,
+        ),
+        RigidBody::from_shape(
+            BodyId(2),
+            BodyKind::Debris,
+            cube.id(),
+            &cube_shape,
+            Fixed3([48 * FIXED_ONE, 24 * FIXED_ONE, 11 * FIXED_ONE + 4]),
+            QUAT_Q30_IDENTITY,
+        ),
+    ];
+    let mut manifolds = Vec::new();
+    let settings = SolverSettings::default();
+    let mut saw_four_point_frame = false;
+
+    for _ in 0..120 {
+        step_world_bodies(&world, &mut bodies, &mut manifolds, &settings);
+        if let Some(m) = manifolds
+            .iter()
+            .find(|m| m.body_b == BodyId(1) && m.len == 4)
+        {
+            saw_four_point_frame = true;
+            let pts = m.active_points();
+            let mut min_x = i64::MAX;
+            let mut max_x = i64::MIN;
+            let mut min_y = i64::MAX;
+            let mut max_y = i64::MIN;
+            for p in pts {
+                min_x = min_x.min(p.point.0[0]);
+                max_x = max_x.max(p.point.0[0]);
+                min_y = min_y.min(p.point.0[1]);
+                max_y = max_y.max(p.point.0[1]);
+            }
+            assert!(
+                max_x - min_x >= 12 * FIXED_ONE && max_y - min_y >= 12 * FIXED_ONE,
+                "4-point reduced support must span outer frame corners: {pts:?}"
+            );
+        }
+        if bodies.iter().all(|b| b.sleeping) {
+            break;
+        }
+    }
+    assert!(
+        saw_four_point_frame,
+        "hollow frame must produce a 4-point reduced manifold"
+    );
+    assert!(
+        bodies.iter().all(|b| b.sleeping),
+        "frame and 1-box block must both settle to sleep"
+    );
+}

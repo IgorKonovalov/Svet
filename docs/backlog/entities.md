@@ -1,6 +1,6 @@
 # Backlog: Entities
 
-Entity AI navigation, animation and showcase entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0192`). Crowd rasterisation (`> 512` entities, post-[Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) lives in [`../backlog-archive.md`](../backlog-archive.md#hundreds-or-thousands-of-entities).
+Entity AI navigation, animation and showcase entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans. Crowd rasterisation (`> 512` entities, post-[Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) lives in [`../backlog-archive.md`](../backlog-archive.md#hundreds-or-thousands-of-entities).
 
 ## Pathfinding over the coarse grid and the walkable map (2026-11-18, updated 2026-12-19)
 
@@ -10,17 +10,12 @@ The engine provides `CharacterController`, `SurfaceMover`, `probe_ahead`, `Coars
 ## Declarative clip state graphs and fixed-point blend trees in `svet-entity` (owner, 2026-12-22)
 
 From the `2026-12-22` `Arakuma-Studio/JasperEngine` teardown (Animator state graphs & blend trees): `apps/flythrough/src/entities/mover.rs` currently hand-codes a two-clip (`walk` <-> `idle`) 8-tick crossfade, forcing each consumer to re-implement locomotion transitions and upper/lower-body action layering. Add a deterministic fixed-point animation state graph and 1D/2D parameter blend tree (`speed`, `turn_rate`, `airborne`, per-part subtree masks over [ADR-0123](../adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md)'s 32-part rigs) in headless `svet-entity`, authored in plain text (`.rig`) and inspectable in `svet-editor`.
-**Pick up:** after [Plan 0082](../plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) and [Plan 0085](../plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) when creatures or player rigs gain multi-state locomotion and combat actions.
+**Pick up:** ready now ([Plan 0082](../plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) and [Plan 0085](../plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) closed) when creatures or player rigs gain multi-state locomotion and combat actions.
 
 ## Flagship 32-part & socketed example entities (`rover`, `wyvern`) and compiled `entity_sockets` example (owner, 2026-12-23)
 
 The entity library currently holds `walker` (6 parts), `slime` (3 parts) and `spider` (14 parts), and `docs/consumer-guide.md` notes no compiled Rust example renders an entity yet — leaving [Plan 0163](../plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) / [ADR-0123](../adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md)'s `MAX_PARTS = 32` per-part AABB culling and `EntitySet::set_socket` without showcase rigs or a runnable API walkthrough. Add two flagship multi-part entities under `apps/flythrough/assets/entities/`: (1) **`rover`** for `ruins` (~24 parts: chassis, doors, suspension arms, steering knuckles, mast/radar, plus 4 reusable spinning `wheel` entities and an emissive headlamp/turret attached via `Socket`); and (2) **`wyvern`** for `castle` (~26–30 parts: articulated multi-segment neck/tail/jaw, 3-joint wings and legs with a wide sparse AABB that showcases per-part culling, plus an optional socketed lantern/rider). Pair them with a compact headless compiled example (`crates/svet-render/examples/entity_sockets.rs`) demonstrating `.rig` loading, `EntitySet::set_socket`, clip sampling, `EntitySet::raycast` and `EntityMirror` rendering, wired into `docs/consumer-guide.md` and `docs/entities.md`.
 **Pick up:** next entities-track plan (ready now after Plan 0163).
-
-## Smooth `3x3x3` occupancy-gradient normals and resting temporal AA on detached `svet-entity` / `svet-physics` bodies (owner, 2026-12-30, window `0174`)
-
-Observed in `Plan 0174` Session 1 Run 1 (`~/Work/svet-live-archive/owner-stills/plan-0174/2026-12-30-0174-s1-run1-grove-fault.jpg`): carving a tree branch detaches a `svet-physics` `Prop`/`Debris` body rendered through `svet-entity` (`entity.wgsl`) that suddenly looks blocky and pixelized compared to the tree it came from. Two mechanisms drop out on detachment: (1) `entity_part` (`crates/svet-render/src/shaders/entity.wgsl:204-209`) returns unsmoothed axis-aligned `90 deg` cube face normals (`±X/±Y/±Z`) instead of blending a `3x3x3` local occupancy-gradient normal (which `entity_data`'s `4x4x4` sparse block bitmasks already support cheaply for `SMOOTH_NORMAL` / foliage / bark rows); and (2) `temporal.wgsl:465` forces `still = !rec.entity && view_still(...)`, disabling still-camera sub-pixel jitter/AA convergence even after a fallen log comes completely to rest (`!entity_moved(rec.instance)`).
-**Pick up:** next `svet-entity` / `svet-render` look polish pass so severed logs, toppled masonry and resting props keep organic gradient shading and crisp anti-aliased edges.
 
 ## Emissive entities cast dynamic light onto nearby world surfaces (owner, 2026-12-26, window 0198)
 

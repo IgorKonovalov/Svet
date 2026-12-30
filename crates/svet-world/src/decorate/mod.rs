@@ -955,12 +955,14 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
                 a.id,
                 a.rot
             );
-            let prefab = turned.entry((a.id, a.rot.index())).or_insert_with(|| {
-                let p = self.prefabs.get(a.id).unwrap_or_else(|| {
-                    panic!("anchored prefab {:#018x} is not in the table", a.id)
-                });
-                Arc::new(p.rotated(a.rot))
-            });
+            let key = (a.id, a.rot.index());
+            if let std::collections::btree_map::Entry::Vacant(e) = turned.entry(key) {
+                let Some(p) = self.prefabs.get(a.id) else {
+                    continue;
+                };
+                e.insert(Arc::new(p.rotated(a.rot)));
+            }
+            let prefab = &turned[&key];
             let lo = a.at.map(i64::from);
             let size = prefab.size();
             if size.contains(&0) {

@@ -91,7 +91,7 @@ fn the_edits_frame_does_not_wait_for_the_books() {
 fn masks_of(q: &mut BakeQueue, world: &World, c: [i32; 3]) -> svet_world::stream::Prepared {
     let classes = q.classes(&world.materials());
     let chunk = world.store().get(ChunkCoord(c)).expect("resident");
-    let chunk = chunk.read().expect("unpoisoned");
+    let chunk = chunk.read();
     let masks = ChunkMasks::of(&chunk, &classes);
     let m = PreparedMasks {
         classes: classes.clone(),

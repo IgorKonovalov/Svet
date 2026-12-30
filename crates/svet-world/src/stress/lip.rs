@@ -138,8 +138,9 @@ pub(super) fn find_hanging_fringe_lips(
         return;
     }
 
-    let mut seeds = Vec::with_capacity(changed.len() * 7);
-    for &c in changed {
+    let changed = crate::support::unique_cells(changed);
+    let mut seeds = Vec::with_capacity(changed.len().saturating_mul(7));
+    for &c in changed.as_ref() {
         seeds.push(c);
         seeds.extend(neighbors(c));
     }

@@ -206,13 +206,14 @@ pub(super) struct WindowQueue {
     /// Squared-distance ring buckets around `focus` (`ADR-0143`), updated O(1) on steady
     /// frames and rebuilt once when `focus` changes.
     pub(super) rings: RingPending,
-    /// Every waiting chunk's changed bricks (bit `s` of word `s / 64` is slot `s`), the union
-    /// of what the feed named since its upload; all of them for a chunk queued whole.
-    pub(super) bricks: HashMap<ChunkCoord, [u64; 8]>,
+    /// Partial changed-brick masks of waiting chunks (bit `s` of word `s / 64` is slot `s`);
+    /// any chunk in `pending` omitted from `bricks` is implicitly queued [`super::feed::WHOLE`],
+    /// keeping `bricks` empty during unedited streaming (`ADR-0152`).
+    pub(super) bricks: HashMap<ChunkCoord, [u64; 8], svet_world::hash::ChunkBuildHasher>,
     /// The chunks whose mirror state changed since the last [`GpuWorld::take_changes`].
     pub(super) changes: std::sync::Mutex<Changes>,
     /// Kept sizes of pending chunks ([`Sizing`]).
-    pub(super) sizes: HashMap<ChunkCoord, Sizing>,
+    pub(super) sizes: HashMap<ChunkCoord, Sizing, svet_world::hash::ChunkBuildHasher>,
     /// The chunks `select` chose and the stale ones it unqueues, cleared at the start of
     /// each `select` and kept for their capacity.
     pub(super) selected: Vec<Selected>,
@@ -232,9 +233,9 @@ impl WindowQueue {
             table_changed: Vec::new(),
             pending: PendingSet::default(),
             rings: RingPending::default(),
-            bricks: HashMap::new(),
+            bricks: HashMap::default(),
             changes: Default::default(),
-            sizes: HashMap::new(),
+            sizes: HashMap::default(),
             selected: Vec::new(),
             stale: Vec::new(),
         }
@@ -325,12 +326,11 @@ impl StageClock {
         std::mem::replace(&mut self.cur, s)
     }
 
-    /// Takes a chunk lock with `take`, timing the wait into [`SyncStats::lock_us`]; a
-    /// poisoned lock is taken as it is, as everywhere in the mirror.
-    pub(super) fn locked<G>(&mut self, take: impl FnOnce() -> std::sync::LockResult<G>) -> G {
+    /// Takes a chunk lock with `take`, timing the wait into [`SyncStats::lock_us`].
+    pub(super) fn locked<G>(&mut self, take: impl FnOnce() -> G) -> G {
         profiling::scope!("mirror sync: wait for chunk lock");
         let t = stopwatch();
-        let g = take().unwrap_or_else(PoisonError::into_inner);
+        let g = take();
         self.lock_ns += stopwatch().duration_since(t).as_nanos() as u64;
         self.reads += 2;
         g
@@ -357,7 +357,7 @@ impl StageClock {
 
 /// What a chosen chunk is uploaded from.
 pub(super) enum Src {
-    Full(std::sync::Arc<std::sync::RwLock<svet_world::layout::Chunk>>),
+    Full(svet_world::ChunkHandle),
     Lod(std::sync::Arc<ChunkMips>),
 }
 
@@ -404,6 +404,18 @@ impl Changes {
                 self.list = Vec::new();
             } else {
                 self.list.push(c);
+            }
+        }
+    }
+
+    /// Notes a slice of `coords` under one lock once a reader took the changes.
+    pub(super) fn extend(&mut self, coords: &[ChunkCoord]) {
+        if self.on && !self.overflow && !coords.is_empty() {
+            if self.list.len() + coords.len() > CHANGES_MAX {
+                self.overflow = true;
+                self.list = Vec::new();
+            } else {
+                self.list.extend_from_slice(coords);
             }
         }
     }
@@ -490,14 +502,35 @@ impl GpuWorld {
 
     /// Queues `c` with changed bricks `mask`, joining the ones it already waits with.
     pub(super) fn enqueue_bricks(&mut self, c: ChunkCoord, mask: [u64; 8]) {
-        let bricks = self.window.bricks.entry(c).or_default();
-        for (w, m) in bricks.iter_mut().zip(mask) {
-            *w |= m;
-        }
-        if self.window.pending.insert(c) {
-            self.window.rings.on_insert(c, self.window.focus);
+        if self.enqueue_bricks_quiet(c, mask) {
             self.note_change(c);
         }
+    }
+
+    /// [`GpuWorld::enqueue_bricks`] returning whether `c` newly entered `pending` so batched
+    /// callers (`pull_changes`) can coalesce `note_changes` under one mutex lock.
+    pub(super) fn enqueue_bricks_quiet(&mut self, c: ChunkCoord, mask: [u64; 8]) -> bool {
+        let was_pending = self.window.pending.contains(c);
+        if mask == super::feed::WHOLE {
+            if was_pending && !self.window.bricks.is_empty() {
+                self.window.bricks.remove(&c);
+            }
+        } else if !was_pending {
+            self.window.bricks.insert(c, mask);
+        } else if let Some(bricks) = self.window.bricks.get_mut(&c) {
+            for (w, m) in bricks.iter_mut().zip(mask) {
+                *w |= m;
+            }
+            if *bricks == super::feed::WHOLE {
+                self.window.bricks.remove(&c);
+            }
+        }
+        if !was_pending {
+            self.window.pending.insert(c);
+            self.window.rings.on_insert(c, self.window.focus);
+            return true;
+        }
+        false
     }
 
     pub(super) fn unqueue(&mut self, c: ChunkCoord) {
@@ -506,7 +539,9 @@ impl GpuWorld {
             if !self.window.sizes.is_empty() {
                 self.window.sizes.remove(&c);
             }
-            self.window.bricks.remove(&c);
+            if !self.window.bricks.is_empty() {
+                self.window.bricks.remove(&c);
+            }
             self.note_change(c);
         }
         if !self.images.held.is_empty()
@@ -518,7 +553,14 @@ impl GpuWorld {
 
     /// The bricks `c` waits to upload; none when it is not queued.
     pub(super) fn queued_bricks(&self, c: ChunkCoord) -> [u64; 8] {
-        self.window.bricks.get(&c).copied().unwrap_or_default()
+        if !self.window.pending.contains(c) {
+            return [0; 8];
+        }
+        self.window
+            .bricks
+            .get(&c)
+            .copied()
+            .unwrap_or(super::feed::WHOLE)
     }
 
     /// Notes that `c`'s mirror state changed (mirrored, dropped, its tier, queued or uploaded),
@@ -529,6 +571,17 @@ impl GpuWorld {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(c);
+    }
+
+    /// Batched [`GpuWorld::note_change`] under one lock acquisition.
+    pub(super) fn note_changes(&self, coords: &[ChunkCoord]) {
+        if !coords.is_empty() {
+            self.window
+                .changes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(coords);
+        }
     }
 
     /// The chunks whose mirror state changed since the last call: mirrored, dropped, turned
@@ -621,7 +674,9 @@ impl GpuWorld {
 
     /// Drops the kept size of `c`, which changed.
     pub(super) fn forget_size(&mut self, c: ChunkCoord) {
-        self.window.sizes.remove(&c);
+        if !self.window.sizes.is_empty() {
+            self.window.sizes.remove(&c);
+        }
     }
 
     /// Whether the sync's time budget is spent, reading the clock at `at`.

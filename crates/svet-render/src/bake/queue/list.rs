@@ -309,9 +309,7 @@ pub(in crate::bake) fn list_chunk_read(
         let locks: Vec<_> = held
             .iter()
             .map(|h| match h {
-                Some(Ok(c)) => Some(Ok(c
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner))),
+                Some(Ok(c)) => Some(Ok(c.read())),
                 Some(Err(m)) => Some(Err(m.clone())),
                 None => None,
             })

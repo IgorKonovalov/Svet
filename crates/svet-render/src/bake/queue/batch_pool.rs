@@ -148,7 +148,7 @@ impl BatchPool {
                 .inner
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            inner.remaining = dispatched;
+            inner.remaining = 0;
             inner.panic = None;
             let f_ref = &f;
             for (part, slot) in chunks[1..].iter().copied().zip(&slots[1..]) {
@@ -157,10 +157,12 @@ impl BatchPool {
                     *slot.lock().unwrap_or_else(PoisonError::into_inner) = out;
                 });
                 // SAFETY: `guard` blocks in `wait()` (and in `Drop` on unwind) until every
-                // dispatched job completes (`inner.remaining == 0`), so no worker can access
+                // pushed job completes (`inner.remaining == 0`), so no worker can access
                 // `part`, `f_ref`, or `slot` after this stack frame ends.
-                let erased: Task = unsafe { std::mem::transmute(job) };
+                let erased: Task =
+                    unsafe { std::mem::transmute::<Box<dyn FnOnce() + Send + '_>, Task>(job) };
                 inner.queue.push_back(erased);
+                inner.remaining += 1;
             }
             drop(inner);
             if dispatched >= self.workers.len() {

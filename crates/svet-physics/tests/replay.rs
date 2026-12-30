@@ -26,7 +26,7 @@ fn world_census(world: &World) -> BTreeMap<MaterialId, u64> {
         let Some(chunk) = world.store().get(c) else {
             continue;
         };
-        let chunk = chunk.read().unwrap_or_else(|e| e.into_inner());
+        let chunk = chunk.read();
         for brick in chunk.bricks() {
             brick.decode(&mut buf);
             for &m in &buf {
@@ -1182,4 +1182,120 @@ fn shear_crush_and_cascade_replay_and_sync_bit_identically() {
     // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0197 Phase 5, ADR-0139,
     // updated for Plan 0205 Phase 5 masonry boulder preservation and fracture cooldown tuning).
     assert_eq!(pin, 0x10f5_a496_5fb5_5b35);
+}
+
+/// Plan 0219 Phase 2: combined world crush, impact fracture, flexural spire buckling and
+/// `sleep_x`-indexed stack waking produce bit-identical `voxel_hash()` and `state_hash()`
+/// between warm `PhysicsScratch` + incremental wake and per-tick cold scratch + full wake rebuild.
+#[test]
+fn constitutive_crush_fracture_buckle_and_indexed_wake_match_cold_scratch() {
+    use svet_physics::BodyKind;
+    use svet_world::{Dynamics, EditOp, Mode};
+
+    let mut table = build_shear_cascade_table();
+    let brittle = table.push(Material {
+        density: 2_300,
+        friction: 170,
+        restitution: 12,
+        compressive_strength: 240,
+        tensile_strength: 60,
+        ..Material::named("brittle ashlar")
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [3, 2, 4]);
+    let make_scene = || {
+        let (mut writer, _) =
+            World::generate_with_threads(extent, &UniformSource(AIR), &table, 1).into_writer();
+        writer
+            .apply(&EditOp::box_(
+                Fixed3([0, 0, 0]),
+                Fixed3([192 * FIXED_ONE, 128 * FIXED_ONE, 8 * FIXED_ONE]),
+                Mode::Fill(1),
+            ))
+            .unwrap();
+        writer
+            .apply(&EditOp::box_(
+                Fixed3([16 * FIXED_ONE, 16 * FIXED_ONE, 24 * FIXED_ONE]),
+                Fixed3([56 * FIXED_ONE, 56 * FIXED_ONE, 26 * FIXED_ONE]),
+                Mode::Fill(3),
+            ))
+            .unwrap();
+
+        let mut bw = BodyWorld::new(SolverSettings {
+            sleep_ticks: 6,
+            ..SolverSettings::default()
+        });
+        let crate_6 = Arc::new(Prefab::new([6, 6, 6], vec![2; 216], None));
+        for k in 0..3i64 {
+            bw.spawn(
+                BodyKind::Prop,
+                Arc::clone(&crate_6),
+                &table,
+                Fixed3([96 * FIXED_ONE, 48 * FIXED_ONE, (11 + k * 6) * FIXED_ONE + 2]),
+                QUAT_Q30_IDENTITY,
+            )
+            .unwrap();
+        }
+        for _ in 0..40 {
+            bw.step(writer.world());
+        }
+        assert_eq!(bw.awake_count(), 0);
+
+        // 1. Heavy stone block smashing wooden roof (crush).
+        let heavy = Arc::new(Prefab::new([12, 12, 12], vec![2; 1728], None));
+        bw.spawn(
+            BodyKind::Debris,
+            heavy,
+            &table,
+            Fixed3([36 * FIXED_ONE, 36 * FIXED_ONE, 118 * FIXED_ONE]),
+            QUAT_Q30_IDENTITY,
+        )
+        .unwrap();
+        // 2. Brittle block dropping onto sleeping 3-crate stack (wake + fracture).
+        let brittle_blk = Arc::new(Prefab::new([10, 10, 10], vec![brittle; 1000], None));
+        bw.spawn(
+            BodyKind::Prop,
+            brittle_blk,
+            &table,
+            Fixed3([96 * FIXED_ONE, 48 * FIXED_ONE, 106 * FIXED_ONE]),
+            quat_q30_from_axis_angle([1, 0, 0], 1800),
+        )
+        .unwrap();
+        // 3. Leaning slender brittle column (buckle).
+        let column = Arc::new(Prefab::new([6, 6, 72], vec![brittle; 6 * 6 * 72], None));
+        bw.spawn(
+            BodyKind::Debris,
+            column,
+            &table,
+            Fixed3([140 * FIXED_ONE, 64 * FIXED_ONE, 46 * FIXED_ONE]),
+            quat_q30_from_axis_angle([0, Q30_ONE, 0], 26_000),
+        )
+        .unwrap();
+        (writer, bw)
+    };
+
+    let (mut w_warm, mut bw_warm) = make_scene();
+    let (mut w_cold, mut bw_cold) = make_scene();
+    bw_cold.set_force_compound_narrowphase(true);
+    bw_cold.set_force_full_wake_manifold_rebuild(true);
+
+    let mut saw_crush = false;
+    let mut saw_rubble = false;
+    for tick in 1..=95u32 {
+        bw_cold.reset_physics_scratch();
+        let r_warm = bw_warm.body_step(&mut w_warm, 1).unwrap();
+        let r_cold = bw_cold.body_step(&mut w_cold, 1).unwrap();
+        saw_crush |= !r_warm.crushed.is_empty();
+        let b_warm = bw_warm.drain_rubble_bursts();
+        let b_cold = bw_cold.drain_rubble_bursts();
+        saw_rubble |= !b_warm.is_empty();
+        assert_eq!(r_warm, r_cold, "BodyStepResult diverged at tick {tick}");
+        assert_eq!(b_warm, b_cold, "RubbleBursts diverged at tick {tick}");
+        assert_eq!(
+            bw_warm.state_hash(),
+            bw_cold.state_hash(),
+            "state_hash diverged at tick {tick}"
+        );
+    }
+    assert!(saw_crush && saw_rubble);
+    assert_eq!(w_warm.world().voxel_hash(), w_cold.world().voxel_hash());
 }

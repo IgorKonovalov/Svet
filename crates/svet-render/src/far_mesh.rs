@@ -35,6 +35,7 @@ fn solid_rows_of(
 ) -> Rows {
     match chunk {
         ClipChunk::Uniform(m) => vec![if opaque(*m) { u64::MAX } else { 0 }; N * N],
+        ClipChunk::Uploaded { .. } => unreachable!("solid_rows_of requires materialized ClipChunk"),
         ClipChunk::Cells(ch) => {
             let mut rows = vec![0u64; N * N];
             for slot in 0..512 {
