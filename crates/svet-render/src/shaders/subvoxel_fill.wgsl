@@ -4,11 +4,9 @@
 // sub-voxel pool lazily on the GPU when the camera ring shifts by a brick, new full-detail
 // chunks land in the mirror, edit boxes carve/place host voxels, or vegetation settings change:
 //   - Top-face meadow grass & wildflowers (`Plan 0127`, `R = 32 m`)
-//   - 6-face 3D canopy leaf fringes: broadleaf clusters, conifer needle sprays, willow droops
-//     (`Plan 0174 Phase 1`, spherical `R_foliage = 15 m`)
 //   - Downward hanging vine/moss & weeping willow strands under overhangs (`R_vine = 19 m`)
-//   - Non-allocating `SVF_DIR_CROWN_MID` sentinel (`0` pool slots) for mid-range `(R_foliage, R]`
-//     `10 cm` foliage bricks animated by Phase 2 crown wind shear.
+//   - Opt-in still 6-face 3D canopy leaf fringes: broadleaf clusters, conifer needle sprays,
+//     willow droops (`Plan 0174`, spherical `R_foliage = 15 m`)
 // Computes occupancy in workgroup shared memory before allocating a slot so empty bricks write
 // `SUBVOXEL_DIR_EMPTY` and consume `0` pool slots. Compiled after `common.wgsl`, `mirror.wgsl`
 // and `lod_origin_camera.wgsl`.
@@ -53,7 +51,6 @@ struct SvBufferRw {
 
 const SV_NO_GRASS: i32 = -2147483647;
 const SV_NO_VINE: i32 = -2147483647;
-const SVF_DIR_CROWN_MID: u32 = 0xFFFFFFFEu;
 const SVF_MAX_VINE_VOX: i32 = 10;
 
 // Per-material 4-bit role nibble layout (matches `subvoxel/mod.rs::SV_ROLE_*`):
@@ -81,7 +78,7 @@ fn svf_is_vine_host(m: u32) -> bool {
 }
 
 fn svf_is_slot(entry: u32) -> bool {
-    return entry != 0u && entry < SVF_DIR_CROWN_MID;
+    return entry != 0u && entry != SUBVOXEL_DIR_EMPTY;
 }
 
 fn svf_dir_idx(b: vec3<i32>) -> u32 {
@@ -580,8 +577,8 @@ fn subvoxel_clear(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 }
 
-fn svf_write_sentinel(dir_idx: u32, sentinel: u32) {
-    let prev = atomicExchange(&sv_buf.dir[dir_idx], sentinel);
+fn svf_write_empty(dir_idx: u32) {
+    let prev = atomicExchange(&sv_buf.dir[dir_idx], SUBVOXEL_DIR_EMPTY);
     if (svf_is_slot(prev)) {
         let top = atomicAdd(&sv_buf.free_top, 1);
         if (top >= 0 && u32(top) < SUBVOXEL_FREE_STACK_LEN) {
@@ -592,7 +589,7 @@ fn svf_write_sentinel(dir_idx: u32, sentinel: u32) {
 }
 
 var<workgroup> wg_cands: u32;
-var<workgroup> wg_empty_sentinel: u32;
+var<workgroup> wg_skip_write: u32;
 var<workgroup> wg_dist_sq_bricks: i32;
 var<workgroup> wg_any_flags: atomic<u32>;
 var<workgroup> wg_used_flags: atomic<u32>;
@@ -707,9 +704,9 @@ fn svf_eval_grass_cell(
 }
 
 // Fills one world brick per workgroup (`8 x 8` threads): fast-rejects bricks without active
-// grass/foliage/vine hosts, evaluates `32^3` occupancy in shared memory first, writes a
-// non-allocating sentinel (`SUBVOXEL_DIR_EMPTY` or `SVF_DIR_CROWN_MID`) with `0` pool slots
-// when empty, and allocates/publishes a `4,400 B` slot only when non-empty.
+// grass/foliage/vine hosts, evaluates `32^3` occupancy in shared memory first, writes the
+// non-allocating `SUBVOXEL_DIR_EMPTY` sentinel with `0` pool slots when empty, and allocates
+// and publishes a `4,400 B` slot only when non-empty.
 @compute @workgroup_size(8, 8, 1)
 fn subvoxel_fill(
     @builtin(workgroup_id) wgid: vec3<u32>,
@@ -741,7 +738,7 @@ fn subvoxel_fill(
     }
     if (lid == 0u) {
         wg_cands = 0u;
-        wg_empty_sentinel = SUBVOXEL_DIR_EMPTY;
+        wg_skip_write = 0u;
         let db = b - sv.cam_brick.xyz;
         wg_dist_sq_bricks = db.x * db.x + db.y * db.y + db.z * db.z;
         atomicStore(&wg_any_flags, 0u);
@@ -756,69 +753,54 @@ fn subvoxel_fill(
             // Wave 2 of a 3D full rebuild skips bricks already populated by Wave 1's inner core.
             if (sv.pool_info.w == 0u && atomicLoad(&sv_buf.dir[dir_idx]) != 0u) {
                 wg_cands = 0u;
-                wg_empty_sentinel = 0u;
+                wg_skip_write = 1u;
             } else {
-            let grass_on = (sv.origin_mode.w & 1) != 0;
-            let foliage_on = (sv.origin_mode.w & 2) != 0;
-            let e_cur = svf_brick_entry(b);
-            let cur_uniform_solid = e_cur != 0u && (e_cur & FULL_BIT) == 0u;
-            let r_cur = svf_brick_roles(e_cur);
-            let b_ctr_m = (vec3<f32>(b * 8) + 4.0 - sv.cam_radius.xyz) * params.voxel_size;
-            let dist2_m = dot(b_ctr_m, b_ctr_m);
-            let r_fol = sv.taper.w + 0.8;
-            let r_vine = sv.push_origin.w + 0.8;
-            let in_fol = foliage_on && dist2_m <= r_fol * r_fol;
-            let in_vine = foliage_on && dist2_m <= r_vine * r_vine;
-            var cands = 0u;
-            var has_mid_leaf = false;
-            if (!cur_uniform_solid) {
-                if (grass_on) {
-                    let r_below = svf_brick_roles(svf_brick_entry(b - vec3<i32>(0, 0, 1)));
-                    if (((r_cur | r_below) & 1u) != 0u) {
-                        cands |= 1u;
+                let grass_on = (sv.origin_mode.w & 1) != 0;
+                let fringes_on = (sv.origin_mode.w & 2) != 0;
+                let vines_on = (sv.origin_mode.w & 8) != 0;
+                let e_cur = svf_brick_entry(b);
+                let cur_uniform_solid = e_cur != 0u && (e_cur & FULL_BIT) == 0u;
+                let r_cur = svf_brick_roles(e_cur);
+                let b_ctr_m = (vec3<f32>(b * 8) + 4.0 - sv.cam_radius.xyz) * params.voxel_size;
+                let dist2_m = dot(b_ctr_m, b_ctr_m);
+                let r_fol = sv.taper.w + 0.8;
+                let r_vine = sv.push_origin.w + 0.8;
+                let in_fol = fringes_on && dist2_m <= r_fol * r_fol;
+                let in_vine = vines_on && dist2_m <= r_vine * r_vine;
+                var cands = 0u;
+                if (!cur_uniform_solid) {
+                    if (grass_on) {
+                        let r_below = svf_brick_roles(svf_brick_entry(b - vec3<i32>(0, 0, 1)));
+                        if (((r_cur | r_below) & 1u) != 0u) {
+                            cands |= 1u;
+                        }
+                    }
+                    if (in_fol) {
+                        var rl = r_cur;
+                        if ((rl & 6u) == 0u) {
+                            rl |= svf_brick_roles(svf_brick_entry(b - vec3<i32>(1, 0, 0)))
+                                | svf_brick_roles(svf_brick_entry(b + vec3<i32>(1, 0, 0)))
+                                | svf_brick_roles(svf_brick_entry(b - vec3<i32>(0, 1, 0)))
+                                | svf_brick_roles(svf_brick_entry(b + vec3<i32>(0, 1, 0)))
+                                | svf_brick_roles(svf_brick_entry(b - vec3<i32>(0, 0, 1)))
+                                | svf_brick_roles(svf_brick_entry(b + vec3<i32>(0, 0, 1)));
+                        }
+                        if ((rl & 6u) != 0u) {
+                            cands |= 2u;
+                        }
+                    }
+                    if (in_vine) {
+                        var rv = r_cur;
+                        if ((rv & 16u) == 0u) {
+                            rv |= svf_brick_roles(svf_brick_entry(b + vec3<i32>(0, 0, 1)))
+                                | svf_brick_roles(svf_brick_entry(b + vec3<i32>(0, 0, 2)));
+                        }
+                        if ((rv & 16u) != 0u) {
+                            cands |= 4u;
+                        }
                     }
                 }
-                if (in_fol) {
-                    var rl = r_cur;
-                    if ((rl & 6u) == 0u) {
-                        rl |= svf_brick_roles(svf_brick_entry(b - vec3<i32>(1, 0, 0)))
-                            | svf_brick_roles(svf_brick_entry(b + vec3<i32>(1, 0, 0)))
-                            | svf_brick_roles(svf_brick_entry(b - vec3<i32>(0, 1, 0)))
-                            | svf_brick_roles(svf_brick_entry(b + vec3<i32>(0, 1, 0)))
-                            | svf_brick_roles(svf_brick_entry(b - vec3<i32>(0, 0, 1)))
-                            | svf_brick_roles(svf_brick_entry(b + vec3<i32>(0, 0, 1)));
-                    }
-                    if ((rl & 6u) != 0u) {
-                        cands |= 2u;
-                    }
-                } else if (foliage_on) {
-                    // Mid-range `(R_foliage, R]` crown sentinel (`0` pool slots) for Phase 2 wind.
-                    var rm = r_cur;
-                    if ((rm & 6u) == 0u) {
-                        rm |= svf_brick_roles(svf_brick_entry(b - vec3<i32>(1, 0, 0)))
-                            | svf_brick_roles(svf_brick_entry(b + vec3<i32>(1, 0, 0)))
-                            | svf_brick_roles(svf_brick_entry(b - vec3<i32>(0, 1, 0)))
-                            | svf_brick_roles(svf_brick_entry(b + vec3<i32>(0, 1, 0)));
-                    }
-                    has_mid_leaf = (rm & 6u) != 0u;
-                }
-                if (in_vine) {
-                    var rv = r_cur;
-                    if ((rv & 16u) == 0u) {
-                        rv |= svf_brick_roles(svf_brick_entry(b + vec3<i32>(0, 0, 1)))
-                            | svf_brick_roles(svf_brick_entry(b + vec3<i32>(0, 0, 2)));
-                    }
-                    if ((rv & 16u) != 0u) {
-                        cands |= 4u;
-                    }
-                }
-            } else if (foliage_on && !in_fol && (r_cur & 6u) != 0u) {
-                has_mid_leaf = true;
-            }
-            if (has_mid_leaf) {
-                wg_empty_sentinel = SVF_DIR_CROWN_MID;
-            }
-            wg_cands = cands;
+                wg_cands = cands;
             }
         }
     }
@@ -826,8 +808,8 @@ fn subvoxel_fill(
 
     let cands = wg_cands;
     if (cands == 0u) {
-        if (lid == 0u && in_range && wg_empty_sentinel != 0u) {
-            svf_write_sentinel(dir_idx, wg_empty_sentinel);
+        if (lid == 0u && in_range && wg_skip_write == 0u) {
+            svf_write_empty(dir_idx);
         }
         return;
     }
@@ -905,7 +887,7 @@ fn subvoxel_fill(
     let any_flags = atomicLoad(&wg_any_flags);
     if (any_flags == 0u) {
         if (lid == 0u) {
-            svf_write_sentinel(dir_idx, wg_empty_sentinel);
+            svf_write_empty(dir_idx);
         }
         return;
     }
@@ -966,10 +948,12 @@ fn subvoxel_fill(
 
             if (do_grass) {
                 let zb = wg_zbase[col_idx];
-                let cz_ceil = wg_ceil[col_idx];
-                if (svf_eval_grass_cell(sx, sy, sz, zb, cz_ceil, b_vox)) {
-                    hit_cell = true;
-                    row_used |= 1u;
+                if (zb != SV_NO_GRASS) {
+                    let cz_ceil = wg_ceil[col_idx];
+                    if (svf_eval_grass_cell(sx, sy, sz, zb, cz_ceil, b_vox)) {
+                        hit_cell = true;
+                        row_used |= 1u;
+                    }
                 }
             }
             if (!hit_cell && has_nk) {
@@ -1037,7 +1021,7 @@ fn subvoxel_fill(
     let used_flags = atomicLoad(&wg_used_flags);
     if ((mlo | mhi) == 0u || used_flags == 0u) {
         if (lid == 0u) {
-            svf_write_sentinel(dir_idx, wg_empty_sentinel);
+            svf_write_empty(dir_idx);
         }
         return;
     }
@@ -1054,11 +1038,11 @@ fn subvoxel_fill(
             // foreground grass keep `384` free slots without thrashing (re-filled automatically
             // by the inner sphere shell as the camera approaches).
             let live = atomicLoad(&sv_buf.live_slots);
-            let outer_defer = (sv.origin_mode.w & 2) != 0
+            let outer_defer = (sv.origin_mode.w & 10) != 0
                 && wg_dist_sq_bricks > 625
                 && live + 384u >= max_slots;
             if (outer_defer) {
-                svf_write_sentinel(dir_idx, wg_empty_sentinel);
+                svf_write_empty(dir_idx);
             } else {
                 let popped = atomicSub(&sv_buf.free_top, 1);
                 var s = 0xFFFFFFFFu;
@@ -1075,7 +1059,7 @@ fn subvoxel_fill(
                     wg_slot = s;
                 } else {
                     atomicAdd(&sv_buf.overflow_count, 1u);
-                    svf_write_sentinel(dir_idx, wg_empty_sentinel);
+                    svf_write_empty(dir_idx);
                 }
             }
         }

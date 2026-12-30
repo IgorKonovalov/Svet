@@ -762,3 +762,213 @@ fn meadow_subvoxel_grass_and_flowers_goldens() {
     let rich_img = render_meadow(Profile::Rich, at([15, 0]));
     assert_golden("meadow_flowers_rich.png", &rich_img);
 }
+
+/// Plan 0174 Phase 5 (`ADR-0129`, `ADR-0090`): `woods_subvoxel_rich.png` on grown outdoor woods
+/// (`--trees forest --woods biomes --spawn edge`, `Profile::Rich` with opt-in still
+/// `FoliageDetail::RichDapple`, `wind = 0`, 15:00), proving still `2.5 cm` 6-face leaf fringes,
+/// `4^3` macro-mask sun dapple, smooth canopy normals and `<= 26 MiB` `overflow = 0` pool
+/// residency on lavapipe (`<= 10 s`).
+#[test]
+fn woods_subvoxel_rich_golden() {
+    use flythrough::outdoor::{
+        BROAD_LEAF_ROWS, DRY_GRASS, NEEDLE_LEAF_ROWS, VINE_HOST_ROWS, WILLOW_LEAF_ROWS,
+    };
+    use flythrough::trees::Woods;
+    use svet_render::Profile;
+    use svet_render::settings::{
+        CloudQuality, FoliageDetail, Grass, RenderScale, RenderSettings, UpscalerChoice,
+        VolumetricQuality, Wind,
+    };
+
+    let hills = OutdoorSource::new(1).with_regions(flythrough::trees::biomes::regions(1));
+    let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+    let Some(h) = Hills::of(&source, Spawn::Edge, [-1, 0, -1], [1, 2, 1]) else {
+        return;
+    };
+    let camera = h.camera();
+    let mut frame = Frame::new(&h.device, &h.queue, WIDTH, HEIGHT);
+    frame.set_grass_materials(&[GRASS, DRY_GRASS]);
+    frame.set_foliage_materials(
+        &BROAD_LEAF_ROWS,
+        &NEEDLE_LEAF_ROWS,
+        &WILLOW_LEAF_ROWS,
+        &VINE_HOST_ROWS,
+    );
+    frame.set_material_styles(&flythrough::outdoor_styles_for(
+        flythrough::LeafShadow::Voxel,
+        true,
+    ));
+    frame.set_dt(1.0 / 60.0);
+
+    let mut s = RenderSettings::profile(Profile::Rich);
+    s.grass = Grass::On;
+    s.foliage_detail = FoliageDetail::RichDapple;
+    s.wind = Wind::STILL;
+    s.upscaler = UpscalerChoice::Off;
+    s.scale = RenderScale::One;
+    s.clouds = CloudQuality::Off;
+    s.volumetrics = VolumetricQuality::Off;
+    s.bloom_levels = 0;
+    s.lighting.lamp = false;
+    s.lighting.filter = true;
+    s.lighting.exposure = Exposure::Auto(AutoExposure {
+        min: flythrough::cli::OUTDOOR_MIN,
+        ..AutoExposure::instant()
+    });
+    frame.apply_settings(&s);
+    frame.set_sky(Some(at([15, 0]).sky(BASE_Z as f32)));
+    for _ in 0..4 {
+        frame.render_once(&h.gpu, &camera, &LightSettings::default());
+    }
+    let stats = svet_render::debug::subvoxel_stats(&frame);
+    assert!(
+        stats.live_slots > 0 && stats.overflow_count == 0,
+        "woods_subvoxel_rich expected live sub-voxel slots with zero overflow, got {stats:?}"
+    );
+    let rec = svet_render::debug::read_rgba16u(
+        &h.device,
+        &h.queue,
+        svet_render::debug::hit_records(&frame),
+    );
+    let mut leaf_px = 0usize;
+    let mut grass_px = 0usize;
+    for r in &rec {
+        if (r[3] & 1) != 0 {
+            let sv = (r[3] >> 12) & 15;
+            if sv == 12 || sv == 13 {
+                leaf_px += 1;
+            } else if (1..=11).contains(&sv) {
+                grass_px += 1;
+            }
+        }
+    }
+    assert!(
+        leaf_px > 50 && grass_px > 50,
+        "woods_subvoxel_rich must render both leaf fringes ({leaf_px} px) and grass ({grass_px} px)"
+    );
+    let img = svet_render::debug::read_rgba8(&h.device, &h.queue, frame.target());
+    support::assert_golden_ssim("woods_subvoxel_rich.png", &img, 0.98);
+}
+
+/// Plan 0174 Phase 5 (`ADR-0129`): `ruins_vines_subvoxel.png` on `--source ruins --shot facade`
+/// under the shipped `Profile::Floor` (`FoliageDetail::Vines`) default (`wind = 0`, 15:00),
+/// proving ceiling-pinned `2.5 cm` hanging vine/moss strands under canyon ruin overhangs with
+/// `0` 6-face crown fringes and `<= 26 MiB` `overflow = 0` pool residency on lavapipe (`<= 10 s`).
+#[test]
+fn ruins_vines_subvoxel_golden() {
+    use svet_render::Profile;
+    use svet_render::settings::{
+        CloudQuality, FoliageDetail, Grass, RenderScale, RenderSettings, UpscalerChoice,
+        VolumetricQuality, Wind,
+    };
+
+    let source = ruins::RuinsSource::standalone(1);
+    let shot = source.shot("facade").expect("seed 1 has a facade shot");
+    let eye = [0, 1, 2].map(|k| shot.eye[k] + (shot.target[k] - shot.eye[k]) / 3);
+    let c0 = VoxelCoord(eye).chunk().0;
+    let c1 = VoxelCoord(shot.target).chunk().0;
+    let lo = [
+        c0[0].min(c1[0]) - 1,
+        c0[1].min(c1[1]) - 1,
+        c0[2].min(c1[2]) - 1,
+    ];
+    let hi = [
+        c0[0].max(c1[0]) + 1,
+        c0[1].max(c1[1]) + 1,
+        c0[2].max(c1[2]) + 2,
+    ];
+    let world = World::generate(
+        ChunkExtent::new(lo, hi),
+        &ruins::vegetated(source),
+        &ruins::materials(),
+    );
+    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
+    let Some((device, queue)) = software_device(pool.max(64 << 20)) else {
+        return;
+    };
+    let cfg = GpuWorldConfig {
+        budget_bytes: (256 << 20).max(pool),
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord(eye));
+    while sync_now(&mut gpu, &world)
+        .expect("the mirror fits")
+        .pending_chunks
+        > 0
+    {}
+
+    let resolve = |names: &[&str]| -> Vec<MaterialId> {
+        names
+            .iter()
+            .filter_map(|&want| {
+                ruins::ROW_NAMES
+                    .iter()
+                    .position(|&n| n == want)
+                    .map(|i| (1 + i) as MaterialId)
+            })
+            .collect()
+    };
+    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
+    frame.set_grass_materials(&resolve(&["moss"]));
+    frame.set_foliage_materials(
+        &resolve(&ruins::FOLIAGE_BROAD_NAMES),
+        &resolve(&ruins::FOLIAGE_NEEDLE_NAMES),
+        &[],
+        &resolve(&ruins::VINE_HOST_NAMES),
+    );
+    frame.set_dt(1.0 / 60.0);
+
+    let mut s = RenderSettings::profile(Profile::Floor);
+    assert_eq!(s.foliage_detail, FoliageDetail::Vines);
+    s.grass = Grass::On;
+    s.wind = Wind::STILL;
+    s.upscaler = UpscalerChoice::Off;
+    s.scale = RenderScale::One;
+    s.clouds = CloudQuality::Off;
+    s.volumetrics = VolumetricQuality::Off;
+    s.bloom_levels = 0;
+    s.lighting.lamp = false;
+    s.lighting.filter = true;
+    s.lighting.exposure = Exposure::Auto(AutoExposure {
+        min: flythrough::cli::OUTDOOR_MIN,
+        ..AutoExposure::instant()
+    });
+    frame.apply_settings(&s);
+    frame.set_sky(Some(at([15, 0]).sky(BASE_Z as f32)));
+
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    let camera = flythrough::camera_looking_at(center(eye), center(shot.target));
+    for _ in 0..4 {
+        frame.render_once(&gpu, &camera, &LightSettings::default());
+    }
+    let stats = svet_render::debug::subvoxel_stats(&frame);
+    assert!(
+        stats.live_slots > 0 && stats.overflow_count == 0,
+        "ruins_vines_subvoxel expected live sub-voxel slots with zero overflow, got {stats:?}"
+    );
+    let rec =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+    let mut vine_px = 0usize;
+    let mut leaf_px = 0usize;
+    for r in &rec {
+        if (r[3] & 1) != 0 {
+            let sv = (r[3] >> 12) & 15;
+            if sv == 14 || sv == 15 {
+                vine_px += 1;
+            } else if sv == 12 || sv == 13 {
+                leaf_px += 1;
+            }
+        }
+    }
+    assert_eq!(
+        leaf_px, 0,
+        "Floor Vines default must emit 0 6-face crown fringes, got {leaf_px}"
+    );
+    assert!(
+        vine_px > 30,
+        "ruins_vines_subvoxel must render live overhang vines (got {vine_px} px)"
+    );
+    let img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    support::assert_golden_ssim("ruins_vines_subvoxel.png", &img, 0.98);
+}

@@ -23,10 +23,6 @@ pub(crate) const SUBVOXEL_DIR_Z: u32 = 32;
 pub(crate) const SUBVOXEL_DIR_LEN: u32 = SUBVOXEL_DIR_XY * SUBVOXEL_DIR_XY * SUBVOXEL_DIR_Z;
 /// Non-allocating directory sentinel marking a brick evaluated as empty (`0` pool slots used).
 pub(crate) const SUBVOXEL_DIR_EMPTY: u32 = 0xFFFF_FFFF;
-/// Non-allocating directory sentinel marking a mid-range `(R_foliage, R]` canopy brick that
-/// takes `10 cm` crown wind shear with `0` sub-brick pool slots (`Plan 0174 Phase 2`).
-#[allow(dead_code, reason = "used by WGSL mid-range crown sentinel and tests")]
-pub(crate) const SUBVOXEL_DIR_CROWN_MID: u32 = 0xFFFF_FFFE;
 /// Word offset of the `4`-bit-per-material host role table (`2,048` words = `8 KiB`, covering
 /// `16,384` material ids across grass, broadleaf/needle/willow foliage and vine overhangs).
 pub(crate) const SUBVOXEL_MAT_MASK_BASE: u32 = 16;
@@ -68,9 +64,8 @@ pub(crate) const SUBVOXEL_MAX_BLADE_VOX: u32 = 6;
 /// Maximum downward drop of hanging vine/moss and willow strands below their overhang anchor
 /// in world voxels (`10` = `1.0 m` = `40` sub-voxels at `2.5 cm`, `Plan 0174`).
 pub(crate) const SUBVOXEL_MAX_VINE_VOX: u32 = 10;
-/// Outer spherical radius in metres for `2.5 cm` 6-face canopy leaf fringes (`[11 m, 15 m]`
-/// monotonic taper; past `15 m` a `2.5 cm` sub-voxel is sub-pixel at 1080p and outer crowns
-/// transition seamlessly to `10 cm` mid-range wind shear).
+/// Outer spherical radius in metres for opt-in still `2.5 cm` 6-face canopy leaf fringes
+/// (`[11 m, 15 m]` monotonic taper; past `15 m` a `2.5 cm` sub-voxel is sub-pixel at 1080p).
 pub(crate) const SUBVOXEL_FOLIAGE_RADIUS_M: f32 = 15.0;
 /// Outer spherical radius in metres for `2.5 cm` hanging vine/moss and willow strands
 /// (`[15 m, 19 m]` monotonic taper so canyon ruin facades at `15..19 m` keep full drapes).
@@ -85,8 +80,9 @@ pub(crate) const SV_ROLE_VINE_HOST: u32 = 1 << 3;
 
 /// Mode bitmask carried in [`SubvoxelUniform::origin_mode`]`[3]`.
 pub(crate) const SV_MODE_GRASS: i32 = 1;
-pub(crate) const SV_MODE_FOLIAGE: i32 = 2;
+pub(crate) const SV_MODE_FRINGES: i32 = 2;
 pub(crate) const SV_MODE_DAPPLE: i32 = 4;
+pub(crate) const SV_MODE_VINES: i32 = 8;
 
 const _: () = assert!(SUBVOXEL_FREE_STACK_BASE + SUBVOXEL_FREE_STACK_LEN <= SUBVOXEL_DIR_BASE);
 const _: () = assert!(SUBVOXEL_MAX_SLOTS <= SUBVOXEL_FREE_STACK_LEN);

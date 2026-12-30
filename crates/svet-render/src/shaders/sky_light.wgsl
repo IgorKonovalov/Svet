@@ -31,8 +31,6 @@ struct SvShadowUniform {
 @group(2) @binding(8) var<uniform> sv_shadow: SvShadowUniform;
 @group(2) @binding(9) var<storage, read> sv_shadow_data: array<u32>;
 
-const SV_SHADOW_CROWN_MID: u32 = 0xFFFFFFFEu;
-
 fn sv_shadow_dir_idx(b: vec3<i32>) -> u32 {
     let x = u32(b.x & 127);
     let y = u32(b.y & 127);
@@ -49,34 +47,6 @@ fn sv_shadow_macro_bit(macro_lo: u32, macro_hi: u32, mc: vec3<i32>) -> bool {
         return ((macro_lo >> mb) & 1u) != 0u;
     }
     return ((macro_hi >> (mb - 32u)) & 1u) != 0u;
-}
-
-// Low-frequency coherent crown sway matching `subvoxel_walk.wgsl::svw_crown_bough_disp` so
-// `Rich` dappled leaf shadows gently drift in sync with overhead swaying crowns (`0` at wind 0).
-fn sv_shadow_crown_disp(world_xyz: vec3<f32>, time_s: f32) -> vec2<f32> {
-    let strength = sv_shadow.wind_params.z;
-    if (strength <= 0.0) {
-        return vec2<f32>(0.0);
-    }
-    let dir = sv_shadow.wind_params.xy;
-    let perp = vec2<f32>(-dir.y, dir.x);
-    let k = sv_shadow.wind_params.w * 0.55;
-    let speed = sv_shadow.wind_time.x;
-    let pos_m = world_xyz * params.voxel_size;
-    let u = dot(pos_m.xy, dir);
-    let v = dot(pos_m.xy, perp);
-    let phase1 = k * (u - 0.68 * speed * time_s) + 0.45 * sin(0.5 * k * v) + 0.14 * pos_m.z;
-    let gust1 = 0.5 + 0.5 * sin(phase1);
-    let phase2 = 1.65 * k * (u - 0.92 * speed * time_s) + 0.85 * k * v + 1.1;
-    let gust2 = 0.5 + 0.5 * sin(phase2);
-    let sway = 0.25 + 0.55 * gust1 + 0.20 * gust2;
-    let amp = min(strength * 0.095, 1.05);
-    var disp = dir * (amp * sway);
-    let dlen = length(disp);
-    if (dlen > 1.25) {
-        disp *= 1.25 / dlen;
-    }
-    return disp;
 }
 
 // `Profile::Rich` near-camera `4^3` macro-occupancy shadow dapple walk (`Plan 0174 Phase 3`).
@@ -131,7 +101,6 @@ fn sv_shadow_dapple(o: vec3<f32>, d: vec3<f32>, max_t: f32) -> f32 {
     var t_b = t0;
     var tau = 0.0;
     let slot_words = sv_shadow.pool_info.x;
-    let has_wind = sv_shadow.wind_params.z > 0.0;
 
     for (var step = 0; step < 24; step++) {
         if (t_b >= t1 || tau >= 2.4 || any(b < b_lo) || any(b >= b_hi)) {
@@ -145,7 +114,7 @@ fn sv_shadow_dapple(o: vec3<f32>, d: vec3<f32>, max_t: f32) -> f32 {
             loads += 1u;
             walk_steps += 1u;
         }
-        if (entry != 0u && entry < SV_SHADOW_CROWN_MID) {
+        if (entry != 0u && entry != SUBVOXEL_DIR_EMPTY) {
             let slot_base = SUBVOXEL_POOL_BASE + (entry - 1u) * slot_words;
             let brick_meta = sv_shadow_data[slot_base + 3u];
             if (COUNT_STEPS) {
@@ -168,16 +137,11 @@ fn sv_shadow_dapple(o: vec3<f32>, d: vec3<f32>, max_t: f32) -> f32 {
                         fade = max(fade, clamp((r_vine - b_dist_m) * 0.25, 0.0, 1.0));
                     }
                     if (fade > 0.01) {
-                        var o_m = o;
-                        if (has_wind) {
-                            let w_off = sv_shadow_crown_disp(b_org + 4.0, sv_shadow.wind_time.y);
-                            o_m = vec3<f32>(o.x - w_off.x, o.y - w_off.y, o.z);
-                        }
                         let t_m_end = min(t_next_b, t1);
-                        let p_m0 = (o_m + d * t_b - b_org) * 0.5;
+                        let p_m0 = (o + d * t_b - b_org) * 0.5;
                         var mc = clamp(vec3<i32>(floor(p_m0)), vec3<i32>(0), vec3<i32>(3));
                         let m_bound = b_org + vec3<f32>(mc + select(vec3<i32>(0), vec3<i32>(1), up)) * 2.0;
-                        var t_max_m = select(vec3<f32>(BIG), (m_bound - o_m) * inv, moving);
+                        var t_max_m = select(vec3<f32>(BIG), (m_bound - o) * inv, moving);
                         let t_delta_m = select(vec3<f32>(BIG), abs(2.0 * inv), moving);
                         var t_m = t_b;
                         let cell_tau = 0.58 * fade;

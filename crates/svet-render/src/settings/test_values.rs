@@ -124,7 +124,7 @@ impl RenderSettings {
             "grass" => other(&mut s.grass, Grass::On, Grass::Off),
             "foliage_detail" => other(
                 &mut s.foliage_detail,
-                FoliageDetail::Fringes,
+                FoliageDetail::Vines,
                 FoliageDetail::Off,
             ),
             "wind.direction_deg" => other(&mut s.wind.direction_deg, 35.0, 120.0),

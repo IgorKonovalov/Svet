@@ -390,7 +390,7 @@ impl RenderSettings {
             clouds: CloudQuality::Medium,
             weather: WeatherQuality::Medium,
             grass: Grass::On,
-            foliage_detail: FoliageDetail::Fringes,
+            foliage_detail: FoliageDetail::Vines,
             wind: Wind::default(),
         };
         match p {
@@ -427,6 +427,7 @@ impl RenderSettings {
             Profile::Performance => Self {
                 scale: RenderScale::Two,
                 output_hint: None,
+                foliage_detail: FoliageDetail::Off,
                 ..floor
             },
             Profile::High => Self {
@@ -441,7 +442,7 @@ impl RenderSettings {
                 s.volumetrics = VolumetricQuality::High;
                 s.clouds = CloudQuality::High;
                 s.weather = WeatherQuality::High;
-                s.foliage_detail = FoliageDetail::RichDapple;
+                s.foliage_detail = FoliageDetail::RichVines;
                 s
             }
         }

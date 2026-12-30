@@ -83,6 +83,7 @@ pub enum FoliageDetail {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-30 | owner | 2, 3, 4, 5 | Phase 4 window verdict: keep normal `10 cm` trees + calmer ceiling-pinned overhang vines/willow tendrils by default (`Floor`/`High` = `FoliageDetail::Vines`, `Rich` = `FoliageDetail::RichVines`, `Portable`/`Performance` = `Off`), keep **still** (`0` wind) 6-face tree-crown fringes as an opt-in (`Fringes` / `RichDapple` via `--foliage-detail` / `Tab`), and delete all tree-crown wind shear (`SVW_DIR_CROWN_MID`, `svw_march_crown_10cm`, `Wind::crown_displacement_vox`, `svw_crown_bough_disp`, `svw_leaf_flutter`). |
 
 ## Implementation log
 
@@ -91,20 +92,21 @@ pub enum FoliageDetail {
 | 1: 3D sub-voxel canopy leaf fringes and hanging vine/moss strands | dev | done |
 | 2: Coherent tree-crown and hanging-vine wind sway | dev | done |
 | 3: `Rich` sub-brick sun dapple shadows and profile wiring | dev | done |
-| 4: Owner window on grown woods and overgrown canyon ruins | human | not started |
-| 5: Lavapipe goldens, stillness gates and NFR §2/§3 readings | dev | not started |
+| 4: Owner window on grown woods and overgrown canyon ruins | human | done (see [log](logs/0174.md); amended defaults & crown-wind removal) |
+| 5: Lavapipe goldens, stillness gates and NFR §2/§3 readings | dev | done |
 
 ### Notes
 
-- **Phase 1 deviations:** Added `Frame::set_foliage_materials` (`FRAME_PUB_FNS` `75 -> 76` in `crates/svet-render/tests/cpu/surface.rs`), mirroring `Frame::set_grass_materials` so scenes register broad/needle/willow/vine host rows cleanly. Split `with_test_value` helpers from `crates/svet-render/src/settings.rs` into `crates/svet-render/src/settings/test_values.rs` to stay within the `1,200`-line source cap. Defined `FoliageDetail::{Off, Fringes, RichDapple}` up front (`--foliage-detail off|on|fringes|rich-dapple`, `"on"` parsing to `Fringes`) and touched `shaders/{hit,hitrec,mirror,color}.wgsl` plus `frame/{apply,subvoxel}.rs` inside `svet-render` for 3D normal/host/albedo wiring without touching `shade.wgsl` or `frame/{pipelines,encode,compose}.rs`.
-- **Phase 2 notes:** Added `Wind::crown_displacement_vox` and `Wind::vine_displacement_vox` reference methods and CPU unit tests in `crates/svet-render/src/settings/wind.rs`; kept all wind helpers and mid-range `10 cm` foliage shear inside `subvoxel_walk.wgsl` (`walk.wgsl` and `hit.wgsl` unchanged, `walk.wgsl` stays `1,071 < 1,200` lines).
-- **Phase 3 deviations:** Wired `sv_shadow` / `sv_shadow_data` into `P_LIGHT` group 2 bindings `8` and `9` via `frame/pass_specs.rs` + `frame/encode_binds.rs` + `layout_tests.rs` (zero edits to `frame/{pipelines,encode,compose}.rs` or `shade.wgsl` to stay clear of sibling `plan-0110`), and wired `Profile::Rich` -> `FoliageDetail::RichDapple` in `settings.rs` + `settings/picks.rs`. Because `compose::tests::no_wgsl_function_is_defined_in_two_shader_files` prohibits stubbing `sv_shadow_dapple` across `probe_update.wgsl`/`bake.wgsl` and `shade.wgsl` is owned by sibling `plan-0110`, Phase 3 applies `sv_shadow_dapple` to `sun_visibility_3d` (sun/moon key light) while deferring the 3-line list-light call in `shade.wgsl` to Phase 5 after `plan-0110` lands.
+- **Phase 1 deviations:** Added `Frame::set_foliage_materials` (`FRAME_PUB_FNS` `75 -> 76` in `crates/svet-render/tests/cpu/surface.rs`), mirroring `Frame::set_grass_materials` so scenes register broad/needle/willow/vine host rows cleanly. Split `with_test_value` helpers from `crates/svet-render/src/settings.rs` into `crates/svet-render/src/settings/test_values.rs` to stay within the `1,200`-line source cap. Defined `FoliageDetail` up front and touched `shaders/{hit,hitrec,mirror,color}.wgsl` plus `frame/{apply,subvoxel}.rs` inside `svet-render` for 3D normal/host/albedo wiring without touching `shade.wgsl` or `frame/{pipelines,encode,compose}.rs`.
+- **Phase 2 notes:** Added `Wind::vine_displacement_vox` reference method and CPU unit tests in `crates/svet-render/src/settings/wind.rs`; kept all wind helpers inside `subvoxel_walk.wgsl` (`walk.wgsl` untouched at `1,071 < 1,200` lines). All tree-crown wind shear (`SUBVOXEL_DIR_CROWN_MID`, `svw_march_crown_10cm`, `Wind::crown_displacement_vox`, `svw_crown_bough_disp`, `svw_leaf_flutter`, `sv_crown_bough_disp`, `sv_shadow_crown_disp`) was deleted per the `2026-12-30` Phase 4 amendment.
+- **Phase 3 deviations:** Wired `sv_shadow` / `sv_shadow_data` into `P_LIGHT` group 2 bindings `8` and `9` via `frame/pass_specs.rs` + `frame/encode_binds.rs` + `layout_tests.rs` (zero edits to `frame/{pipelines,encode,compose}.rs` or `shade.wgsl` to stay clear of sibling `plan-0110`). `sv_shadow_dapple` applies to `sun_visibility_3d` (sun/moon key light); list-light shadow dapple in `shade.wgsl` remains out of scope to stay clear of `plan-0110`.
+- **Phase 5 notes:** Applied the `2026-12-30` Phase 4 amendment: locked 5-arm `FoliageDetail::{Off, Vines, RichVines, Fringes, RichDapple}` (`Portable`/`Performance` = `Off`, `Floor`/`High` = `Vines`, `Rich` = `RichVines`; `"on"` -> `Vines`; opt-in still `0`-wind `Fringes`/`RichDapple`), halved vine/willow sway (`strength * 0.075`, cap `0.85` vox), added `crates/svet-render/tests/gpu_subvoxel_foliage.rs`, blessed `woods_subvoxel_rich.png` and `ruins_vines_subvoxel.png` on lavapipe (fixing `subvoxel_fill.wgsl`'s `zb != SV_NO_GRASS` guard so all existing `gpu_outdoor_golden` goldens pass untouched), and filed RTX 3080 ABBA & `0`-overflow pool readings in `docs/nfr.md` and `docs/nfr/02-frame-budget.md`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_render::settings::FoliageDetail` on `RenderSettings`
 - **Budget readings:** `docs/nfr.md` §2 `gpu:hit`, `gpu:light` and Rich forms + §3 sub-brick pool occupancy on RTX 3080 Laptop
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 done)
 
 ## Followups

@@ -595,7 +595,7 @@ fn main(
         }
         world_t = select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found);
         if (!submerged_start && !cutaway && !COUNT_STEPS && view != VIEW_STEPS
-            && (subvoxel.origin_mode.w & 3) != 0) {
+            && (subvoxel.origin_mode.w & 11) != 0) {
             sh = svw_march(ro, rd, world_t);
             if (sh.found) {
                 world_t = sh.t;

@@ -398,8 +398,8 @@ fn subvoxel_shade_albedo(base: vec3<f32>, variant: u32) -> vec3<f32> {
         case 9u: { return vec3<f32>(0.30, 0.42, 0.78); }  // violet-blue cornflower
         case 10u: { return vec3<f32>(0.74, 0.20, 0.18); } // warm poppy / wild rose
         case 11u: { return vec3<f32>(0.74, 0.56, 0.68); } // pale clover / lavender-pink
-        case 12u: { return base; }                        // canopy leaf inner / 10 cm sway match
-        case 13u: { return base * vec3<f32>(1.06, 1.09, 0.93); } // sunlit canopy leaf fringe tip
+        case 12u: { return base; }                        // still canopy leaf fringe inner
+        case 13u: { return base * vec3<f32>(1.06, 1.09, 0.93); } // still canopy leaf fringe tip
         case 14u: { return base * vec3<f32>(0.78, 0.85, 0.76); } // hanging vine / moss stem
         default: { return base * vec3<f32>(1.04, 1.10, 0.88); }  // hanging vine / moss sunlit tip
     }

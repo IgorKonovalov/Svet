@@ -28,7 +28,6 @@ struct SvWalkUniform {
 @group(1) @binding(13) var<storage, read> subvoxel_data: array<u32>;
 @group(1) @binding(14) var subvoxel_push: texture_2d<f32>;
 
-const SVW_DIR_CROWN_MID: u32 = 0xFFFFFFFEu;
 const SVW_MAT_MASK_BASE: u32 = 16u;
 const SVW_FOLIAGE_TAPER_M: f32 = 4.0;
 const SVW_VINE_TAPER_M: f32 = 4.0;
@@ -45,7 +44,7 @@ struct SvHit {
 };
 
 fn svw_is_slot(entry: u32) -> bool {
-    return entry != 0u && entry < SVW_DIR_CROWN_MID;
+    return entry != 0u && entry != SUBVOXEL_DIR_EMPTY;
 }
 
 fn svw_mat_roles(m: u32) -> u32 {
@@ -190,51 +189,6 @@ fn svw_wind_base(world_xy: vec2<f32>, time_s: f32) -> vec2<f32> {
     return dir * (amp * gust) + perp * (amp * 0.16 * flutter);
 }
 
-// Coherent tree-crown bough sway in world voxels matching `wind.rs::Wind::crown_displacement_vox`
-// and `fsr2/input.wgsl::sv_crown_bough_disp`. Exact `vec2(0.0)` at `strength <= 0.0`.
-fn svw_crown_bough_disp(world_xyz: vec3<f32>, time_s: f32) -> vec2<f32> {
-    let strength = subvoxel.wind_params.z;
-    if (strength <= 0.0) {
-        return vec2<f32>(0.0);
-    }
-    let dir = subvoxel.wind_params.xy;
-    let perp = vec2<f32>(-dir.y, dir.x);
-    let k = subvoxel.wind_params.w * 0.55;
-    let speed = subvoxel.wind_time.x;
-    let pos_m = world_xyz * params.voxel_size;
-    let u = dot(pos_m.xy, dir);
-    let v = dot(pos_m.xy, perp);
-    let phase1 = k * (u - 0.68 * speed * time_s) + 0.45 * sin(0.5 * k * v) + 0.14 * pos_m.z;
-    let gust1 = 0.5 + 0.5 * sin(phase1);
-    let phase2 = 1.65 * k * (u - 0.92 * speed * time_s) + 0.85 * k * v + 1.1;
-    let gust2 = 0.5 + 0.5 * sin(phase2);
-    let sway = 0.25 + 0.55 * gust1 + 0.20 * gust2;
-    let cross_w = sin(0.75 * k * (u + 0.5 * v) - (0.9 + 0.32 * speed) * time_s);
-    let amp = min(strength * 0.095, 1.05);
-    var disp = dir * (amp * sway) + perp * (amp * 0.22 * cross_w);
-    let dlen = length(disp);
-    if (dlen > 1.25) {
-        disp *= 1.25 / dlen;
-    }
-    return disp;
-}
-
-// High-frequency fine leaf-fringe flutter (`<= 0.18` voxels) layered on `svw_crown_bough_disp`.
-fn svw_leaf_flutter(world_xyz: vec3<f32>, time_s: f32) -> vec2<f32> {
-    let strength = subvoxel.wind_params.z;
-    if (strength <= 0.0) {
-        return vec2<f32>(0.0);
-    }
-    let dir = subvoxel.wind_params.xy;
-    let perp = vec2<f32>(-dir.y, dir.x);
-    let speed = subvoxel.wind_time.x;
-    let p_m = world_xyz * params.voxel_size;
-    let f1 = sin(4.2 * (p_m.x * 1.1 + p_m.y * 0.7 + p_m.z * 0.9) - (3.1 + 0.75 * speed) * time_s);
-    let f2 = sin(5.1 * (p_m.y * 1.2 - p_m.x * 0.8 + p_m.z * 0.6) - (2.6 + 0.65 * speed) * time_s + 1.3);
-    let amp = min(strength * 0.022, 0.18);
-    return dir * (amp * f1) + perp * (amp * 0.75 * f2);
-}
-
 // Pendulum hanging vine/willow base sway vector (at `pend = 1.0`, before depth scaling) in
 // world voxels, matching `wind.rs::Wind::vine_displacement_vox` and `fsr2/input.wgsl::sv_vine_disp`.
 // Hoisted out of the fine DDA loop so per-cell evaluation is a pure multiply-add with exact
@@ -257,7 +211,7 @@ fn svw_vine_base(world_xyz: vec3<f32>, time_s: f32) -> vec2<f32> {
     let gust2 = 0.5 + 0.5 * sin(phase2);
     let gust = 0.25 + 0.55 * (gust1 * gust1) + 0.20 * gust2;
     let pend_osc = sin(1.65 * time_s + 0.75 * (pos_m.x * 1.1 - pos_m.y * 0.85));
-    let amp = min(strength * 0.14, 1.65);
+    let amp = min(strength * 0.075, 0.85);
     return dir * (amp * gust) + perp * (amp * 0.32 * pend_osc);
 }
 
@@ -269,8 +223,8 @@ fn svw_vine_scale(v_base: vec2<f32>, drop_vox: f32) -> vec2<f32> {
     let pend = d_norm * (0.45 + 0.55 * d_norm);
     var disp = v_base * pend;
     let dlen = length(disp);
-    if (dlen > 1.65) {
-        disp *= 1.65 / dlen;
+    if (dlen > 0.85) {
+        disp *= 0.85 / dlen;
     }
     return disp;
 }
@@ -440,17 +394,14 @@ fn svw_march_brick(
 
     let has_wind = subvoxel.wind_params.z > 0.0;
     let has_push = subvoxel.wind_time.w > 0.5 && has_grass;
-    let dynamic_bend = has_wind || has_push;
+    // Opt-in canopy leaf fringes are strictly still (`0` wind); only grass and hanging vines sway.
+    let dynamic_bend = (has_wind && (has_grass || has_vine)) || has_push;
     var w_base = vec2<f32>(0.0);
-    var w_crown = vec2<f32>(0.0);
     var w_vine_base = vec2<f32>(0.0);
     var w_vine_ref = vec2<f32>(0.0);
     if (has_wind) {
         if (has_grass) {
             w_base = svw_wind_base(b_org.xy + 4.0, subvoxel.wind_time.y);
-        }
-        if (has_leaf) {
-            w_crown = svw_crown_bough_disp(b_org + 4.0, subvoxel.wind_time.y);
         }
         if (has_vine) {
             w_vine_base = svw_vine_base(b_org + 4.0, subvoxel.wind_time.y);
@@ -462,9 +413,6 @@ fn svw_march_brick(
         p_brick = svw_sample_push(b_org.xy + 4.0);
     }
     var lean_sum = w_base + p_brick;
-    if (has_leaf && dot(w_crown, w_crown) > dot(lean_sum, lean_sum)) {
-        lean_sum = w_crown;
-    }
     if (has_vine && dot(w_vine_ref, w_vine_ref) > dot(lean_sum, lean_sum)) {
         lean_sum = w_vine_ref;
     }
@@ -514,13 +462,6 @@ fn svw_march_brick(
             let t_delta_f = select(vec3<f32>(BIG), abs(0.25 * inv), moving);
             var t_f = t_m;
             var f_axis = m_axis;
-            // Hoist leaf-spray flutter once per 20 cm macro-block (zero trig in the fine loop).
-            var leaf_shift = vec2<i32>(0);
-            if (has_wind && has_leaf) {
-                let m_ctr = b_org + vec3<f32>(mc) * 2.0 + 1.0;
-                let l_disp = w_crown + svw_leaf_flutter(m_ctr, subvoxel.wind_time.y);
-                leaf_shift = vec2<i32>(round(l_disp * 4.0));
-            }
             let vine_up_x = i32(round(w_vine_ref.x));
             let vine_up_y = i32(round(w_vine_ref.y));
 
@@ -543,10 +484,7 @@ fn svw_march_brick(
                     let kinds = brick_meta & 7u;
                     let p_cell = b_org + (vec3<f32>(fc) + 0.5) * 0.25;
                     var samp = SvCellSample(0u, payload_base, b, vec3<u32>(fc));
-                    if (kinds == 2u) {
-                        let rc = vec3<i32>(fc.x - leaf_shift.x, fc.y - leaf_shift.y, fc.z);
-                        samp = svw_sample_rest_cell(b, payload_base, rc);
-                    } else if (kinds == 4u) {
+                    if (kinds == 4u) {
                         var v_nib = nibble;
                         if (v_nib == 0u) {
                             let ulx = u32(clamp(i32(lx) - vine_up_x, 0, 7));
@@ -599,11 +537,29 @@ fn svw_march_brick(
                                 fc.y - i32(round(v_disp.y * 4.0)),
                                 fc.z - i32(round(lift * 4.0)),
                             );
-                            samp = svw_sample_rest_cell(b, payload_base, vrc);
+                            let vs = svw_sample_rest_cell(b, payload_base, vrc);
+                            if (vs.occ != 0u
+                                && (!has_leaf
+                                    || svw_read_col_tag(vs.payload, vs.cell.x, vs.cell.y) >= 2u))
+                            {
+                                samp = vs;
+                            }
                         }
-                        if (samp.occ == 0u && has_leaf && has_wind) {
-                            let lrc = vec3<i32>(fc.x - leaf_shift.x, fc.y - leaf_shift.y, fc.z);
-                            samp = svw_sample_rest_cell(b, payload_base, lrc);
+                        if (samp.occ == 0u && has_leaf) {
+                            let grass_free =
+                                !has_grass || nibble == 0u || nibble == 15u || h_vox < 0.0 || h_vox >= 5.5;
+                            let fc_u = vec3<u32>(fc);
+                            if (grass_free
+                                && (!has_vine
+                                    || svw_read_col_tag(payload_base, fc_u.x, fc_u.y) < 2u))
+                            {
+                                samp = SvCellSample(
+                                    svw_read_cell(payload_base, fc_u),
+                                    payload_base,
+                                    b,
+                                    fc_u,
+                                );
+                            }
                         }
                     }
                     val = samp.occ;
@@ -693,11 +649,7 @@ fn svw_march_brick(
                             return SvHit(true, t_f, p_hit, n_hit, out_mat, out_var, host_vox, f_axis);
                         } else {
                             let is_tip = (tag & 1u) != 0u;
-                            let out_var = select(
-                                select(14u, 15u, is_tip),
-                                select(12u, 13u, is_tip),
-                                vine_is_willow,
-                            );
+                            let out_var = select(14u, 15u, is_tip);
                             let out_mat = select(
                                 select(vine_mat, leaf_mat, vine_mat == 0u),
                                 leaf_mat,
@@ -727,67 +679,10 @@ fn svw_march_brick(
     return miss;
 }
 
-// Mid-range `(R_foliage, R]` continuous ray-shear walk over `10 cm` leaf voxels inside a
-// `SVW_DIR_CROWN_MID` brick (`0` pool slots) so outer tree crowns sway smoothly with the same
-// coherent bough phase as inner `2.5 cm` leaf fringes, fading monotonically to `0` at `R`.
-// Keeps register footprint minimal by reusing `svw_voxel_mat` (fast-path air skip on 1-bit mask).
-fn svw_march_crown_10cm(
-    b: vec3<i32>,
-    o: vec3<f32>,
-    d: vec3<f32>,
-    inv: vec3<f32>,
-    t_enter: f32,
-    t_exit: f32,
-    enter_axis: i32,
-) -> SvHit {
-    var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0), -1);
-    let dist_m = t_enter * params.voxel_size;
-    let r_fol = subvoxel.taper.w;
-    let r_max = subvoxel.cam_radius.w;
-    let fade = clamp((r_max - dist_m) / max(r_max - r_fol, 1.0), 0.0, 1.0);
-    if (fade <= 0.02) {
-        return miss;
-    }
-    let b_org = vec3<f32>(b * 8);
-    let disp = svw_crown_bough_disp(b_org + 4.0, subvoxel.wind_time.y) * fade;
-    if (dot(disp, disp) < 1e-4) {
-        return miss;
-    }
-    let o_s = o - vec3<f32>(disp.x, disp.y, 0.0);
-    let up = d > vec3<f32>(0.0);
-    let moving = d != vec3<f32>(0.0);
-    let step_i = select(vec3<i32>(-1), vec3<i32>(1), up);
-    var vc = vec3<i32>(floor(o_s + d * t_enter));
-    let v_bound = vec3<f32>(vc + select(vec3<i32>(0), vec3<i32>(1), up));
-    var t_max_v = select(vec3<f32>(BIG), (v_bound - o_s) * inv, moving);
-    let t_delta_v = select(vec3<f32>(BIG), abs(inv), moving);
-    var t_v = t_enter;
-    var v_axis = enter_axis;
-    for (var step = 0; step < 16; step++) {
-        if (t_v >= t_exit) {
-            break;
-        }
-        let m = svw_voxel_mat(vc);
-        if (m != 0u && (svw_mat_roles(m) & 6u) != 0u) {
-            let p_hit = o + d * t_v;
-            let n_hit = svw_face_normal(d, v_axis);
-            return SvHit(true, t_v, p_hit, n_hit, m, 12u, vc, v_axis);
-        }
-        let vx = t_max_v.x <= t_max_v.y && t_max_v.x <= t_max_v.z;
-        let vy = !vx && t_max_v.y <= t_max_v.z;
-        let vmask = vec3<bool>(vx, vy, !vx && !vy);
-        t_v = select(select(t_max_v.z, t_max_v.y, vy), t_max_v.x, vx);
-        v_axis = select(select(2, 1, vy), 0, vx);
-        vc += select(vec3<i32>(0), step_i, vmask);
-        t_max_v += select(vec3<f32>(0.0), t_delta_v, vmask);
-    }
-    return miss;
-}
-
 // Primary-ray outer brick DDA over the toroidal `128 x 128 x 32` directory within `[0, min(t_limit, R)]`.
 fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
     var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0), -1);
-    if ((subvoxel.origin_mode.w & 3) == 0) {
+    if ((subvoxel.origin_mode.w & 11) == 0) {
         return miss;
     }
     let vox_m = max(params.voxel_size, 1e-4);
@@ -837,11 +732,6 @@ fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
         let entry = subvoxel_data[SUBVOXEL_DIR_BASE + svw_dir_idx(b)];
         if (svw_is_slot(entry)) {
             let h = svw_march_brick(entry - 1u, b, o, d, inv, t_b, min(t_next_b, t1), b_axis);
-            if (h.found) {
-                return h;
-            }
-        } else if (entry == SVW_DIR_CROWN_MID && subvoxel.wind_params.z > 0.0) {
-            let h = svw_march_crown_10cm(b, o, d, inv, t_b, min(t_next_b, t1), b_axis);
             if (h.found) {
                 return h;
             }

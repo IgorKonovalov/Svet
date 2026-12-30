@@ -7,7 +7,7 @@ use svet_world::ChunkCoord;
 
 use super::{
     SUBVOXEL_DIR_XY, SUBVOXEL_DIR_Z, SUBVOXEL_FOLIAGE_RADIUS_M, SUBVOXEL_MAX_VINE_VOX,
-    SUBVOXEL_VINE_RADIUS_M, SUBVOXEL_WORK_CAP, SV_MODE_FOLIAGE,
+    SUBVOXEL_VINE_RADIUS_M, SUBVOXEL_WORK_CAP, SV_MODE_FRINGES, SV_MODE_VINES,
 };
 
 /// Default outer ring radius `R` in metres (`32.0 m`, Phase 2 owner pick).
@@ -241,15 +241,17 @@ impl RingTracker {
 
         if moved {
             collect_ring_delta(old_cam, cam_brick, r_bricks, &mut clear_set, &mut fill_set);
-            if (mode_mask & SV_MODE_FOLIAGE) != 0 {
-                let r_fol = ((SUBVOXEL_FOLIAGE_RADIUS_M.min(radius_m) / brick_m).ceil() as i32 + 1)
-                    .clamp(2, r_bricks);
-                let r_vine = ((SUBVOXEL_VINE_RADIUS_M.min(radius_m) / brick_m).ceil() as i32 + 1)
-                    .clamp(2, r_bricks);
+            let r_fol = ((SUBVOXEL_FOLIAGE_RADIUS_M.min(radius_m) / brick_m).ceil() as i32 + 1)
+                .clamp(2, r_bricks);
+            let r_vine = ((SUBVOXEL_VINE_RADIUS_M.min(radius_m) / brick_m).ceil() as i32 + 1)
+                .clamp(2, r_bricks);
+            if (mode_mask & SV_MODE_FRINGES) != 0 {
                 collect_sphere_shell_delta(old_cam, cam_brick, r_fol, r_bricks, &mut fill_set);
-                if r_vine != r_fol {
-                    collect_sphere_shell_delta(old_cam, cam_brick, r_vine, r_bricks, &mut fill_set);
-                }
+            }
+            if (mode_mask & SV_MODE_VINES) != 0
+                && ((mode_mask & SV_MODE_FRINGES) == 0 || r_vine != r_fol)
+            {
+                collect_sphere_shell_delta(old_cam, cam_brick, r_vine, r_bricks, &mut fill_set);
             }
         }
 

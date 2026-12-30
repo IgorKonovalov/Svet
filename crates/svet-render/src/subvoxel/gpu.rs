@@ -15,8 +15,8 @@ use super::{
     SUBVOXEL_DATA_BYTES, SUBVOXEL_DIR_BASE, SUBVOXEL_DIR_LEN, SUBVOXEL_FOLIAGE_RADIUS_M,
     SUBVOXEL_MAT_MASK_BASE, SUBVOXEL_MAT_MASK_WORDS, SUBVOXEL_MAX_BLADE_VOX, SUBVOXEL_MAX_SLOTS,
     SUBVOXEL_SLOT_WORDS, SUBVOXEL_VINE_RADIUS_M, SUBVOXEL_WORK_BYTES, SV_MODE_DAPPLE,
-    SV_MODE_FOLIAGE, SV_MODE_GRASS, SV_ROLE_GRASS, SV_ROLE_LEAF_BROAD, SV_ROLE_LEAF_NEEDLE,
-    SV_ROLE_LEAF_WILLOW, SV_ROLE_VINE_HOST, SubvoxelStats, SubvoxelUniform,
+    SV_MODE_FRINGES, SV_MODE_GRASS, SV_MODE_VINES, SV_ROLE_GRASS, SV_ROLE_LEAF_BROAD,
+    SV_ROLE_LEAF_NEEDLE, SV_ROLE_LEAF_WILLOW, SV_ROLE_VINE_HOST, SubvoxelStats, SubvoxelUniform,
 };
 
 /// Lazily allocated fixed-budget GPU buffers for active sub-voxel vegetation (`<= 26 MiB`,
@@ -77,7 +77,8 @@ pub(crate) struct SubvoxelState {
     mat_mask: Vec<u32>,
     mat_mask_dirty: std::sync::atomic::AtomicBool,
     has_grass_materials: bool,
-    has_foliage_materials: bool,
+    has_fringe_materials: bool,
+    has_vine_materials: bool,
     /// Uniform read by `hit.wgsl` (`subvoxel_walk.wgsl`) and `fsr2/input.wgsl` every frame.
     pub(crate) hit_uniform: wgpu::Buffer,
     /// `16`-byte sentinel bound by `hit.wgsl` while inactive (`0 B` pool VRAM).
@@ -122,7 +123,8 @@ impl SubvoxelState {
             mat_mask: vec![0u32; SUBVOXEL_MAT_MASK_WORDS as usize],
             mat_mask_dirty: std::sync::atomic::AtomicBool::new(false),
             has_grass_materials: false,
-            has_foliage_materials: false,
+            has_fringe_materials: false,
+            has_vine_materials: false,
             hit_uniform,
             placeholder,
             pool: OnceLock::new(),
@@ -144,7 +146,8 @@ impl SubvoxelState {
 
     pub(crate) fn set_foliage_detail(&mut self, foliage: FoliageDetail) {
         if self.foliage_detail != foliage {
-            let need_rebuild = self.foliage_detail.enabled() != foliage.enabled();
+            let need_rebuild = self.foliage_detail.vines_enabled() != foliage.vines_enabled()
+                || self.foliage_detail.fringes_enabled() != foliage.fringes_enabled();
             self.foliage_detail = foliage;
             if need_rebuild {
                 self.tracker
@@ -228,18 +231,21 @@ impl SubvoxelState {
         for &m in &self.grass_materials {
             any_grass |= set_role(m, SV_ROLE_GRASS, false);
         }
-        let mut any_foliage = false;
+        let mut any_fringe = false;
+        let mut any_vine = false;
         for &m in &self.broad_materials {
-            any_foliage |= set_role(m, SV_ROLE_LEAF_BROAD, true);
+            any_fringe |= set_role(m, SV_ROLE_LEAF_BROAD, true);
         }
         for &m in &self.needle_materials {
-            any_foliage |= set_role(m, SV_ROLE_LEAF_NEEDLE, true);
+            any_fringe |= set_role(m, SV_ROLE_LEAF_NEEDLE, true);
         }
         for &m in &self.willow_materials {
-            any_foliage |= set_role(m, SV_ROLE_LEAF_WILLOW, true);
+            let ok = set_role(m, SV_ROLE_LEAF_WILLOW, true);
+            any_fringe |= ok;
+            any_vine |= ok;
         }
         for &m in &self.vine_host_materials {
-            any_foliage |= set_role(m, SV_ROLE_VINE_HOST, false);
+            any_vine |= set_role(m, SV_ROLE_VINE_HOST, false);
         }
         let next_vine_mat = self
             .broad_materials
@@ -253,7 +259,8 @@ impl SubvoxelState {
         if next != self.mat_mask || next_vine_mat != self.vine_render_mat {
             self.mat_mask = next;
             self.has_grass_materials = any_grass;
-            self.has_foliage_materials = any_foliage;
+            self.has_fringe_materials = any_fringe;
+            self.has_vine_materials = any_vine;
             self.vine_render_mat = next_vine_mat;
             self.mat_mask_dirty
                 .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -270,13 +277,13 @@ impl SubvoxelState {
         if self.grass.enabled() && self.has_grass_materials {
             bits |= SV_MODE_GRASS;
         }
-        if self.foliage_detail.enabled() && self.has_foliage_materials {
-            bits |= SV_MODE_FOLIAGE;
+        if self.foliage_detail.fringes_enabled() && self.has_fringe_materials {
+            bits |= SV_MODE_FRINGES;
         }
-        if self.foliage_detail.shadow_dapple()
-            && (self.has_foliage_materials || self.has_grass_materials)
-            && bits != 0
-        {
+        if self.foliage_detail.vines_enabled() && self.has_vine_materials {
+            bits |= SV_MODE_VINES;
+        }
+        if self.foliage_detail.shadow_dapple() && (bits & (SV_MODE_FRINGES | SV_MODE_VINES)) != 0 {
             bits |= SV_MODE_DAPPLE;
         }
         bits
@@ -285,7 +292,7 @@ impl SubvoxelState {
     /// Fill-pass bitmask (ignores `SV_MODE_DAPPLE` so toggling shadow dapple alone needs no
     /// pool rebuild).
     fn fill_mode_mask(&self) -> i32 {
-        self.mode_mask() & (SV_MODE_GRASS | SV_MODE_FOLIAGE)
+        self.mode_mask() & (SV_MODE_GRASS | SV_MODE_FRINGES | SV_MODE_VINES)
     }
 
     fn ensure_pool(&self, device: &wgpu::Device) -> &SubvoxelPoolGpu {
@@ -558,7 +565,7 @@ impl SubvoxelState {
                 // Wave 1 (near core <= max(R_foliage, R_vine)) runs before the full outer box
                 // when foliage is enabled, guaranteeing near canopy, vines and foreground grass
                 // allocate pool slots ahead of the outermost tapering grass ring (Plan 0174).
-                let near_fill = if (mode_mask & SV_MODE_FOLIAGE) != 0 {
+                let near_fill = if (mode_mask & (SV_MODE_FRINGES | SV_MODE_VINES)) != 0 {
                     let r_inner_m = SUBVOXEL_FOLIAGE_RADIUS_M.max(SUBVOXEL_VINE_RADIUS_M);
                     let r_in = ((r_inner_m / (8.0 * args.world.voxel_size().max(1e-4))).ceil()
                         as i32)
@@ -583,7 +590,11 @@ impl SubvoxelState {
                         (n_max[1] - n_min[1]).max(0) as u32,
                         (n_max[2] - n_min[2]).max(0) as u32,
                     ];
-                    if n_size[0] > 0 && n_size[1] > 0 && n_size[2] > 0 {
+                    if n_size[0] > 0
+                        && n_size[1] > 0
+                        && n_size[2] > 0
+                        && (n_min != box_min || n_size != box_size)
+                    {
                         let mut n_uni = base_uni;
                         n_uni.box_min = [n_min[0], n_min[1], n_min[2], r_bricks];
                         queue.write_buffer(&pool.clear_uniform, 0, bytemuck::bytes_of(&n_uni));

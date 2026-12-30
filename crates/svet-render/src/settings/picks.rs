@@ -93,7 +93,7 @@ impl RenderSettings {
         ("grass", ["On", "Off", "On", "On", "On"]),
         (
             "foliage_detail",
-            ["Fringes", "Off", "Fringes", "Fringes", "RichDapple"],
+            ["Vines", "Off", "Off", "Vines", "RichVines"],
         ),
     ];
 

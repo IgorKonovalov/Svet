@@ -836,17 +836,26 @@ fn foliage_detail_flag_toggle_banner_and_settings_round_trip() {
     use svet_render::{Profile, RenderSettings, settings::FoliageDetail};
 
     let def = parse_args_from(argv(&["--source", "outdoor", "--trees", "forest"])).unwrap();
-    assert_eq!(def.render_settings().foliage_detail, FoliageDetail::Fringes);
+    assert_eq!(def.render_settings().foliage_detail, FoliageDetail::Vines);
 
     let portable = parse_args_from(argv(&["--profile", "portable"])).unwrap();
     assert_eq!(
         portable.render_settings().foliage_detail,
         FoliageDetail::Off
     );
+    let perf = parse_args_from(argv(&["--profile", "performance"])).unwrap();
+    assert_eq!(perf.render_settings().foliage_detail, FoliageDetail::Off);
+    let rich = parse_args_from(argv(&["--profile", "rich"])).unwrap();
+    assert_eq!(
+        rich.render_settings().foliage_detail,
+        FoliageDetail::RichVines
+    );
 
     for (arg, want) in [
         ("off", FoliageDetail::Off),
-        ("on", FoliageDetail::Fringes),
+        ("on", FoliageDetail::Vines),
+        ("vines", FoliageDetail::Vines),
+        ("rich-vines", FoliageDetail::RichVines),
         ("fringes", FoliageDetail::Fringes),
         ("rich-dapple", FoliageDetail::RichDapple),
     ] {
@@ -877,13 +886,17 @@ fn foliage_detail_flag_toggle_banner_and_settings_round_trip() {
         .find(|t| t.name == "foliage detail")
         .expect("foliage detail menu toggle");
     let mut m = def.start_modes(0.0);
-    assert_eq!(m.foliage_detail, FoliageDetail::Fringes);
+    assert_eq!(m.foliage_detail, FoliageDetail::Vines);
     (toggle.flip)(&mut m, 100.0);
-    assert_eq!(m.foliage_detail, FoliageDetail::RichDapple);
+    assert_eq!(m.foliage_detail, FoliageDetail::RichVines);
     (toggle.flip)(&mut m, 200.0);
-    assert_eq!(m.foliage_detail, FoliageDetail::Off);
-    (toggle.flip)(&mut m, 300.0);
     assert_eq!(m.foliage_detail, FoliageDetail::Fringes);
+    (toggle.flip)(&mut m, 300.0);
+    assert_eq!(m.foliage_detail, FoliageDetail::RichDapple);
+    (toggle.flip)(&mut m, 400.0);
+    assert_eq!(m.foliage_detail, FoliageDetail::Off);
+    (toggle.flip)(&mut m, 500.0);
+    assert_eq!(m.foliage_detail, FoliageDetail::Vines);
 
     let row = field("foliage_detail").expect("foliage_detail settings_file row");
     let mut rt = RenderSettings::default();

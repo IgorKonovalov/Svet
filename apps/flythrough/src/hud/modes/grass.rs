@@ -23,8 +23,8 @@ pub const GRASS: Toggle = Toggle {
     },
 };
 
-/// Cycles near-camera `2.5 cm` canopy leaf fringes, hanging vines and `Rich` shadow dapple
-/// (`off -> fringes -> rich-dapple -> off`, `ADR-0129`, `Plan 0174`).
+/// Cycles near-camera `2.5 cm` hanging vines, opt-in still canopy leaf fringes and `Rich` shadow
+/// dapple (`off -> vines -> rich-vines -> fringes -> rich-dapple -> off`, `ADR-0129`, `Plan 0174`).
 pub const FOLIAGE_DETAIL: Toggle = Toggle {
     press: Press::Menu,
     name: "foliage detail",

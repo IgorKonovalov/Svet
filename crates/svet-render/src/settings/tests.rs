@@ -77,7 +77,7 @@ fn the_default_is_the_floor_and_the_profiles_differ_in_their_rows() {
     );
     assert_eq!(
         floor.changed_fields(&RenderSettings::profile(Profile::Performance)),
-        ["output_hint"]
+        ["output_hint", "foliage_detail"]
     );
     assert_eq!(
         floor.changed_fields(&RenderSettings::profile(Profile::High)),

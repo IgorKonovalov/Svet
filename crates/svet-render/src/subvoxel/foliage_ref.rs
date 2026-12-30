@@ -11,7 +11,7 @@ use super::ring::{
     DEFAULT_RING_RADIUS_M, RingStep, RingTracker, RingWork, hash_u32, noise2d, pack_rel_brick,
     toroidal_index,
 };
-use super::{SUBVOXEL_MAX_VINE_VOX, SV_MODE_FOLIAGE, SV_MODE_GRASS};
+use super::{SUBVOXEL_MAX_VINE_VOX, SV_MODE_FRINGES, SV_MODE_GRASS, SV_MODE_VINES};
 
 /// Leaf fringe silhouette style (`1` broadleaf, `2` conifer needle, `3` willow droop).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -306,7 +306,7 @@ fn six_face_leaf_tuft_and_vine_strand_coordinate_invariance() {
     //    origin, and retained bricks keep identical toroidal slots.
     let mut tracker = RingTracker::default();
     let all_full = |_c: ChunkCoord| true;
-    let mode_mask = SV_MODE_GRASS | SV_MODE_FOLIAGE;
+    let mode_mask = SV_MODE_GRASS | SV_MODE_FRINGES | SV_MODE_VINES;
     let _ = tracker.step(
         RingStep {
             eye_vox: [0.0, 0.0, 520.0],
@@ -444,7 +444,7 @@ fn carving_overhang_voxel_removes_hanging_vine_strand_and_invalidates_lower_bric
     let _ = tracker.step(
         RingStep {
             eye_vox: eye,
-            mode_mask: SV_MODE_GRASS | SV_MODE_FOLIAGE,
+            mode_mask: SV_MODE_GRASS | SV_MODE_VINES,
             radius_m: DEFAULT_RING_RADIUS_M,
             voxel_size: 0.1,
             world_id: 9,
@@ -457,7 +457,7 @@ fn carving_overhang_voxel_removes_hanging_vine_strand_and_invalidates_lower_bric
     let work = tracker.step(
         RingStep {
             eye_vox: eye,
-            mode_mask: SV_MODE_GRASS | SV_MODE_FOLIAGE,
+            mode_mask: SV_MODE_GRASS | SV_MODE_VINES,
             radius_m: DEFAULT_RING_RADIUS_M,
             voxel_size: 0.1,
             world_id: 9,
