@@ -91,6 +91,10 @@ impl RenderSettings {
         ("clouds", ["Medium", "Low", "Medium", "Medium", "High"]),
         ("weather", ["Medium", "Low", "Medium", "Medium", "High"]),
         ("grass", ["On", "Off", "On", "On", "On"]),
+        (
+            "foliage_detail",
+            ["Vines", "Off", "Off", "Vines", "RichVines"],
+        ),
     ];
 
     /// The fields whose [`super::Profile::Rich`] value differs from [`super::Profile::Floor`]'s: the rows of
@@ -103,5 +107,6 @@ impl RenderSettings {
         "volumetrics",
         "clouds",
         "weather",
+        "foliage_detail",
     ];
 }

@@ -113,8 +113,11 @@ pause); movement keys still move, the mouse still looks, and function keys still
 | debug | `U` | Toggle `mirror pack`: workers (default) or inline (`--mirror-pack`) |
 
 All other controls live in the `Tab` menu without dedicated keys — including dig radius, look
-presets (`grass` and `grass wind` for `2.5 cm` cosmetic sub-voxel meadow grass, wildflowers and
-directional gusts, ADR-0129), far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water` (`water reflection`, `water foam`, `water caustics`), `aerial`, `mist`, voxel colour
+presets (`grass`, `foliage detail` (`--foliage-detail off|on|vines|rich-vines|fringes|rich-dapple`:
+`Floor`/`High` default `vines` for ceiling-pinned overhang vines & willow tendrils with clean
+`10 cm` trees, `Rich` default `rich-vines` adding `4^3` macro-mask sun dapple, `Portable`/`Performance`
+`off`, and opt-in still canopy fringes via `fringes`/`rich-dapple`), and `grass wind` for `2.5 cm`
+cosmetic sub-voxel vegetation and directional gusts, ADR-0129), far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water` (`water reflection`, `water foam`, `water caustics`), `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
 `place a light` (`analytic` or `voxel lamp`), `wander`, `variant` (cycles/selects authored `.rig`
 variants such as `spider`'s `base`/`damaged`/`dead`, ADR-0068), `entity into the world` (also

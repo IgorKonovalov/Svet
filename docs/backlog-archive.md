@@ -120,7 +120,7 @@ Watch `primary_golden_shows_the_carve` (`9.76 s`) and `a_piece_reads_what_the_wh
 
 Add a `WorldSource` hook letting `Tier::LodOnly` skip `Vined` decoration and re-test `--vines` against the switched pre-roll wall-time bar; move `vegetation_floor.png` closer to a clump on its next re-bless.
 
-*Archived 2026-12-25: `Tier::LodOnly` is unused (`r_lod == r_full`) on far-field worlds, and [Plan 0174](plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)) supersedes world-voxel `--vines` with zero-halo cosmetic GPU sub-voxel hanging vines.*
+*Archived 2026-12-25: `Tier::LodOnly` is unused (`r_lod == r_full`) on far-field worlds, and [Plan 0174](plans/done/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)) supersedes world-voxel `--vines` with zero-halo cosmetic GPU sub-voxel hanging vines.*
 
 ## Archived 2026-12-24 (backlog review)
 

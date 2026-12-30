@@ -12,7 +12,7 @@ Build `svet-render`'s cosmetic near-camera sub-voxel vegetation ring ([ADR-0129]
 
 ## Context & decision
 
-Plan 0081's face-local drawn blades clipped at every step edge, while `10 cm` world-voxel columns read blocky at arm's length and require a passable collision class across `svet-world` and `svet-sim`. Per [ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) (owner interview, 2026-12-19), we drop the `10 cm` world-blade arm, populate a fixed-reservation sparse sub-brick bitmask pool lazily on the GPU around the camera, march occupied bricks inline in `hit.wgsl` with local ray wind/entity shear, and leave 3D canopy fringes and hanging vines to follow-on [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
+Plan 0081's face-local drawn blades clipped at every step edge, while `10 cm` world-voxel columns read blocky at arm's length and require a passable collision class across `svet-world` and `svet-sim`. Per [ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) (owner interview, 2026-12-19), we drop the `10 cm` world-blade arm, populate a fixed-reservation sparse sub-brick bitmask pool lazily on the GPU around the camera, march occupied bricks inline in `hit.wgsl` with local ray wind/entity shear, and leave 3D canopy fringes and hanging vines to follow-on [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
 
 ## Implementation phases
 
@@ -78,7 +78,7 @@ pub struct Wind {
 
 ## What this plan does NOT do
 
-- Does not add 3D tree-crown leaf fringes, hanging vines/moss strands or canopy wind sway (follow-on [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md)).
+- Does not add 3D tree-crown leaf fringes, hanging vines/moss strands or canopy wind sway (follow-on [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md)).
 - Does not make individual grass blades physical, burnable or harvestable per blade (`ADR-0094` cellular fire operates on `10 cm` host bricks).
 
 ## What this removes
@@ -122,4 +122,4 @@ pub struct Wind {
 
 ## Followups
 
-- [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md): 3D sub-voxel canopy leaf fringes, hanging vines/moss and tree-crown wind sway over the same `ADR-0129` pool and `Wind` field.
+- [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md): 3D sub-voxel canopy leaf fringes, hanging vines/moss and tree-crown wind sway over the same `ADR-0129` pool and `Wind` field.

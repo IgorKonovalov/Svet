@@ -488,7 +488,7 @@ fn main(
     var ro = o;
     var rd = d;
     var h = Hit(false, vec3<i32>(0), -1, 0.0, 0u);
-    var sh = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0));
+    var sh = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0), -1);
     var far_rec = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
     var haze = false;
     var e = EntityHit(false, BIG, 0u, vec3<f32>(0.0), 0u);
@@ -595,7 +595,7 @@ fn main(
         }
         world_t = select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found);
         if (!submerged_start && !cutaway && !COUNT_STEPS && view != VIEW_STEPS
-            && subvoxel.origin_mode.w != 0) {
+            && (subvoxel.origin_mode.w & 11) != 0) {
             sh = svw_march(ro, rd, world_t);
             if (sh.found) {
                 world_t = sh.t;
@@ -858,18 +858,29 @@ fn main(
         }
         info = entity_info(e);
     } else if (sh.found) {
-        let n_host = gradient27_normal(
-            Hit(true, sh.host_vox, 2, sh.t, sh.host_mat),
-            vec3<f32>(0.0, 0.0, 1.0),
-        );
-        let n_blade = normalize(mix(sh.n, n_host, 0.80));
-        // Mark `axis = 2` (`+Z` host grass top face) so `bake::Store` sky/indirect lookup and
-        // `atrous` baked-face fast path match `10 cm` `GRASS` seamlessly across `R`.
+        var n_sv = sh.n;
+        var sv_axis = 2;
+        if (sh.variant < 12u) {
+            let n_host = gradient27_normal(
+                Hit(true, sh.host_vox, 2, sh.t, sh.host_mat),
+                vec3<f32>(0.0, 0.0, 1.0),
+            );
+            n_sv = normalize(mix(sh.n, n_host, 0.80));
+        } else {
+            sv_axis = sh.axis;
+            let n_host = gradient27_normal(
+                Hit(true, sh.host_vox, sh.axis, sh.t, sh.host_mat),
+                sh.n,
+            );
+            let blend = select(0.55, 0.30, sh.variant >= 14u);
+            let mixed = mix(sh.n, n_host, blend);
+            n_sv = select(sh.n, normalize(mixed), dot(mixed, mixed) > 1e-4);
+        }
         let flags = HIT_FOUND
-            | (3u << HIT_AXIS_SHIFT)
+            | (u32(sv_axis + 1) << HIT_AXIS_SHIFT)
             | ((sh.variant & HIT_SUBVOXEL_MASK) << HIT_SUBVOXEL_SHIFT);
         pos = vec4<f32>(sh.p, sh.t);
-        info = vec4<u32>(octa16_encode(n_blade), sh.host_mat, flags);
+        info = vec4<u32>(octa16_encode(n_sv), sh.host_mat, flags);
     } else if (far_rec.found) {
         pos = far_rec.pos;
         info = far_rec.info;

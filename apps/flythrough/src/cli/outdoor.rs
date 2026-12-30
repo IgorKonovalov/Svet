@@ -266,7 +266,8 @@ fn media_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// Cosmetic near-camera sub-voxel vegetation flags (`ADR-0129`, `Plan 0127`): `--grass`, `--wind`.
+/// Cosmetic near-camera sub-voxel vegetation flags (`ADR-0129`, `Plan 0127`, `Plan 0174`):
+/// `--grass`, `--foliage-detail`, `--wind`.
 fn vegetation_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
@@ -282,11 +283,27 @@ fn vegetation_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
+            &["--foliage-detail"],
+            "off|on|vines|rich-vines|fringes|rich-dapple",
+            "near-camera cosmetic 2.5 cm sub-voxel hanging vines, weeping willow tendrils, \
+             opt-in still canopy leaf fringes and Rich shadow dapple (ADR-0129, Plan 0174): \
+             off (portable/performance), vines (or on; floor/high default), rich-vines (rich \
+             default), fringes, or rich-dapple [profile default]",
+            |p: &mut Parsing, v| {
+                p.args.look.foliage_detail = v.named(
+                    svet_render::settings::FoliageDetail::from_name,
+                    "off, on, vines, rich-vines, fringes or rich-dapple",
+                )?;
+                p.args.look.foliage_detail_given = true;
+                Ok(())
+            },
+        ),
+        Flag::value(
             &["--wind"],
             "off|STRENGTH[,DIR[,SCALE[,SPEED]]]",
-            "stateless directional gust wind for sub-voxel grass (ADR-0129, Plan 0127): off \
-             or 0 (bit-still), or strength 0..12 with optional direction_deg, gust_scale_m \
-             and gust_speed [3,35,14,3.5]",
+            "stateless directional gust wind for sub-voxel grass and hanging vines (ADR-0129, \
+             Plan 0127, Plan 0174): off or 0 (bit-still), or strength 0..12 with optional \
+             direction_deg, gust_scale_m and gust_speed [3,35,14,3.5]",
             |p: &mut Parsing, v| {
                 p.args.look.wind = parse_wind_flag(v)?;
                 p.args.look.wind_given = true;

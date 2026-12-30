@@ -488,6 +488,7 @@ impl Run {
             s.clouds = m.clouds;
             s.weather = m.weather;
             s.grass = m.grass;
+            s.foliage_detail = m.foliage_detail;
             s.wind = m.wind;
         });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's

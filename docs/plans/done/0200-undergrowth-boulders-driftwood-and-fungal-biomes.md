@@ -86,7 +86,7 @@ pub enum FungusForm {
 
 ## What this plan does NOT do
 
-- **Cosmetic GPU sub-voxel grass blades, tiny `2.5–5 cm` wildflowers and wind shear:** Owned by [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
+- **Cosmetic GPU sub-voxel grass blades, tiny `2.5–5 cm` wildflowers and wind shear:** Owned by [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
 - **Rigid-body floating driftwood advection on waves:** Planted shoreline driftwood is static world geometry; dynamic floating `Prop` logs ride [Plan 0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md)'s Archimedes buoyancy when detached or spawned as `svet-physics` bodies.
 - **Hot-reloaded external text biome recipe files:** Tracked separately under `Two-stage world source helper and declarative biome/ecotone recipes` in `docs/backlog/world-and-streaming.md`.
 

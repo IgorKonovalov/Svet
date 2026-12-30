@@ -111,6 +111,55 @@ pub(crate) fn grass_materials_for(mode: crate::cli::RunMode) -> Vec<svet_world::
     }
 }
 
+/// Host `MaterialId` slices `(broad, needle, willow, vine_hosts)` for cosmetic `2.5 cm`
+/// canopy leaf fringes and hanging vine/moss strands (`ADR-0129`, `Plan 0174`).
+pub(crate) fn foliage_materials_for(
+    mode: crate::cli::RunMode,
+    castle_stone: Option<svet_world::MaterialId>,
+) -> (
+    Vec<svet_world::MaterialId>,
+    Vec<svet_world::MaterialId>,
+    Vec<svet_world::MaterialId>,
+    Vec<svet_world::MaterialId>,
+) {
+    if mode.is_outdoor() || mode.is_mountains() {
+        let mut broad = crate::outdoor::BROAD_LEAF_ROWS.to_vec();
+        let needle = crate::outdoor::NEEDLE_LEAF_ROWS.to_vec();
+        let willow = crate::outdoor::WILLOW_LEAF_ROWS.to_vec();
+        let mut vines = crate::outdoor::VINE_HOST_ROWS.to_vec();
+        if let Some(stone) = castle_stone {
+            for idx in crate::CASTLE_FOLIAGE_INDICES {
+                broad.push(crate::castle::material_from(stone, idx));
+            }
+            vines.push(crate::castle::material_from(stone, crate::castle::STONE));
+            vines.push(crate::castle::material_from(
+                stone,
+                crate::castle::LIMESTONE,
+            ));
+        }
+        (broad, needle, willow, vines)
+    } else if mode.is_ruins() {
+        let resolve = |names: &[&str]| -> Vec<svet_world::MaterialId> {
+            names
+                .iter()
+                .filter_map(|&want| {
+                    ruins::ROW_NAMES.iter().position(|&n| n == want).map(|i| {
+                        (crate::materials::CAVE_ROWS.len() + 1 + i) as svet_world::MaterialId
+                    })
+                })
+                .collect()
+        };
+        (
+            resolve(&ruins::FOLIAGE_BROAD_NAMES),
+            resolve(&ruins::FOLIAGE_NEEDLE_NAMES),
+            Vec::new(),
+            resolve(&ruins::VINE_HOST_NAMES),
+        )
+    } else {
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+    }
+}
+
 /// The testbed's sky at `modes`' clock time (none with the sky off) and, on the outdoor hills
 /// and alpine mountains (`RunMode::Outdoor` and `RunMode::Mountains`, never `--source ruins`),
 /// its canopy's style (`--leaf-shadow`, castle foliage rows when `castle_stone` is present, plus
@@ -202,6 +251,8 @@ pub(crate) fn set_sky_and_styles(
     next.night_bodies = night_bodies;
     *tables = Some(next);
     frame.set_grass_materials(&grass_materials_for(mode));
+    let (broad, needle, willow, vines) = foliage_materials_for(mode, castle_stone);
+    frame.set_foliage_materials(&broad, &needle, &willow, &vines);
     let styles = styles_for(mode, castle_stone, modes.leaf_shadow, profile);
     frame.set_material_styles(&styles);
     // The scene's colour rows while a layer is on, with the menu's amounts; none (the albedo

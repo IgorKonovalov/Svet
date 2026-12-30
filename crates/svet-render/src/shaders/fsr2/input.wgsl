@@ -101,6 +101,36 @@ fn sv_wind_disp(world_xy: vec2<f32>, h_vox: f32, time_s: f32) -> vec2<f32> {
     return disp;
 }
 
+// Pendulum hanging vine/willow sway matching `subvoxel_walk.wgsl::svw_vine_base`/`svw_vine_scale`.
+fn sv_vine_disp(world_xyz: vec3<f32>, drop_vox: f32, time_s: f32) -> vec2<f32> {
+    let strength = sv_wind.wind_params.z;
+    if (strength <= 0.0 || drop_vox <= 0.0) {
+        return vec2<f32>(0.0);
+    }
+    let dir = sv_wind.wind_params.xy;
+    let perp = vec2<f32>(-dir.y, dir.x);
+    let k = sv_wind.wind_params.w;
+    let speed = sv_wind.wind_time.x;
+    let pos_m = world_xyz * params.voxel_size;
+    let u = dot(pos_m.xy, dir);
+    let v = dot(pos_m.xy, perp);
+    let phase1 = k * (u - speed * time_s) + 0.50 * sin(0.65 * k * v);
+    let gust1 = 0.5 + 0.5 * sin(phase1);
+    let phase2 = 1.85 * k * (u - 1.15 * speed * time_s) + 1.10 * k * v + 2.3;
+    let gust2 = 0.5 + 0.5 * sin(phase2);
+    let gust = 0.25 + 0.55 * (gust1 * gust1) + 0.20 * gust2;
+    let pend_osc = sin(1.65 * time_s + 0.75 * (pos_m.x * 1.1 - pos_m.y * 0.85));
+    let d_norm = clamp(drop_vox / 6.0, 0.0, 1.5);
+    let pend = d_norm * (0.45 + 0.55 * d_norm);
+    let amp = min(strength * 0.075, 0.85) * pend;
+    var disp = dir * (amp * gust) + perp * (amp * 0.32 * pend_osc);
+    let dlen = length(disp);
+    if (dlen > 0.85) {
+        disp *= 0.85 / dlen;
+    }
+    return disp;
+}
+
 fn sv_est_height_vox(variant: u32) -> f32 {
     if (variant == 1u) {
         return 0.8;
@@ -202,16 +232,29 @@ fn fsr2_input(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (rec.found) {
             let z = dot(rec.p - v.origin, v.fwd);
             depth = in_tuning.near / max(z, 1e-6);
-            let wind_on = rec.subvoxel != 0u && sv_wind.wind_params.z > 0.0;
+            let wind_on = rec.subvoxel != 0u
+                && rec.subvoxel != 12u
+                && rec.subvoxel != 13u
+                && sv_wind.wind_params.z > 0.0;
             if (!still || entity_moved(rec) || wind_on) {
                 var p_prev = prev_world(rec);
                 if (wind_on) {
-                    let h_est = sv_est_height_vox(rec.subvoxel);
-                    let d_cur = sv_wind_disp(rec.p.xy, h_est, sv_wind.wind_time.y);
-                    let d_prev = sv_wind_disp(rec.p.xy, h_est, sv_wind.wind_time.z);
-                    let delta = d_cur - d_prev;
+                    var delta = vec2<f32>(0.0);
+                    var react_cap = 0.40;
+                    if (rec.subvoxel < 12u) {
+                        let h_est = sv_est_height_vox(rec.subvoxel);
+                        let d_cur = sv_wind_disp(rec.p.xy, h_est, sv_wind.wind_time.y);
+                        let d_prev = sv_wind_disp(rec.p.xy, h_est, sv_wind.wind_time.z);
+                        delta = d_cur - d_prev;
+                    } else {
+                        let drop_est = select(2.8, 5.2, rec.subvoxel == 15u);
+                        let d_cur = sv_vine_disp(rec.p, drop_est, sv_wind.wind_time.y);
+                        let d_prev = sv_vine_disp(rec.p, drop_est, sv_wind.wind_time.z);
+                        delta = d_cur - d_prev;
+                        react_cap = 0.45;
+                    }
                     p_prev = vec3<f32>(p_prev.x - delta.x, p_prev.y - delta.y, p_prev.z);
-                    reactive = max(reactive, min(0.40, length(delta) * 2.5));
+                    reactive = max(reactive, min(react_cap, length(delta) * 2.5));
                 }
                 let q = reproject_centered(prev, v.jitter, p_prev);
                 motion = select((q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size), OFF_SCREEN, q.x < 0.0);

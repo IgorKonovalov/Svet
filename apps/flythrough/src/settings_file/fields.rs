@@ -11,7 +11,7 @@ use svet_render::{
     bake::{ReachMode, Slice},
     exposure::Exposure,
     settings::{
-        ApplyClass, DRIFT_CELL_RANGE_M, EntitySunShadow, GRAIN_CELLS_RANGE, Grass,
+        ApplyClass, DRIFT_CELL_RANGE_M, EntitySunShadow, FoliageDetail, GRAIN_CELLS_RANGE, Grass,
         MAX_BLOOM_LEVELS, MissingLight, NormalMode, RenderScale, ViewMode, WaterReflection,
     },
 };
@@ -713,6 +713,16 @@ pub static FIELDS: &[FieldRow] = &[
     )
     .with_flag("--grass")
     .with_menu("grass"),
+    choice_row!(
+        "foliage_detail",
+        Live,
+        &["off", "vines", "rich-vines", "fringes", "rich-dapple"],
+        FoliageDetail::name,
+        FoliageDetail::from_name,
+        foliage_detail
+    )
+    .with_flag("--foliage-detail")
+    .with_menu("foliage detail"),
     float_row!("wind.direction_deg", Live, 0.0, 360.0, wind.direction_deg),
     float_row!("wind.strength", Live, 0.0, 12.0, wind.strength)
         .with_flag("--wind")
