@@ -82,8 +82,8 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
     let src = NotreDameSource::standalone(1);
     let table = materials();
     assert!(
-        table.len() <= 234,
-        "Plan 0222 budget requires <= 234 total rows (got {})",
+        table.len() <= 236,
+        "Plan 0223 budget requires <= 236 total rows (got {})",
         table.len()
     );
     let total_vox_bytes: usize = notre_dame::RAW_PREFAB_ASSETS
@@ -124,7 +124,7 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
     );
     assert_eq!(
         (near_1, clip_1),
-        (0x58da_e0b5_53ad_d805, 0x2bdd_6a07_b3ee_5844),
+        (0xe175_c352_8917_e491, 0x77fc_e940_2684_8e33),
         "pinned near/clip L1..3 hash drifted: near={near_1:#018x}, clip={clip_1:#018x}"
     );
 
@@ -227,9 +227,9 @@ fn one_thread_and_four_thread_carpentry_roof_and_fleche_hashes_match_and_pin() {
     assert_eq!(
         (attic_1, fl_near_1, fl_clip_1),
         (
-            0x8236_7dc5_391e_a350,
+            0x29e6_b016_2ee9_4350,
             0xb41d_6742_e5e7_9b82,
-            0x74bf_c5b3_0f40_47d2
+            0xb6b4_b3ab_1b2b_11a4
         ),
         "pinned super hash drifted: attic={attic_1:#018x}, fl_near={fl_near_1:#018x}, fl_clip={fl_clip_1:#018x}"
     );

@@ -27,10 +27,12 @@ pub mod piers;
 pub mod plan;
 pub mod roof;
 pub mod sacristy;
+pub mod sanctuary;
 pub mod sculptures;
 pub mod shots;
 pub mod towers;
 pub mod tracery;
+pub mod tribunes;
 pub mod vaults;
 
 pub use ashlar::{ROW_NAMES, Rows};
@@ -45,6 +47,7 @@ pub use plan::{
     APSE_CX, APSE_CY, BAYS, BaySpec, BayZone, INTERIOR_LENGTH_VOXELS, NAVE_CLEAR_SPAN,
     NORTH_TOWER_WIDTH, SOUTH_TOWER_WIDTH, centerline_y,
 };
+pub use sanctuary::nave_marble_floor_at;
 pub use sculptures::{PrefabLibrary, RAW_PREFAB_ASSETS, SculptureManifest};
 pub use shots::{SHOT_NAMES, Shot, shot};
 
@@ -646,9 +649,9 @@ mod tests {
         assert_eq!(src.material([-600, 0, PARVIS_Z - 1]), rows.ashlar);
         assert_eq!(src.material([-600, 40, PARVIS_Z]), AIR);
 
-        // Cathedral interior checker floor at `z = -1` and open nave air at `z = 0`.
+        // Cathedral interior black-and-white marble checkerboard floor at `z = -1` and open nave air at `z = 0`.
         let nave_floor = src.material([400, 0, -1]);
-        assert!(nave_floor == rows.ashlar || nave_floor == rows.trim);
+        assert!(nave_floor == rows.marble || nave_floor == rows.marble_black);
         assert_eq!(src.material([400, 0, 0]), AIR);
 
         // Petit Bras (south Seine arm) and Grand Bras (north Seine arm) hold optical liquid water.

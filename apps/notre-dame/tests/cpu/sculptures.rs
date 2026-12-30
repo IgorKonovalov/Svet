@@ -41,11 +41,11 @@ fn vox_prefabs_under_5_mib_shared_arc_reuse_under_16_mib_ram_and_shots_in_air() 
         "total committed .vox prefab bytes ({total_vox_bytes} B) exceeded 5 MiB budget"
     );
 
-    // 2. Material table stays `<= 234` (`<= 256`, `<= MAX_MATERIALS`).
+    // 2. Material table stays `<= 236` (`<= 256`, `<= MAX_MATERIALS`).
     let table = materials();
     assert!(
-        table.len() <= 234 && table.len() <= MAX_MATERIALS,
-        "material count {} exceeds Plan 0222 234-row ceiling",
+        table.len() <= 236 && table.len() <= MAX_MATERIALS,
+        "material count {} exceeds Plan 0223 236-row ceiling",
         table.len()
     );
 
@@ -101,7 +101,7 @@ fn vox_prefabs_under_5_mib_shared_arc_reuse_under_16_mib_ram_and_shots_in_air() 
 
     let runtime_ram = m.library.total_ram_bytes();
     println!(
-        "notre-dame budgets: rows={}/234 (<=256), total_vox_bytes={total_vox_bytes} B (<5 MiB), prefab_ram={runtime_ram} B (<16 MiB)",
+        "notre-dame budgets: rows={}/236 (<=256), total_vox_bytes={total_vox_bytes} B (<5 MiB), prefab_ram={runtime_ram} B (<16 MiB)",
         table.len()
     );
     assert!(

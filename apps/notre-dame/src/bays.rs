@@ -4,6 +4,7 @@
 //! index (`Plan 0177 Phases 2 and 3`, `Plan 0222 Phase 1`).
 
 pub use crate::ashlar::ashlar_skin_at;
+pub use crate::sanctuary::{cathedral_floor_at, nave_marble_floor_at};
 
 use crate::Rows;
 use crate::buttresses::{BUTTRESS_MAX_D, FLYER_INNER_Y, PINNACLE_TOP_Z, flying_buttresses_at};
@@ -28,7 +29,8 @@ use crate::roof::{
     ROOF_CREST_TOP_Z, ROOF_PARAPET_HALF_W, TRANSEPT_PARAPET_HALF_W, WEST_GABLE_STATUE_TOP_Z,
     roof_at,
 };
-use crate::sacristy::{sacristy_at, sacristy_floor_at, sacristy_z_bands};
+use crate::sacristy::{sacristy_at, sacristy_z_bands};
+use crate::tribunes::engaged_colonnettes_at;
 use crate::vaults::{HIGH_EXTRADO_TOP_Z, TRIBUNE_ROOF_TOP_Z, upper_vessel_and_vaults_at};
 use svet_world::{AIR, MaterialId};
 
@@ -119,30 +121,6 @@ pub fn inside_cathedral_footprint(x: i32, y: i32) -> bool {
         return two_dy(x, y).abs() < OUTER_WALL_A_HI + 32;
     }
     apse_two_r(x, y) < OUTER_WALL_A_HI + 32
-}
-
-/// Evaluates the Gothic paved limestone floor (`z in -16..0`) inside the cathedral and Sacristy.
-#[inline]
-pub fn cathedral_floor_at(x: i32, y: i32, z: i32, rows: &Rows) -> Option<MaterialId> {
-    if let Some(m) = sacristy_floor_at(x, y, z, rows) {
-        return Some(m);
-    }
-    if !(-16..0).contains(&z) || !inside_cathedral_footprint(x, y) {
-        return None;
-    }
-    if x < WEST_OUTER_X {
-        return None;
-    }
-    if z < -3 {
-        return Some(rows.plinth);
-    }
-    let u = (x + y).div_euclid(18);
-    let v = (x - y).div_euclid(18);
-    Some(if (u + v) & 1 == 0 {
-        rows.ashlar
-    } else {
-        rows.trim
-    })
 }
 
 /// Evaluates the triangular crocketed Gothic gable pediment crowning the northern
@@ -544,11 +522,20 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
     }
 
     let tdy = two_dy(x, y);
+    let a = tdy.abs();
     let tr = if x >= APSE_CX - pad {
         apse_two_r(x, y)
     } else {
         i32::MAX
     };
+
+    // Continuous 3-shaft engaged pier colonnettes (`z in [176, 486]`, `a in [240, 246)`)
+    // take precedence across boundary pier stations (`296`, `1276`, `1556`, `2126`).
+    if (ARCADE_SPRING_Z..=486 + pad).contains(&z)
+        && let Some(m) = engaged_colonnettes_at(x, a, z, pad, rows)
+    {
+        return Some(m);
+    }
 
     if z < GROUND_STORY_TOP_Z {
         if let Some(m) = west_massif_ground_at(x, y, z, pad, rows) {
@@ -558,7 +545,6 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
             return Some(m);
         }
         if x < CHOIR_END_X {
-            let a = tdy.abs();
             if tdy > 0
                 && let Some(m) = porte_rouge_at(x, y, tdy, z, pad, rows)
             {
@@ -675,7 +661,9 @@ fn straight_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
     };
 
     if near_crossing_pier && a_max >= MAIN_ARCADE_A_LO - p2 && a_min < MAIN_ARCADE_A_HI + 8 + p2 {
-        mask = mask.or(full_ground);
+        mask = mask
+            .or(full_ground)
+            .or(band_mask(GROUND_STORY_TOP_Z, 492 + pad));
     }
     if a_max >= MAIN_ARCADE_A_LO - p2 && a_min < MAIN_ARCADE_A_HI + p2 {
         mask = mask.or(if near_pier {
@@ -692,11 +680,17 @@ fn straight_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
         let tribune_open = matches!(
             bay_u_range,
             Some((u_min, u_max, blen))
-                if !near_pier && u_min > 4 + pad && u_max < blen / 2 - 18 - pad
+                if !near_pier
+                    && u_max < blen / 2 - 24 - pad
+                    && if blen >= 130 {
+                        !(u_min <= 24 + pad && u_max >= 12 - pad)
+                    } else {
+                        u_min > 6 + pad
+                    }
         );
         if tribune_open {
             mask = mask
-                .or(band_mask(GROUND_STORY_TOP_Z, 254 + pad))
+                .or(band_mask(GROUND_STORY_TOP_Z, 260 + pad))
                 .or(band_mask(324 - pad, HIGH_EXTRADO_TOP_Z + pad));
         } else {
             mask = mask.or(clerestory_band);

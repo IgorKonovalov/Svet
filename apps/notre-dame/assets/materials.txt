@@ -1173,10 +1173,17 @@ material nd-choir-oak
   albedo 0.18 0.11 0.06
   roughness 0.66
 
-# Warm white Carrara marble for Nicolas Coustou's high altar Pieta and sanctuary steps.
+# Warm white Carrara marble for Nicolas Coustou's high altar Pieta, open Nave/Crossing/aisle
+# checkerboard diamonds (damier noir et blanc) and Crossing Sanctuary steps.
 material nd-marble
-  albedo 0.88 0.85 0.80
-  roughness 0.30
+  albedo 0.88 0.86 0.82
+  roughness 0.28
+  hardness 640
+  density 2700
+  friction 168
+  restitution 10
+  compressive_strength 2900
+  tensile_strength 220
 
 # Unlit beeswax candle tapers on chandeliers, altar candlesticks and votive racks.
 material nd-wax
@@ -1303,3 +1310,27 @@ material nd-autumn-1
 material nd-autumn-2
   albedo 0.54 0.34 0.10
   roughness 0.78
+
+# Polished Belgian Noir de Mazy black marble for the open diagonal Nave, Crossing and
+# aisle checkerboard paving (damier noir et blanc) and sanctuary step nosings (Plan 0223 Phase 1).
+material nd-marble-black
+  albedo 0.06 0.06 0.07
+  roughness 0.24
+  hardness 650
+  density 2720
+  friction 166
+  restitution 10
+  compressive_strength 2950
+  tensile_strength 220
+
+# Medieval French royal ultramarine polychrome pigment for the gilded Crossing vault
+# medallion boss and 14th-century sculpted Choir Screen (cloture du choeur) reliefs (Plan 0223 Phase 1).
+material nd-polychrome-blue
+  albedo 0.09 0.19 0.52
+  roughness 0.52
+  hardness 620
+  density 2500
+  friction 180
+  restitution 8
+  compressive_strength 2700
+  tensile_strength 200

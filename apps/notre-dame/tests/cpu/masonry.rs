@@ -334,9 +334,9 @@ fn sexpartite_33m_vaults_are_unbroken_with_zero_sky_leaks_and_shots_stand_in_air
     // Mid-cell between transverse/diagonal ribs along central ridge (`x = 366, y = 0`):
     assert_eq!(src.material([366, 0, 659]), AIR);
     assert_eq!(src.material([366, 0, 660]), rows.ashlar);
-    // Double-bay sexpartite keystone boss (`x = 436, y = 0`): carved `rows.trim` rib projects to `z = 654`!
-    assert_eq!(src.material([436, 0, 653]), AIR);
-    assert_eq!(src.material([436, 0, 655]), rows.trim);
+    // Double-bay sexpartite keystone boss (`x = 436, y = 0`): carved `rows.gilt` boss projects to `z = 653`!
+    assert_eq!(src.material([436, 0, 652]), AIR);
+    assert_eq!(src.material([436, 0, 655]), rows.gilt);
     assert_ne!(src.material([436, 0, 664]), AIR);
 
     // 2. Zero sky leaks (`0` air columns from `z = 350` to `z = 690`) across the entire
@@ -1082,4 +1082,218 @@ fn square_jean_xxiii_boxwood_fountain_autumn_trees_memorial_prow_and_haussmann_f
         iron_hits >= 40 && dormer_air >= 10 && chimney_pots >= 12,
         "Haussmann facade missing iron rails ({iron_hits}), dormers ({dormer_air}) or chimney pots ({chimney_pots})"
     );
+}
+
+/// Plan 0223 Phase 1 Done-when (a) and (b):
+/// - (a) Open chair-free central nave floor (`z = -1`, `|y| < 108`) alternates `nd-marble-black`
+///   (`albedo < 0.10`) and `nd-marble` (`albedo > 0.80`) diagonal `14`-voxel diamonds framed by
+///   pale stone border strips along `|y| in [108, 120)` with `0` chair obstructions at `z >= 0`.
+/// - (b) Every Nave and Choir pier station carries 3 continuous engaged colonnette shafts from
+///   `z = 176` to `z = 486` while keeping the `240`-voxel clear span between main arcade pier faces,
+///   paired with 3-order stepped ground-arcade archivolts.
+#[test]
+fn open_marble_checkerboard_and_three_engaged_colonnettes() {
+    let table = notre_dame::materials();
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    let black_mat = table.get(rows.marble_black).expect("nd-marble-black");
+    let white_mat = table.get(rows.marble).expect("nd-marble");
+    let trim_mat = table.get(rows.trim).expect("nd-trim");
+    assert!(
+        black_mat.albedo.iter().all(|&c| c < 0.10),
+        "nd-marble-black albedo {:?} must be < 0.10",
+        black_mat.albedo
+    );
+    assert!(
+        white_mat.albedo.iter().all(|&c| c > 0.80),
+        "nd-marble albedo {:?} must be > 0.80",
+        white_mat.albedo
+    );
+    assert!(trim_mat.albedo[0] >= 0.78);
+
+    let (mut white_tiles, mut black_tiles) = (0usize, 0usize);
+    for x in (300..1270).step_by(3) {
+        for y in (-107..=107).step_by(3) {
+            let m = src.material([x, y, -1]);
+            let expected = if ((x + y).div_euclid(14) + (x - y).div_euclid(14)) & 1 == 0 {
+                white_tiles += 1;
+                rows.marble
+            } else {
+                black_tiles += 1;
+                rows.marble_black
+            };
+            assert_eq!(
+                m, expected,
+                "nave floor at ({x}, {y}, -1) broke 14-voxel diagonal marble checkerboard"
+            );
+            for z in [0, 8, 18, 32] {
+                assert_eq!(
+                    src.material([x, y, z]),
+                    AIR,
+                    "nave chair/floor obstruction found at ({x}, {y}, {z})"
+                );
+            }
+        }
+        for border_y in (-119..=-108).chain(108..120) {
+            let bm = src.material([x, border_y, -1]);
+            assert!(
+                bm == rows.marble || bm == rows.trim,
+                "nave pier-border strip at ({x}, {border_y}, -1) must be pale stone (got {bm})"
+            );
+            assert_eq!(
+                src.material([x, border_y, 0]),
+                AIR,
+                "nave border obstructed at ({x}, {border_y}, 0)"
+            );
+        }
+    }
+    assert!(white_tiles > 8_000 && black_tiles > 8_000);
+    assert_eq!(src.material([500, 180, -1]), rows.marble);
+    assert_eq!(src.material([507, 187, -1]), rows.marble_black);
+
+    for &px in &PIER_XS[1..] {
+        for z in [176, 192, 224, 236, 238, 280, 340, 375, 420, 460, 486] {
+            for shaft_dx in [-7, 0, 7] {
+                let sx = px + shaft_dx;
+                let cy_s = centerline_y(sx);
+                for y_face in [cy_s + 120, cy_s - 121] {
+                    assert_eq!(
+                        src.material([sx, y_face, z]),
+                        rows.trim,
+                        "missing engaged colonnette shaft dx={shaft_dx} at pier x={px}, y={y_face}, z={z}"
+                    );
+                }
+            }
+            for chan_dx in [-4, 4] {
+                let cx = px + chan_dx;
+                let cy_c = centerline_y(cx);
+                for y_face in [cy_c + 120, cy_c - 121] {
+                    assert_eq!(
+                        src.material([cx, y_face, z]),
+                        AIR,
+                        "colonnette channel dx={chan_dx} bridged at pier x={px}, y={y_face}, z={z}"
+                    );
+                }
+            }
+        }
+        let cy = centerline_y(px);
+        for z in [180, 260, 360, 480] {
+            assert_eq!(src.material([px, cy + 119, z]), AIR);
+            assert_eq!(src.material([px, cy - 120, z]), AIR);
+        }
+    }
+
+    assert_eq!(src.material([506, 133, 224]), rows.trim);
+    assert_eq!(src.material([506, 126, 224]), AIR);
+    assert_eq!(src.material([506, 126, 229]), rows.trim);
+    assert_eq!(src.material([506, 123, 229]), AIR);
+    assert_eq!(src.material([506, 123, 234]), rows.trim);
+}
+
+/// Plan 0223 Phase 1 Done-when (c) and (d):
+/// - (c) Tribune bays feature pierced `nd-iron` + `nd-gilt` `garde-corps` railings (`z in [242, 260)`),
+///   circular sub-columns with capitals, overarching pointed hood-arches, `TRANSLUCENT` stained
+///   glass in outer tribune windows, and 12th-century circular rose oculi in crossing-adjacent bays.
+/// - (d) Sexpartite keystone bosses carry `nd-gilt`, and the Crossing medallion boss carries
+///   `nd-polychrome-blue` + `nd-gilt`.
+#[test]
+fn tribune_garde_corps_subcolumns_outer_glass_and_gilded_bosses() {
+    use svet_world::MaterialFlags;
+
+    let table = notre_dame::materials();
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    let (mut rail_iron, mut rail_gilt, mut rail_air) = (0usize, 0usize, 0usize);
+    for x in 493..519 {
+        for z in 242..260 {
+            match src.material([x, 130, z]) {
+                m if m == rows.iron => rail_iron += 1,
+                m if m == rows.gilt => rail_gilt += 1,
+                AIR => rail_air += 1,
+                other => panic!("unexpected garde-corps voxel {other} at ({x}, 130, {z})"),
+            }
+        }
+    }
+    assert!(
+        rail_iron >= 90 && rail_gilt >= 10 && rail_air >= 220,
+        "tribune garde-corps must be pierced iron + gilt (iron={rail_iron}, gilt={rail_gilt}, air={rail_air})"
+    );
+
+    for (du, dy) in [(0, 0), (3, 0), (-3, 0), (0, 3), (0, -3)] {
+        assert!(
+            rows.is_stone(src.material([524 + du, 131 + dy, 280])),
+            "tribune sub-column circular shaft missing at ({du}, {dy})"
+        );
+    }
+    for (du, dy) in [(3, 3), (-3, 3), (3, -3), (-3, -3)] {
+        assert_eq!(
+            src.material([524 + du, 131 + dy, 280]),
+            AIR,
+            "tribune sub-column must be circular, not square, at corner ({du}, {dy})"
+        );
+    }
+    assert_eq!(src.material([524 + 5, 131, 323]), rows.trim);
+    assert_eq!(src.material([524, 131 + 5, 323]), rows.trim);
+
+    assert_eq!(src.material([506, 125, 370]), AIR);
+    assert_eq!(src.material([506, 125, 418]), rows.trim);
+    assert_eq!(src.material([466, 125, 360]), rows.trim);
+
+    for (wx, wy) in [
+        (516, 251),
+        (516, -252),
+        (1735, centerline_y(1735) + 251),
+        (1735, centerline_y(1735) - 252),
+    ] {
+        let mut glass_vox = 0usize;
+        for z in 274..356 {
+            let m = src.material([wx, wy, z]);
+            if table.flags(m).contains(MaterialFlags::TRANSLUCENT) {
+                glass_vox += 1;
+            }
+        }
+        assert!(
+            glass_vox >= 40,
+            "outer tribune window at ({wx}, {wy}) missing TRANSLUCENT stained glass (got {glass_vox})"
+        );
+    }
+
+    for (rx, sign) in [(1206, 1), (1206, -1), (1613, 1)] {
+        let ry_wall = centerline_y(rx) + if sign > 0 { 125 } else { -126 };
+        let ry_spoke = centerline_y(rx) + if sign > 0 { 131 } else { -132 };
+        let ry_petal = centerline_y(rx + 3) + if sign > 0 { 131 } else { -132 };
+        assert_eq!(src.material([rx, ry_wall, 428 + 20]), rows.trim);
+        assert_eq!(src.material([rx, ry_wall, 428 - 20]), rows.trim);
+        assert_eq!(src.material([rx, ry_spoke, 428 + 12]), rows.trim);
+        let petal = src.material([rx + 3, ry_petal, 428 + 12]);
+        assert!(
+            table.flags(petal).contains(MaterialFlags::TRANSLUCENT) || petal == rows.lead_came,
+            "12th-c rose oculus petal at x={rx} must be glazed (got {petal})"
+        );
+    }
+
+    for xm in [156, 436, 716, 996, 1206, 1670, 1898, 2069] {
+        let cy = centerline_y(xm);
+        assert_eq!(src.material([xm, cy, 655]), rows.gilt);
+    }
+    assert_eq!(src.material([APSE_CX, APSE_CY, 655]), rows.gilt);
+    assert_eq!(src.material([CROSSING_MID_X, 0, 655]), rows.gilt);
+    assert_eq!(
+        src.material([CROSSING_MID_X + 7, 0, 655]),
+        rows.polychrome_blue
+    );
+    assert_eq!(src.material([CROSSING_MID_X, 7, 655]), rows.polychrome_blue);
+    assert_eq!(src.material([CROSSING_MID_X + 14, 0, 655]), rows.gilt);
+
+    for coord in [
+        ChunkCoord([7, 0, -1]),
+        ChunkCoord([9, 1, 4]),
+        ChunkCoord([8, 3, 4]),
+        ChunkCoord([18, 1, 6]),
+        ChunkCoord([22, 0, 10]),
+    ] {
+        assert_chunk_column_halo_parity(&src, coord);
+    }
 }

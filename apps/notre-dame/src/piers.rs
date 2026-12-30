@@ -8,6 +8,7 @@ use crate::plan::{
     INTER_ARCADE_A_HI, MAIN_ARCADE_A_HI, MAIN_ARCADE_A_LO, OUTER_AISLE_A_HI, PIER_XS, WEST_INNER_X,
     WEST_MASSIF_END_X,
 };
+use crate::tribunes::{ELEVATION_WALL_A_LO, engaged_colonnettes_at};
 use svet_world::{AIR, MaterialId};
 
 /// Six monocylindrical Apse hemicycle piers (`(two_x, two_y)` in half-voxels at `two_r = 268`,
@@ -138,6 +139,14 @@ pub fn straight_piers_and_aisles_at(
     let sign = if tdy >= 0 { 1 } else { -1 };
     let p2 = 2 * pad;
 
+    // Continuous 3-shaft engaged colonnettes (`z in [176, 236)`) rising from every pier capital
+    // abacus across the `a in [240, 246)` relief zone ahead of the spandrel wall.
+    if z >= ARCADE_SPRING_Z
+        && let Some(m) = engaged_colonnettes_at(x, a, z, pad, rows)
+    {
+        return Some(m);
+    }
+
     // Four clustered Crossing Piers at `x = 1,276` and `x = 1,556`, `two_dy = ±268`, keeping
     // `a >= 240` so the `240`-voxel (`12.00 m`) clear Nave/Choir span stays unbroken.
     for cx in [CROSSING_START_X, CROSSING_END_X] {
@@ -153,7 +162,7 @@ pub fn straight_piers_and_aisles_at(
         }
     }
 
-    // Main arcade pier & pointed arch zone (`240 <= a < 296`).
+    // Main arcade pier & 3-order stepped pointed archivolt zone (`240 <= a < 296`).
     if a >= MAIN_ARCADE_A_LO - p2 && a < MAIN_ARCADE_A_HI + p2 {
         for &px in &PIER_XS {
             if (x - px).abs() <= 16 + pad
@@ -167,9 +176,34 @@ pub fn straight_piers_and_aisles_at(
             let mid = (x_lo + x_hi) / 2;
             let u = (x - mid).abs();
             let half_clear = ((x_hi - x_lo) / 2 - 13).max(16);
-            let arch_z = pointed_arcade_z(u, half_clear, ARCADE_SPRING_Z, ARCADE_CROWN_Z) - pad;
+            let base_arch_z =
+                pointed_arcade_z(u, half_clear, ARCADE_SPRING_Z, ARCADE_CROWN_Z) - pad;
+            // Relief zone (`240 <= a < 246`): projecting outer hood-mold arch label + gallery
+            // floor stringcourse at `a >= 244`, recessed `AIR` elsewhere so the 3 engaged
+            // colonnettes stand proud across `z = 176..486`.
+            if a < ELEVATION_WALL_A_LO - p2 {
+                if a >= MAIN_ARCADE_A_LO + 4 - p2 {
+                    let hood_z = base_arch_z + 10;
+                    if (hood_z..hood_z + 5).contains(&z) || z >= GROUND_STORY_TOP_Z - 4 {
+                        return Some(rows.trim);
+                    }
+                }
+                return Some(AIR);
+            }
+            // Three concentric stepped Gothic archivolt orders across `a in [246, 296)`:
+            let order_step = if (258..278).contains(&a) {
+                0
+            } else if (250..286).contains(&a) {
+                5
+            } else {
+                10
+            };
+            let arch_z = base_arch_z + order_step;
             if z >= arch_z {
-                if z < arch_z + 8 || z >= GROUND_STORY_TOP_Z - 4 {
+                if pad == 0 && order_step > 0 && z == arch_z + 5 {
+                    return Some(rows.soffit_patina);
+                }
+                if z < arch_z + 6 || z >= GROUND_STORY_TOP_Z - 4 {
                     return Some(rows.trim);
                 }
                 return Some(rows.ashlar);
