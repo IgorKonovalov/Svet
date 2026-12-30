@@ -104,9 +104,9 @@ pub enum FoliageDetail {
 
 ### Close triggers
 
-- **Public API changed:** `svet_render::settings::FoliageDetail` on `RenderSettings`
-- **Budget readings:** `docs/nfr.md` §2 `gpu:hit`, `gpu:light` and Rich forms + §3 sub-brick pool occupancy on RTX 3080 Laptop
-- **Tip check:** pending
+- **Public API changed:** `svet_render::settings::FoliageDetail` (`Off`, `Vines`, `RichVines`, `Fringes`, `RichDapple`) on `RenderSettings`; `Frame::set_foliage_materials`
+- **Budget readings:** `docs/nfr.md` §2 `gpu:hit`, `gpu:light` and Rich forms + §3 sub-brick pool occupancy (`+0 B` over `25.84 MiB`, `overflow = 0` in `forest`/`grove`/`ruins`) on RTX 3080 Laptop (`docs/nfr/02-frame-budget.md`, `docs/plans/logs/0174.md`)
+- **Tip check:** exit 0 at `53ddb56a8` (`scripts/lane.sh tip`: 7/7 sole `gate` tests on lavapipe, 23/23 `ci-cheap.mjs`, `cargo doc --no-deps`; plus 8/8 `gpu_outdoor_golden`, `gpu_subvoxel_foliage`, `gpu_subvoxel_grass`, `gpu_shader_portability`, `gpu_settings_rows`, `clippy -D warnings`, `quick` and doctests)
 - **Outstanding `human` phases:** none (Phase 4 done)
 
 ## Followups
