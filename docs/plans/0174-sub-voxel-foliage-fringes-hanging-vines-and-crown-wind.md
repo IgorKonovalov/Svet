@@ -89,7 +89,7 @@ pub enum FoliageDetail {
 | phase | owner | state |
 |---|---|---|
 | 1: 3D sub-voxel canopy leaf fringes and hanging vine/moss strands | dev | done |
-| 2: Coherent tree-crown and hanging-vine wind sway | dev | not started |
+| 2: Coherent tree-crown and hanging-vine wind sway | dev | done |
 | 3: `Rich` sub-brick sun dapple shadows and profile wiring | dev | not started |
 | 4: Owner window on grown woods and overgrown canyon ruins | human | not started |
 | 5: Lavapipe goldens, stillness gates and NFR §2/§3 readings | dev | not started |
@@ -97,6 +97,7 @@ pub enum FoliageDetail {
 ### Notes
 
 - **Phase 1 deviations:** Added `Frame::set_foliage_materials` (`FRAME_PUB_FNS` `75 -> 76` in `crates/svet-render/tests/cpu/surface.rs`), mirroring `Frame::set_grass_materials` so scenes register broad/needle/willow/vine host rows cleanly. Split `with_test_value` helpers from `crates/svet-render/src/settings.rs` into `crates/svet-render/src/settings/test_values.rs` to stay within the `1,200`-line source cap. Defined `FoliageDetail::{Off, Fringes, RichDapple}` up front (`--foliage-detail off|on|fringes|rich-dapple`, `"on"` parsing to `Fringes`) and touched `shaders/{hit,hitrec,mirror,color}.wgsl` plus `frame/{apply,subvoxel}.rs` inside `svet-render` for 3D normal/host/albedo wiring without touching `shade.wgsl` or `frame/{pipelines,encode,compose}.rs`.
+- **Phase 2 notes:** Added `Wind::crown_displacement_vox` and `Wind::vine_displacement_vox` reference methods and CPU unit tests in `crates/svet-render/src/settings/wind.rs`; kept all wind helpers and mid-range `10 cm` foliage shear inside `subvoxel_walk.wgsl` (`walk.wgsl` and `hit.wgsl` unchanged, `walk.wgsl` stays `1,071 < 1,200` lines).
 
 ### Close triggers
 
