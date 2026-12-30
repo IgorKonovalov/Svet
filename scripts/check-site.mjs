@@ -13,13 +13,18 @@
 // Usage: node scripts/check-site.mjs [root]
 // Exit:  0 = clean, 1 = findings printed one per line.
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isSparsePrefixSkipped } from "./check-images.mjs";
 import {
+  buildSiteData,
   CURATED_SHOTS,
   HERO_SHOT_ID,
+  inspectJpeg,
+  OG_CARD_MAX_BYTES,
+  OG_HEIGHT,
+  OG_WIDTH,
   readWebpDimensions,
   SYNC_DOC_INPUTS,
   syncSite,
@@ -556,6 +561,60 @@ function checkThemeTokens(root, findings) {
   }
 }
 
+const siteDataCache = new Map();
+
+function checkGeneratedDrift(root) {
+  const keyPaths = [
+    join(root, "Cargo.toml"),
+    join(root, "crates"),
+    join(root, "docs", "consumer-guide.md"),
+    join(root, "docs", "nfr.md"),
+    join(root, "docs", "images"),
+  ];
+  let key = null;
+  try {
+    key = keyPaths
+      .map((p) => {
+        const rp = realpathSync(p);
+        const st = statSync(rp);
+        return `${rp}:${st.mtimeMs}`;
+      })
+      .join("|");
+  } catch {
+    key = null;
+  }
+  if (!key) return syncSite(root, { checkOnly: true });
+  let data = siteDataCache.get(key);
+  if (!data) {
+    data = buildSiteData(root);
+    siteDataCache.set(key, data);
+  }
+  const drifts = [];
+  const pairs = [
+    ["site/src/generated/engine-meta.json", join(root, "site", "src", "generated", "engine-meta.json"), data.engineMetaText],
+    ["site/public/llms.txt", join(root, "site", "public", "llms.txt"), data.llmsTxt],
+    ["site/public/llms-full.txt", join(root, "site", "public", "llms-full.txt"), data.llmsFullTxt],
+  ];
+  for (const [label, absPath, expected] of pairs) {
+    if (existsSync(absPath) && readFileSync(absPath, "utf8") !== expected) {
+      drifts.push(`${label}: out of date with repo sources (run \`node scripts/sync-site.mjs\`)`);
+    }
+  }
+  const ogCardPath = join(root, "site", "public", "media", "og-card.jpg");
+  if (existsSync(ogCardPath)) {
+    const ogBuf = readFileSync(ogCardPath);
+    const info = inspectJpeg(ogBuf);
+    if (!info.valid) {
+      drifts.push(`site/public/media/og-card.jpg: invalid JPEG (${info.reason})`);
+    } else if (info.width !== OG_WIDTH || info.height !== OG_HEIGHT) {
+      drifts.push(`site/public/media/og-card.jpg: expected ${OG_WIDTH}x${OG_HEIGHT}, got ${info.width}x${info.height}`);
+    } else if (ogBuf.length > OG_CARD_MAX_BYTES) {
+      drifts.push(`site/public/media/og-card.jpg: ${ogBuf.length} bytes exceeds cap ${OG_CARD_MAX_BYTES}`);
+    }
+  }
+  return { ok: drifts.length === 0, drifts };
+}
+
 /** Run all website hygiene checks against `root`. */
 export async function checkSite(root = REPO_ROOT) {
   const t0 = performance.now();
@@ -579,7 +638,7 @@ export async function checkSite(root = REPO_ROOT) {
   checkAppYaml(root, findings);
 
   try {
-    const syncRes = await syncSite(root, { checkOnly: true });
+    const syncRes = await checkGeneratedDrift(root);
     if (!syncRes.ok) {
       findings.push(...syncRes.drifts);
     }

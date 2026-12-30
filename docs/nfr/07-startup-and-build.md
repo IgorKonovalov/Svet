@@ -941,3 +941,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, 16 threads, 30 GiB, `m
 - **`sccache` & backtraces:** `0` non-cacheable compilations across `211` executed `rustc` units;
   `[profile.debugging]` preserves `DW_TAG_formal_parameter` local-variable DWARF; `RUST_BACKTRACE=1`
   preserves `file:line` panic frames.
+- **Sparse `scripts/lane.sh new` checkout & single-track `target/` steady state (`d5a8bb041`):**
+  - Sparse `plan-*` worktree (`git sparse-checkout set --no-cone '/*' '!/docs/plans/done/' '!/docs/reviews/' '!/docs/images/' '!/site/'` after migrating `168` closed logs to `docs/plans/done/logs/`) skips **`491` tracked files (`23,881,588 B`, `23.88 MB` / `22.78 MiB`)**, dropping tracked `docs/` on disk from `26,396,983 B` (`26.40 MB`) to **`3,242,250 B` (`3.24 MB`, `-87.7 %`)** and seeding all `8` unchanged `target/guests/*.wasm` artifacts in `< 10 ms`.
+  - Fresh `lane.sh new` + `lane.sh phase` + `lane.sh tip` cycle on a single-track engine crate (`crates/svet-sim`, compiling `12` workspace packages including `svet-render`, `flythrough`, `svet-editor`, `castle`, `notre-dame`, `svet-tester`, doctests, sole tests and `cargo doc --no-deps`): total `target/` reads **`3.51 GiB` (`3,765,776,183 B`, `3.77 GB` — met `~3–7 GB`, down from `28–43 GB`)** with **`0` `wasmtime`/`cranelift` artifacts** compiled.
+  - `node scripts/ci-cheap.mjs --no-cargo` passes all **`23/23` steps in `2.2 s` (`< 2.5 s` met)** in both full and sparse `plan-*` worktrees.
