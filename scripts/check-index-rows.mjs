@@ -89,7 +89,7 @@
 // replacing it.
 
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, dirname, resolve, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -227,7 +227,8 @@ function markdownFiles(root) {
     const found = [];
     for (const path of out.split("\0")) {
       if (!path || !path.endsWith(".md")) continue;
-      if (inSeededTree(resolve(root, path), root)) continue;
+      const abs = resolve(root, path);
+      if (!existsSync(abs) || inSeededTree(abs, root)) continue;
       found.push(path);
     }
     return { files: found, source: "git" };
