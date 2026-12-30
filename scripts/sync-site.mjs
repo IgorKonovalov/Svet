@@ -197,7 +197,7 @@ export const CURATED_SHOTS = [
   },
 ];
 
-export const HERO_SHOT_ID = "banner";
+export const HERO_SHOT_ID = "fungal-grove";
 
 const INTERACTIVE_VALUE_FLAGS = new Set([
   "--source",
@@ -1250,13 +1250,14 @@ export function buildSiteData(root = REPO_ROOT) {
     };
   };
 
-  const hero = resolveShot({
+  const heroSpec = CURATED_SHOTS.find((s) => s.id === HERO_SHOT_ID) ?? {
     id: HERO_SHOT_ID,
     category: "outdoors",
-    title: "Wide morning panorama over grown woods, conifer spires, valley mist and the far field",
-  });
+    title: "Giant fungal grove & golden god-rays",
+  };
+  const hero = resolveShot(heroSpec);
   const shots = CURATED_SHOTS.map((s) => resolveShot(s));
-  const stagedFiles = [hero.file, ...shots.map((s) => s.file)];
+  const stagedFiles = [...new Set([hero.file, ...shots.map((s) => s.file)])];
 
   const guidePath = join(root, "docs", "consumer-guide.md");
   if (!existsSync(guidePath)) {
