@@ -624,7 +624,7 @@ readings log. The dated sections written before this rule are in the readings lo
 
 ### Notes
 
-Readings: [`logs/0124.md`](../logs/0124.md).
+Readings: [`logs/0124.md`](logs/0124.md).
 
 - Phase 1, names and drift: the face listing is `svet_render::internals::{face_classes,
   list_world_chunk}`; the reading writes its worlds through `svet-world`'s `test-support`

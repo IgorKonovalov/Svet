@@ -260,7 +260,7 @@ Every "expected" is an estimate from the code; the base is Phase 1's reading.
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0065.md`](../logs/0065.md).
+> attempts and resume notes go to [`docs/plans/logs/0065.md`](logs/0065.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

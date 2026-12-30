@@ -1,8 +1,8 @@
 # 0213: Lean lane bootstrap, target budget and sparse docs
 
-> **Status:** approved 2026-12-29
+> **Status:** done 2026-12-30 (live lane caps, unpacked+zlib Linux DWARF -45.7..-65.6%, 16 GiB soft target budget, sparse lane.sh new & closed-log archive)
 > **Created:** 2026-12-29
-> **Milestone:** M7 build and lane infrastructure in [`docs/roadmap.md`](../roadmap.md)
+> **Milestone:** M7 build and lane infrastructure in [`docs/roadmap.md`](../../roadmap.md)
 > **Related ADRs:** ADR-0001, ADR-0010, ADR-0105
 > **Runs:** parallel with all code and Look lanes (touches `scripts/`, `.cargo/config.toml`, `docs/plans/` and `~/Work/LLM_Skills/projects/voxel-engine/`; zero `crates/` or `apps/` edits)
 
@@ -12,7 +12,7 @@ Parallel lanes currently leak disk, I/O and context in four places: `.git/svet-l
 
 ## Context & decision
 
-[`docs/nfr.md`](../nfr.md) §7 and [`docs/nfr/07-startup-and-build.md`](../nfr/07-startup-and-build.md) govern build and gate efficiency on the 16-thread / 30 GB dev laptop (`Kingston SNV3S1000G` NVMe under LUKS + btrfs + `kyber`). Following [`0147`](done/0147-gate-and-test-build-speed.md) and [`0189`](done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), a live multi-lane audit on `2026-12-29` measured `153 GB` across 7 active `plan-*` worktree `target/` trees (`173 GB` free on `/` at `82 %`), `sccache -s` locked at `10 GiB` whenever spawned outside `lane-run.sh`, `50.6 MB` `svet_render` test binaries carrying `26.6 MB` (`52.5 %`) of duplicated `.debug_*` sections across `70+` linked targets, and `154/154` numbered files in `docs/plans/logs/` (`6.81 MB`) belonging to already-closed plans.
+[`docs/nfr.md`](../../nfr.md) §7 and [`docs/nfr/07-startup-and-build.md`](../../nfr/07-startup-and-build.md) govern build and gate efficiency on the 16-thread / 30 GB dev laptop (`Kingston SNV3S1000G` NVMe under LUKS + btrfs + `kyber`). Following [`0147`](0147-gate-and-test-build-speed.md) and [`0189`](0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), a live multi-lane audit on `2026-12-29` measured `153 GB` across 7 active `plan-*` worktree `target/` trees (`173 GB` free on `/` at `82 %`), `sccache -s` locked at `10 GiB` whenever spawned outside `lane-run.sh`, `50.6 MB` `svet_render` test binaries carrying `26.6 MB` (`52.5 %`) of duplicated `.debug_*` sections across `70+` linked targets, and `154/154` numbered files in `docs/plans/logs/` (`6.81 MB`) belonging to already-closed plans.
 
 We sequence the fixes into three phases matching the owner's priority: (1) stop every silent or uncapped script path and derive lane counts dynamically from `git worktree list`; (2) halve linked test binaries on Linux via `-C split-debuginfo=unpacked` (verified cacheable by `sccache 0.21.0` with full `file:line` panic backtraces), default `CARGO_INCREMENTAL=0` inside `.agents/worktrees/*` (`CARGO_INCREMENTAL=1` still honored on demand), and replace toothless `1 h` / `40`-file pruning with `5 min` / newest-2 duplicate pruning plus a **soft `16 GiB` `target/` budget** that tightens duplicate pruning to newest-1 and warns on stderr while honoring explicit overrides (`LANE_TARGET_UNCAPPED=1`, `target/.uncapped`, `LANE_TARGET_BUDGET_GB=<N>`, or `SVET_GATE_OK=1` -> `28 GiB`); and (3) add `scripts/lane.sh new` (sparse-checkout for `plan-*` code lanes, automatic `link.sh` wiring, `target/guests/*.wasm` seeding), archive closed logs into `docs/plans/done/logs/`, and make `check-doc-links.mjs` git-index-aware so the `935` inbound links from live docs into `done/` resolve cleanly in sparse worktrees.
 
@@ -105,17 +105,24 @@ LANE_TARGET_BUDGET_GB=${LANE_TARGET_BUDGET_GB:-$([ "${SVET_GATE_OK:-0}" = 1 ] &&
 
 | phase | owner | state |
 |---|---|---|
-| 1: Live lane-count banner, capped `tip` docs, `20 GiB` `sccache` config and race-free trash | dev | not started |
-| 2: Unpacked Linux DWARF, worktree `CARGO_INCREMENTAL=0` and soft `target/` budget with opt-out | dev | not started |
-| 3: `scripts/lane.sh new` sparse bootstrap, closed-log archiving and conditional pre-lane drift check | dev | not started |
+| 1: Live lane-count banner, capped `tip` docs, `20 GiB` `sccache` config and race-free trash | dev | done (rig note: `sccache 0.21.0` config uses `[cache.disk]` `size = 21474836480` since top-level `cache_size` is rejected by `sccache`) |
+| 2: Unpacked Linux DWARF, worktree `CARGO_INCREMENTAL=0` and soft `target/` budget with opt-out | dev | done (owner ruling: added `-C link-arg=-Wl,--compress-debug-sections=zlib` alongside `-C split-debuginfo=unpacked` so skeleton `.debug_line`/`.debug_ranges` compress `-45.7..-65.6 %` with full `RUST_BACKTRACE=1` `file:line`) |
+| 3: `scripts/lane.sh new` sparse bootstrap, closed-log archiving and conditional pre-lane drift check | dev | done (migrated `168` closed/finished logs to `docs/plans/done/logs/`; also guarded repo-disk reads in `shoot-images.test.mjs` and `sync-site.test.mjs` so `ci-cheap.mjs --no-cargo` passes all `23/23` steps in sparse `plan-*` worktrees) |
 
 ### Notes
+
+- Phase 1: `sccache 0.21.0` rejects top-level `cache_size = "20G"` (`unknown field cache_size`); writing `[cache.disk]` `size = 21474836480` in `${XDG_CONFIG_HOME:-$HOME/.config}/sccache/config` achieves the required `Max cache size 20 GiB` daemon report. Also updated `hooks/orchestrate-scripts.test.mjs` in `LLM_Skills` alongside `hooks.test.mjs` so `node --test "hooks/*.test.mjs"` covers live `git worktree list` counting, `live/IDLE` exclusion, `.git/svet-lane-count` deletion, and concurrent `archive-live.sh --remove` trash preservation.
+- Phase 2: Under `[profile.dev]` `debug = "line-tables-only"`, bare `-C split-debuginfo=unpacked` left `16.5 MB` of uncompressed skeleton `.debug_line`/`.debug_ranges` in `svet_render` (`59.03 -> 44.72 MB`, `-24.2 %`). Per owner ruling, added `"-C", "link-arg=-Wl,--compress-debug-sections=zlib"` identically in `.cargo/config.toml` and `lane-run.sh` (`zstd` rejected because libstd `backtrace` drops `file:line` on `ELFCOMPRESS_ZSTD`), achieving `-65.6 %` on `svet_world` (`20.11 -> 6.92 MB`), `-45.7 %` on `svet_render` (`59.03 -> 32.05 MB`), and `-48.7 %` on `flythrough::cpu` (`108.19 -> 55.54 MB`) with `0` non-cacheable `sccache` compilations and full `RUST_BACKTRACE=1` `file:line` frames. Also matched `rustc`'s unprefixed `<crate>-<hash>.*.dwo` sidecar naming for `lib<crate>-<hash>.rlib` units in `lane-run.sh` `prune()`.
+- Phase 3: Migrated all `168` closed/finished logs (`162` `NNNN.md` + `6` `chore-*.md`/`wobble-spike.md` per owner ruling) from `docs/plans/logs/` to `docs/plans/done/logs/` (`0` broken links across `3,675` checked links). Also taught `scripts/check-index-rows.mjs`, `scripts/shoot-images.test.mjs` and `scripts/sync-site.test.mjs` (run inside `ci-cheap.mjs --no-cargo`) to handle sparse-skipped paths (`git archive HEAD` materializes temp fixtures so all seeded/API self-tests stay active), memoized `buildSiteData` across identical realpath/mtime inputs in `scripts/check-site.mjs` (`ci-cheap.mjs --no-cargo` runs `23/23` steps in `2.2 s < 2.5 s`), and stripped subshell parentheses in `block-uncapped-build.js` when tokenizing `--no-cargo`/`--list`.
 
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `docs/nfr.md` §7 / `docs/nfr/07-startup-and-build.md` (Linux debug test binary size before/after `-C split-debuginfo=unpacked`, sparse `lane.sh new` checked-out file/MB delta, and `lane.sh phase` + `lane.sh tip` `target/` GiB on Ryzen 9 5900HS)
-- **Tip check:** `exit 0 at <sha>`
+- **Budget readings:** `docs/nfr.md` §7 / `docs/nfr/07-startup-and-build.md` on Ryzen 9 5900HS (`30 GiB`, Linux `x86_64`, `mold` + `clang`, `sccache 0.21.0` at `20 GiB`):
+  - Linked Linux debug test binary shrink (`-C split-debuginfo=unpacked` + `-Wl,--compress-debug-sections=zlib`, `0` non-cacheable `sccache` compilations, `RUST_BACKTRACE=1` `file:line` & `[profile.debugging]` preserved): `svet_world` **`20.11 -> 6.92 MB` (`-65.6 %`)**, `svet_render` **`59.03 -> 32.05 MB` (`-45.7 %`)**, `flythrough::cpu` **`108.19 -> 55.54 MB` (`-48.7 %`, met `>= 40 %`)**.
+  - Sparse `scripts/lane.sh new` worktree checkout: skips **`491` tracked files (`23.88 MB` / `22.78 MiB`)**, dropping tracked `docs/` on disk from `26.40 MB` to **`3.24 MB` (`-87.7 %`)**, and seeds all `8` unchanged `target/guests/*.wasm` files.
+  - Fresh single-track `lane.sh new` + `lane.sh phase` + `lane.sh tip` cycle (`crates/svet-sim`): steady-state `target/` **`3.51 GiB` (`3.77 GB`, met `~3–7 GB`)** with **`0` `wasmtime`/`cranelift` Cargo jobs**, and `ci-cheap.mjs --no-cargo` **`2.2 s` (`< 2.5 s` met)** across all `23/23` steps.
+- **Tip check:** `tip check exit 0 at 94ae0e329` (`scripts/lane.sh tip` + `cargo deny check`)
 - **Outstanding `human` phases:** none
 
 ## Followups

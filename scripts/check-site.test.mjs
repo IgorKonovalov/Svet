@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,8 +10,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isSparsePrefixSkipped } from "./check-images.mjs";
 import { checkSite, MAX_ASTRO_LINES, REPO_ROOT } from "./check-site.mjs";
 
 /** Build an isolated copy of the tracked site config & sources while symlinking Rust/docs. */
@@ -18,6 +21,31 @@ function makeSiteFixture() {
   const dir = mkdtempSync(join(tmpdir(), "svet-check-site-"));
   symlinkSync(join(REPO_ROOT, "Cargo.toml"), join(dir, "Cargo.toml"));
   symlinkSync(join(REPO_ROOT, "crates"), join(dir, "crates"));
+  const sparse =
+    isSparsePrefixSkipped(REPO_ROOT, "site/") ||
+    isSparsePrefixSkipped(REPO_ROOT, "docs/images/") ||
+    !existsSync(join(REPO_ROOT, "site", "package.json")) ||
+    !existsSync(join(REPO_ROOT, "docs", "images", "shots.json"));
+  if (sparse) {
+    mkdirSync(join(dir, "docs"), { recursive: true });
+    for (const doc of ["consumer-guide.md", "nfr.md"]) {
+      symlinkSync(join(REPO_ROOT, "docs", doc), join(dir, "docs", doc));
+    }
+    const ex = spawnSync(
+      "bash",
+      [
+        "-c",
+        'git -C "$1" archive --format=tar HEAD -- .do docs/images site | tar -xf - -C "$2"',
+        "_",
+        REPO_ROOT,
+        dir,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(ex.status, 0, ex.stderr);
+    rmSync(join(dir, "site", "src", "generated"), { recursive: true, force: true });
+    return dir;
+  }
   symlinkSync(join(REPO_ROOT, "docs"), join(dir, "docs"));
   cpSync(join(REPO_ROOT, ".do"), join(dir, ".do"), { recursive: true });
   mkdirSync(join(dir, "site", "public"), { recursive: true });

@@ -32,6 +32,7 @@ import {
   verdict,
 } from "./shoot-images.mjs";
 import { exclusiveLock, LOCK } from "./rehearse-window.mjs";
+import { isSparsePrefixSkipped } from "./check-images.mjs";
 
 const SCRIPT = path.join(ROOT, "scripts/shoot-images.mjs");
 /** The exclusive lock prefix on this machine: the harness helper where it exists, else flock. */
@@ -62,7 +63,11 @@ const FIXTURE = {
   frozen: { "light/old.png": "kept" },
 };
 
-test("the committed manifest parses and validates", () => {
+test("the committed manifest parses and validates", (t) => {
+  if (isSparsePrefixSkipped(ROOT, "docs/images/")) {
+    t.skip("docs/images/ is sparse-skipped in this worktree");
+    return;
+  }
   const m = readManifest(path.join(ROOT, MANIFEST));
   assert.deepEqual(validate(m), []);
   for (const [id, e] of Object.entries(m.shots)) {
@@ -74,7 +79,11 @@ test("the committed manifest parses and validates", () => {
   }
 });
 
-test("the manifest names every image file under docs/images, as an entry or frozen", () => {
+test("the manifest names every image file under docs/images, as an entry or frozen", (t) => {
+  if (isSparsePrefixSkipped(ROOT, "docs/images/")) {
+    t.skip("docs/images/ is sparse-skipped in this worktree");
+    return;
+  }
   const m = readManifest(path.join(ROOT, MANIFEST));
   const named = new Set([
     ...Object.values(m.shots).filter((e) => e.kind !== "take").map((e) => e.file),

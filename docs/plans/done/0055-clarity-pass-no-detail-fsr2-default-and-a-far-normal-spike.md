@@ -353,7 +353,7 @@ six-variant session, and no slow-pan verdict is owed anywhere.
 > resume notes go to the plan's readings log, `docs/plans/logs/0055.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings: [`logs/0055.md`](../logs/0055.md).
+Readings: [`logs/0055.md`](logs/0055.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

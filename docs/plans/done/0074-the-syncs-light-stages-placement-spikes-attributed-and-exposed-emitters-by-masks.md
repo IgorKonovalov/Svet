@@ -17,7 +17,7 @@
 > (accepted, deferred by reading): its worker-side emissive samples are this plan's route if
 > Phase 3's in-place scan falls short, not its mechanism. No new ADR (see Decision).
 > **Source:** [Plan 0070](0070-the-sync-off-the-frame-slot-words-packed-on-the-workers.md)'s
-> Phases 5 and 6 ([`docs/plans/logs/0070.md`](../logs/0070.md)) and the backlog entry "The sync's
+> Phases 5 and 6 ([`docs/plans/logs/0070.md`](logs/0070.md)) and the backlog entry "The sync's
 > `light_note` stage and the windowed glide's light walks".
 > **Starts after:** the owner's go. It runs as a lane **beside Plan 0058** (owner, 2026-11-13);
 > "Beside Plan 0058" below names the files the two lanes share and how they stay apart.
@@ -421,7 +421,7 @@ a miss names `alloc`).
 > resume notes go to the plan's readings log, `docs/plans/logs/0074.md`, and this section links
 > it once it exists.
 
-Readings: [`docs/plans/logs/0074.md`](../logs/0074.md).
+Readings: [`docs/plans/logs/0074.md`](logs/0074.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

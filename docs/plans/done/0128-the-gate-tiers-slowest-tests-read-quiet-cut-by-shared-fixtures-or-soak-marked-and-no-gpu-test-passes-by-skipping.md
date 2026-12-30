@@ -243,7 +243,7 @@ Phases 2 and 6, quiet, on the dev box, by `test-times.mjs`.
 
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to [the readings log](../logs/0128.md).
+> Written by `dev`. Readings and resume notes go to [the readings log](logs/0128.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

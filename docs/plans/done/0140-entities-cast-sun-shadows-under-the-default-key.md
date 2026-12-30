@@ -256,7 +256,7 @@ a `reading` test. Lines are counted at the close by `scripts/loc.mjs`.
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> lists and resume notes go to [`docs/plans/logs/0140.md`](../logs/0140.md).
+> lists and resume notes go to [`docs/plans/logs/0140.md`](logs/0140.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { PUBLISHED_CRATES, parseCargoToml } from "./check-publish-hygiene.mjs";
+import { isSparsePrefixSkipped } from "./check-images.mjs";
 import {
   buildSiteData,
   generateMinimalJpeg,
@@ -28,11 +29,36 @@ import {
   syncSite,
 } from "./sync-site.mjs";
 
+const repoHasSparseSiteOrImages = () =>
+  isSparsePrefixSkipped(REPO_ROOT, "site/") ||
+  isSparsePrefixSkipped(REPO_ROOT, "docs/images/") ||
+  !existsSync(join(REPO_ROOT, "docs", "images", "shots.json"));
+
 /** Create an isolated temp repo root symlinking read-only repo inputs and fresh `site/`. */
 function makeIsolatedRoot() {
   const dir = mkdtempSync(join(tmpdir(), "svet-sync-site-"));
   symlinkSync(join(REPO_ROOT, "Cargo.toml"), join(dir, "Cargo.toml"));
   symlinkSync(join(REPO_ROOT, "crates"), join(dir, "crates"));
+  if (repoHasSparseSiteOrImages()) {
+    mkdirSync(join(dir, "docs"), { recursive: true });
+    for (const doc of ["consumer-guide.md", "nfr.md"]) {
+      symlinkSync(join(REPO_ROOT, "docs", doc), join(dir, "docs", doc));
+    }
+    mkdirSync(join(dir, "site"), { recursive: true });
+    const ex = spawnSync(
+      "bash",
+      [
+        "-c",
+        'git -C "$1" archive --format=tar HEAD -- docs/images site/package.json | tar -xf - -C "$2"',
+        "_",
+        REPO_ROOT,
+        dir,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(ex.status, 0, ex.stderr);
+    return dir;
+  }
   symlinkSync(join(REPO_ROOT, "docs"), join(dir, "docs"));
   mkdirSync(join(dir, "site"), { recursive: true });
   // Link package.json / node_modules if present so sharp path is exercised when installed.
@@ -49,8 +75,10 @@ test("buildSiteData matches Cargo.toml version and extracts non-empty API for al
   const rootToml = parseCargoToml(readFileSync(join(REPO_ROOT, "Cargo.toml"), "utf8"));
   const expectedVersion = rootToml["workspace.package"].version;
 
-  const data = buildSiteData(REPO_ROOT);
-  assert.equal(data.engineMeta.version, expectedVersion);
+  const tempRoot = repoHasSparseSiteOrImages() ? makeIsolatedRoot() : null;
+  try {
+    const data = buildSiteData(tempRoot ?? REPO_ROOT);
+    assert.equal(data.engineMeta.version, expectedVersion);
   assert.equal(data.engineMeta.version, "0.103.0");
   assert.equal(data.engineMeta.crates.length, PUBLISHED_CRATES.length);
 
@@ -139,8 +167,11 @@ test("buildSiteData matches Cargo.toml version and extracts non-empty API for al
   assert.ok(nfr.richFrame.length >= 4, "expected >= 4 Rich frame rows");
   assert.ok(nfr.memory.length >= 3, "expected >= 3 Memory rows");
   assert.ok(nfr.edits.length >= 8, "expected >= 8 Edits standings");
-  assert.ok(nfr.openMisses.length >= 2, "expected non-empty openMisses");
-  assert.match(nfr.portableVramNote, /ADR-0136\)\./);
+    assert.ok(nfr.openMisses.length >= 2, "expected non-empty openMisses");
+    assert.match(nfr.portableVramNote, /ADR-0136\)\./);
+  } finally {
+    if (tempRoot) rmSync(tempRoot, { recursive: true, force: true });
+  }
 });
 
 test("parseNfrStandings is deterministic and fails loudly on missing or emptied tables", () => {

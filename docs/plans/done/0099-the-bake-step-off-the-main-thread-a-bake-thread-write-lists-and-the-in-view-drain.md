@@ -526,7 +526,7 @@ later unless question 6 is answered (a).
 ## Amended 2026-11-25 (architect, code reading of the RENOIR's ring-1 landing)
 
 Read against `1f2960bf` and Phase 1's 64 timelines (`live/p1d/`); the long form, with the lines
-and the arithmetic, is in [`logs/0099.md`](../logs/0099.md), "Architect's code reading". Where this
+and the arithmetic, is in [`logs/0099.md`](logs/0099.md), "Architect's code reading". Where this
 section differs from a phase's text it wins. **Phase 2 builds what it was going to build.**
 
 **What ring 1 waits on: the submit's sample cap, and nothing else.** On the drained RENOIR at the
@@ -621,7 +621,7 @@ already read over Portable's 33.3 ms line while a dig is held. (d) **Leave it:**
 
 Read against `30f6b7ea`: `SampleCost` (`bake/budget.rs`), the cap (`open_step`), `open_digs`,
 `JobLoop::plan_rounds`, and Phase 2b's timelines (`live/p2bd/`). The long form is in
-[`logs/0099.md`](../logs/0099.md), "Architect's ruling on Phase 2b". Where this section differs
+[`logs/0099.md`](logs/0099.md), "Architect's ruling on Phase 2b". Where this section differs
 from the text above it wins. Most of Phase 2b's adapter readings were taken loaded (1.4 to 42).
 
 **1. The estimate's split: accepted as built, with its limits.** The slope kept and the level
@@ -759,7 +759,7 @@ Read against `b13311a2`: `SampleCost` (`bake/budget.rs`), `JobLoop::collect` and
 (`bake/job_loop.rs`), the cap and `read_stats` (`bake/queue/step.rs`), `take_boxes`,
 `open_digs`, `open_pushed`, `open_now` (`bake/queue/digs.rs`), and Phase 2c's quiet timelines
 (`live/p2cd/`). The long form, with the lines, the per-dig table and the fits, is in
-[`logs/0099.md`](../logs/0099.md), "Architect's ruling on Phase 2c's stop". Where this section
+[`logs/0099.md`](logs/0099.md), "Architect's ruling on Phase 2c's stop". Where this section
 differs from the text above it wins. Nothing was built or run; the fits are the architect's,
 over the rows the rig already prints.
 
@@ -914,7 +914,7 @@ Read against `243c1f2b`: `bake.wgsl` (`bake_round`), `emissive.wgsl` (`candidate
 `read_stats` (`bake/queue/step.rs`), `open_digs` (`bake/queue/digs.rs`), `bake/held.rs`, the
 Portable profile (`settings.rs`), and Phase 2d's timelines and summaries (`live/p2dd/`,
 `live/p2d-{B,A}.txt`). The long form, with the per-dig ratios, is in
-[`logs/0099.md`](../logs/0099.md), "Architect's ruling on Phase 2d's stop". Where this section
+[`logs/0099.md`](logs/0099.md), "Architect's ruling on Phase 2d's stop". Where this section
 differs from the text above it wins. Nothing was built or run. **This is the third pricing fix
 to miss its bar, so this ruling builds no fourth price: it reads why a price cannot hold this
 bar, and puts a bound where the prediction was.**
@@ -3014,7 +3014,7 @@ keeping fade length"; the other four: "agreed on other recommended".
 > resume notes go to the plan's readings log, `docs/plans/logs/0099.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings, gate counts and attempts: [`logs/0099.md`](../logs/0099.md).
+Readings, gate counts and attempts: [`logs/0099.md`](logs/0099.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

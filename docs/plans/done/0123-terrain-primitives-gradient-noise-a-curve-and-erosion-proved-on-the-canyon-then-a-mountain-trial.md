@@ -159,33 +159,33 @@ flowchart LR
 ### Phase 1: Gradient noise in 2D, and the hills drawn both ways (walking skeleton)
 - **Owner skill:** dev
 - **What:** `svet_world::noise::GradientNoise::sample2` (Q16 gradient, `MAX_SLOPE`, `corners2`/`interpolate2`), the new crate `apps/terrain` with `fbm2` and the relief example, the noise bench.
-- **Done when:** done (35c1d53e): `gradient_noise_is_pinned`, `the_gradient_is_the_derivative`, `no_crease_at_the_lattice`, `the_value_and_slope_stay_in_bounds`, `the_relief_draws_the_hills`. The text as written is in [the readings log](../logs/0123.md#part-as-phases-1-to-4c-as-written-moved-at-the-part-review-2026-12-05).
+- **Done when:** done (35c1d53e): `gradient_noise_is_pinned`, `the_gradient_is_the_derivative`, `no_crease_at_the_lattice`, `the_value_and_slope_stay_in_bounds`, `the_relief_draws_the_hills`. The text as written is in [the readings log](logs/0123.md#part-as-phases-1-to-4c-as-written-moved-at-the-part-review-2026-12-05).
 
 ### Phase 2: 3D gradient noise and the curve
 - **Owner skill:** dev
 - **What:** `GradientNoise::sample3` and `svet_world::curve::Curve` (linear or monotone cubic, optional repeat, `eval` with its slope, exact `range`); the relief example's `--curve`.
-- **Done when:** done (2f6330e5): the 3D pin and derivative tests and the six curve tests (knots, no overshoot, slope, repeat, range, pin). The text as written is in [the readings log](../logs/0123.md#part-as-phases-1-to-4c-as-written-moved-at-the-part-review-2026-12-05).
+- **Done when:** done (2f6330e5): the 3D pin and derivative tests and the six curve tests (knots, no overshoot, slope, repeat, range, pin). The text as written is in [the readings log](logs/0123.md#part-as-phases-1-to-4c-as-written-moved-at-the-part-review-2026-12-05).
 
 ### Phase 3: fBm, warp and the erosion filter in `apps/terrain` (exploration)
 - **Owner skill:** dev
 - **What:** slope-damped `fbm2`, `warp2`, the erosion filter implemented clean-room from runevision's published description, `ColumnBound`; the cost pass and the same-batch ratio (bar 4x).
-- **Done when:** done (8a8e76bc, c757e7dd): `erosion_is_pinned`, `erosion_stays_in_its_band`, `the_erosion_gradient_is_the_derivative`, `the_bound_brackets_every_column`; ratio 2.37 to 3.56 after the cost pass. The text as written is in [the readings log](../logs/0123.md#part-as-phases-1-to-4c-as-written-moved-at-the-part-review-2026-12-05).
+- **Done when:** done (8a8e76bc, c757e7dd): `erosion_is_pinned`, `erosion_stays_in_its_band`, `the_erosion_gradient_is_the_derivative`, `the_bound_brackets_every_column`; ratio 2.37 to 3.56 after the cost pass. The text as written is in [the readings log](logs/0123.md#part-as-phases-1-to-4c-as-written-moved-at-the-part-review-2026-12-05).
 
 ### Phase 4: The canyon on the primitives, as an opt-in shape (exploration)
 - **Owner skill:** dev
 - **What:** `CanyonShape::Eroded` beside `Terraced` behind `--canyon`, rotated octaves, the thread-local pivot store. Both shapes left at Phase 6.
-- **Done when:** done (67a65a54); its tests went with the shapes at Phase 6. The text as written is in [the readings log](../logs/0123.md#part-as-phases-1-to-4c-as-written-moved-at-the-part-review-2026-12-05).
+- **Done when:** done (67a65a54); its tests went with the shapes at Phase 6. The text as written is in [the readings log](logs/0123.md#part-as-phases-1-to-4c-as-written-moved-at-the-part-review-2026-12-05).
 
 ### Phase 4b: Variety by column tweaks (superseded by Phase 4c, 2026-12-04)
 - **Owner skill:** dev
 - **What:** not built; superseded by Phase 4c (owner, question 8). Its per-seed bed table
-  lives on in 4c; its text is in [the readings log](../logs/0123.md#phase-4b-as-written-paused-2026-12-04).
+  lives on in 4c; its text is in [the readings log](logs/0123.md#phase-4b-as-written-paused-2026-12-04).
 - **Done when:** nothing to do.
 
 ### Phase 4c: The carved canyon: a simulated basin the columns sample (exploration)
 - **Owner skill:** dev
 - **What:** `terrain::basin` (ADR-0110): an integer heightfield over a bounded 2 km square at 2 m cells, eroded once per seed, shared read-only; the canyon samples it warped, adds two fine octaves and takes its bed rows. The owner picked it at Phase 5.
-- **Done when:** done (f8fc277e, c5fe0dcb): `the_basin_is_pinned` (4 racing builders), `every_cell_drains`, `the_basin_is_bounded`, `a_column_stays_in_its_cells_band`, the order, lake and ruin tests over it; seed 1 builds in 1.1 s, so no cache. The text as written is in [the readings log](../logs/0123.md#part-as-phases-1-to-4c-as-written-moved-at-the-part-review-2026-12-05).
+- **Done when:** done (f8fc277e, c5fe0dcb): `the_basin_is_pinned` (4 racing builders), `every_cell_drains`, `the_basin_is_bounded`, `a_column_stays_in_its_cells_band`, the order, lake and ruin tests over it; seed 1 builds in 1.1 s, so no cache. The text as written is in [the readings log](logs/0123.md#part-as-phases-1-to-4c-as-written-moved-at-the-part-review-2026-12-05).
 
 ### Phase 5: The owner's canyon window
 - **Owner skill:** human
@@ -363,7 +363,7 @@ and `svet_world::curve::{Curve, CurveKind}`; their doc comments are the source.
 
 Part B's arithmetic at 1.5 km (the massif's slope, the bound's band of 6.8 to 8.2 chunk
 layers, what each far field shows, the five-level table) is in the readings log,
-["Part B's arithmetic at 1.5 km"](../logs/0123.md#part-bs-arithmetic-at-15-km): guesses until
+["Part B's arithmetic at 1.5 km"](logs/0123.md#part-bs-arithmetic-at-15-km): guesses until
 Phase 7 reads them.
 
 ## Risks & open questions
@@ -463,18 +463,18 @@ readings log.
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0123.md`](../logs/0123.md).
+> attempts and resume notes go to [`docs/plans/logs/0123.md`](logs/0123.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: gradient noise in 2D, the hills both ways | dev | done; deviations: `MAX_SLOPE` 6.73x the value range (plan: about 5.2x); the relief test's oracle wording read as "faces away" ([log](../logs/0123.md#phase-1-gradient-noise-in-2d-and-the-hills-drawn-both-ways)) | 35c1d53e |
-| 2: 3D noise and the curve | dev | done; deviations: the tangent limiter is Fritsch-Carlson's `[0, 3]^2` square, not the circle; held ends have zero tangents; a repeating curve's knots span under its period and a wrap segment joins the last knot to the first's image; no 3D slope constant; the test run narrowed to svet-world's lib and terrain ([log](../logs/0123.md#phase-2-3d-gradient-noise-and-the-curve)) | 2f6330e5 |
-| 3: fBm, warp, erosion, the bound | dev | done; deviations: the filter's open constants chosen and the post's fade target, stacked fading, normalized and straight gullies, gully weight, rounding and ridge map left out; direction and fade read per pivot; no octave rotation; the bound takes `Curve::range`, not the curve's largest slope; the timing reading is the example's `--time`; cost pass (amended): pivots held per cell, `i64` weights, then the finest erosion octave dropped (ratio 4.004 to 4.008, then 2.37 and 3.56, loaded) ([log](../logs/0123.md#phase-3-the-cost-pass-and-the-ratio-amended-2026-12-04)) | c757e7dd |
-| 4: the canyon's eroded shape | dev | done; deviations: done-when 1's far-cell bar unmet for `Eroded` (61 / 25 / 14 far cells at levels 1 to 3, terrace trenches on the channel floor) and kept a printed reading (Notes); the banner reads `ruins, eroded` (done-when 6 greps it), not `canyon eroded`, under the 9-row cap; `riser_pairs` counts pairs on different terraces; per-shape far-field box and overgrowth extent; files outside the list: `flythrough/src/cli/outdoor.rs` (the flag beside `--source`), `ruins/tests/overgrowth.rs`, `terrain/src/lib.rs`; bar 2.79x; the overgrown residency read loaded ([log](../logs/0123.md#phase-4-the-eroded-canyon-2026-12-04)) | 67a65a54 |
+| 1: gradient noise in 2D, the hills both ways | dev | done; deviations: `MAX_SLOPE` 6.73x the value range (plan: about 5.2x); the relief test's oracle wording read as "faces away" ([log](logs/0123.md#phase-1-gradient-noise-in-2d-and-the-hills-drawn-both-ways)) | 35c1d53e |
+| 2: 3D noise and the curve | dev | done; deviations: the tangent limiter is Fritsch-Carlson's `[0, 3]^2` square, not the circle; held ends have zero tangents; a repeating curve's knots span under its period and a wrap segment joins the last knot to the first's image; no 3D slope constant; the test run narrowed to svet-world's lib and terrain ([log](logs/0123.md#phase-2-3d-gradient-noise-and-the-curve)) | 2f6330e5 |
+| 3: fBm, warp, erosion, the bound | dev | done; deviations: the filter's open constants chosen and the post's fade target, stacked fading, normalized and straight gullies, gully weight, rounding and ridge map left out; direction and fade read per pivot; no octave rotation; the bound takes `Curve::range`, not the curve's largest slope; the timing reading is the example's `--time`; cost pass (amended): pivots held per cell, `i64` weights, then the finest erosion octave dropped (ratio 4.004 to 4.008, then 2.37 and 3.56, loaded) ([log](logs/0123.md#phase-3-the-cost-pass-and-the-ratio-amended-2026-12-04)) | c757e7dd |
+| 4: the canyon's eroded shape | dev | done; deviations: done-when 1's far-cell bar unmet for `Eroded` (61 / 25 / 14 far cells at levels 1 to 3, terrace trenches on the channel floor) and kept a printed reading (Notes); the banner reads `ruins, eroded` (done-when 6 greps it), not `canyon eroded`, under the 9-row cap; `riser_pairs` counts pairs on different terraces; per-shape far-field box and overgrowth extent; files outside the list: `flythrough/src/cli/outdoor.rs` (the flag beside `--source`), `ruins/tests/overgrowth.rs`, `terrain/src/lib.rs`; bar 2.79x; the overgrown residency read loaded ([log](logs/0123.md#phase-4-the-eroded-canyon-2026-12-04)) | 67a65a54 |
 | 4b: variety by column tweaks | dev | superseded by 4c (owner, 12-04), not built | |
-| 4c: the carved canyon (owner's yes 12-04) | dev | done; seed 1's build 1,116 ms median (loaded), no cache; carved 0.92x terraced a chunk; far cells 14 / 0 / 0 printed; deviations: Q8 build heights, a FIFO-bucket flood, routing every 4th pass, the bed sharpening in the column, test basins 256 and 512 cells in ruins; files outside the list: `ruins/src/overgrowth.rs`, `flythrough/src/cli/mod.rs`, the far-field harness; the prototype's flood bug and the retune ([log](../logs/0123.md#phase-4c-the-carved-canyon-2026-12-04)) | f8fc277e, c5fe0dcb |
-| 5: the owner's canyon window | human | first window 2026-12-04: `eroded` over `terraced`, more variety asked ([log](../logs/0123.md#phase-5-the-first-canyon-window-and-the-variety-amendment-2026-12-04)); re-runs after 4c; second window 2026-12-04 on `carved`: "so much better", depth, beds, start-up, fill and the air view acceptable; found a flat lid on the plateau (the bed sharpening) ([log](../logs/0123.md#phase-5-the-second-canyon-window-carved-2026-12-04)); the fix accepted and carved picked, "go 123" 12-05 ([log](../logs/0123.md#phase-5-the-verdict-carried-forward-2026-12-05)) | 564ba7bb |
-| 6: the canyon picks, Part A's merge | dev | done; main merged first (25664f77, then d5925442 as 50c4c07f); carved the only shape, `Terraced`, `Eroded`, `--canyon` and `value_fbm2` deleted, net -299 code and -217 test lines; far-cell bar asserted (0 far, 0 exempt); deviations: the far-field harness generates a chunk's margin around its box (11 face cells read far without it); the relief's value-noise arm and `--noise` went with `value_fbm2`; fixtures re-aimed; files outside the list: `apps/flythrough/src/{cli/mod,cli/outdoor,cli/parse,setup}.rs`, `apps/ruins/src/{lib,sites,preview}.rs`, `apps/ruins/examples/preview.rs`, `apps/terrain/{src/fbm,src/lib,src/relief,examples/relief,tests/relief}.rs`, `docs/development.md`, `scripts/budgets.json` (the `apps/terrain` entry) ([log](../logs/0123.md#phase-6-the-canyon-picks-as-defaults-and-part-as-merge-2026-12-05)) | dd0f2800 (wip), committed with this row |
+| 4c: the carved canyon (owner's yes 12-04) | dev | done; seed 1's build 1,116 ms median (loaded), no cache; carved 0.92x terraced a chunk; far cells 14 / 0 / 0 printed; deviations: Q8 build heights, a FIFO-bucket flood, routing every 4th pass, the bed sharpening in the column, test basins 256 and 512 cells in ruins; files outside the list: `ruins/src/overgrowth.rs`, `flythrough/src/cli/mod.rs`, the far-field harness; the prototype's flood bug and the retune ([log](logs/0123.md#phase-4c-the-carved-canyon-2026-12-04)) | f8fc277e, c5fe0dcb |
+| 5: the owner's canyon window | human | first window 2026-12-04: `eroded` over `terraced`, more variety asked ([log](logs/0123.md#phase-5-the-first-canyon-window-and-the-variety-amendment-2026-12-04)); re-runs after 4c; second window 2026-12-04 on `carved`: "so much better", depth, beds, start-up, fill and the air view acceptable; found a flat lid on the plateau (the bed sharpening) ([log](logs/0123.md#phase-5-the-second-canyon-window-carved-2026-12-04)); the fix accepted and carved picked, "go 123" 12-05 ([log](logs/0123.md#phase-5-the-verdict-carried-forward-2026-12-05)) | 564ba7bb |
+| 6: the canyon picks, Part A's merge | dev | done; main merged first (25664f77, then d5925442 as 50c4c07f); carved the only shape, `Terraced`, `Eroded`, `--canyon` and `value_fbm2` deleted, net -299 code and -217 test lines; far-cell bar asserted (0 far, 0 exempt); deviations: the far-field harness generates a chunk's margin around its box (11 face cells read far without it); the relief's value-noise arm and `--noise` went with `value_fbm2`; fixtures re-aimed; files outside the list: `apps/flythrough/src/{cli/mod,cli/outdoor,cli/parse,setup}.rs`, `apps/ruins/src/{lib,sites,preview}.rs`, `apps/ruins/examples/preview.rs`, `apps/terrain/{src/fbm,src/lib,src/relief,examples/relief,tests/relief}.rs`, `docs/development.md`, `scripts/budgets.json` (the `apps/terrain` entry) ([log](logs/0123.md#phase-6-the-canyon-picks-as-defaults-and-part-as-merge-2026-12-05)) | dd0f2800 (wip), committed with this row |
 | 7: the mountain source | dev | not built; moved to the mountains' plan at the close | |
 | 8: the owner's mountain window | human | not run; moved to the mountains' plan at the close | |
 | 8b: the mountains seen whole, five levels (amended 12-02) | human | not run; moved to the far-range plan at the close | |

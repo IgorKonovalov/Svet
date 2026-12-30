@@ -123,7 +123,7 @@ runs):**
 ## 64-spider locomotion fix and `O(active)` sleeping-prop physics ([Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md), 2026-12-25)
 
 Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS uncapped `4683 MHz`, RTX 3080 Laptop 8 GB,
-exclusive perf lock, `13f92267` / `16a6316c`, 2026-12-25; [`docs/plans/logs/0191.md`](../plans/logs/0191.md)):
+exclusive perf lock, `13f92267` / `16a6316c`, 2026-12-25; [`docs/plans/logs/0191.md`](../plans/done/logs/0191.md)):
 
 - **64 showcase spiders (`--source showcase --headless --render 1920x1080 --frames 1200 --adapter
   NVIDIA --entities 64 --entities-walk on`, load `9.29 -> 9.57`):** lock-free `AtomicU64`
@@ -139,7 +139,7 @@ exclusive perf lock, `13f92267` / `16a6316c`, 2026-12-25; [`docs/plans/logs/0191
 
 `cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
 uncapped `3589–3681 MHz`, CPU `93 C`, exclusive perf lock, 1-min load `14.67 -> 7.80` loaded:
-indicative, commit `13880005`; [`docs/plans/logs/0184.md`](../plans/logs/0184.md)):
+indicative, commit `13880005`; [`docs/plans/logs/0184.md`](../plans/done/logs/0184.md)):
 
 - `step_64_active_buoyant` (`8 x 8 = 64` active colliding tilted `8^3` `600 kg/m^3` wooden crates
   straddling `z = 32` waterplane with sub-octant Archimedes buoyancy, anisotropic Morison drag,
@@ -156,7 +156,7 @@ indicative, commit `13880005`; [`docs/plans/logs/0184.md`](../plans/logs/0184.md
 
 `cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
 uncapped `3294–4237 MHz`, CPU `96 -> 86 C`, exclusive perf lock, 1-min load `7.62 -> 4.30`
-loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/logs/0195.md)):
+loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/done/logs/0195.md)):
 
 - `step_64_active_colliding` (`64` active colliding `8^3` bodies, non-fracturing): median
   **`1.3443 ms`** (`[1.3430, 1.3458] ms`, **met** `<= 1.50 ms`; **`1.2890 ms`** `[1.2860, 1.2922] ms`
@@ -177,7 +177,7 @@ loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/log
 uncapped `4245 -> 3518 MHz`, CPU `92 -> 85 C`, exclusive perf lock, 1-min load `3.06 -> 2.44`
 loaded: indicative, commit `1b1690a79`, Plan 0197 Phase 5; final sparse body caps `MAX_BODY_AXIS = 720`,
 `MAX_BODY_BRICKS = 3072`, `MAX_BODY_SOLID_VOXELS = 1_572_864`, `SupportSettings::DEFAULT.max_region = 8192`
-at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
+at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/done/logs/0197.md)):
 
 - `step_64_active_colliding` (`64` active colliding `8^3` bodies, non-crushing): median
   **`1.3330 ms`** (`[1.3296, 1.3370] ms`, **met** `<= 1.50 ms` with `11.1 %` headroom; `0`
@@ -194,7 +194,7 @@ at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
 `cargo bench -p svet-physics --bench step -- 'step_64_active_colliding|step_128_sleeping'` on ROG
 Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped `4043 -> 4042 MHz`, CPU `90 -> 93 C`, exclusive
 perf lock, 1-min load `7.93 -> 7.37` loaded: indicative, Plan 0205 Phase 5 over `cdc2cb1e4`;
-[`docs/plans/logs/0205.md`](../plans/logs/0205.md)):
+[`docs/plans/logs/0205.md`](../plans/done/logs/0205.md)):
 
 - `step_64_active_colliding` (`64` active colliding `8^3` bodies with series-hardness restitution,
   Hertzian compressive-yield clamping and awake slenderness buckle guard): median **`1.4904 ms`**

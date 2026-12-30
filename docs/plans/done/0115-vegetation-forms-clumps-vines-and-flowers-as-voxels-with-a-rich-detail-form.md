@@ -212,7 +212,7 @@ loaded): vines reach 16 and anchor 16, a 32-voxel margin, a hills halo of about 
 voxels, and the halo alone is 7x. `order_check` around `MOUTH` reads 17.9 to 21.5 s against
 about 2 s (soak-marked), `every_vine_hangs_from_a_lip` 3.2 s against under 2 s, and the vined
 residency run did not reach idle in 20 minutes against 82.1 s bare
-([readings log](../logs/0115.md), Phase 2). The owner picked the engine fix over shorter vines or
+([readings log](logs/0115.md), Phase 2). The owner picked the engine fix over shorter vines or
 accepting the reading: a plan on the decoration pass's own cost (`docs/backlog.md`, "The
 decoration pass's own cost") lands first. This plan resumes at Phase 3 after it merges, and
 its first step re-reads Phase 2's two time bars, the generation ratio and the vined residency
@@ -253,12 +253,12 @@ to idle on that engine; `order_check` leaves the soak mark when it reads under 1
 
 | date | who | phase | what |
 |---|---|---|---|
-| 2026-12-08 | architect, taken on the recommendation, orchestrator | 4b (new) | The vines' anchor search (17 ms of a 37 ms vined surface chunk, 12.3 M calls for 0 anchors) is sought from declared sites; same voxels, no bar loosened, no scope change. Reasoning in the [readings log](../logs/0115.md). |
+| 2026-12-08 | architect, taken on the recommendation, orchestrator | 4b (new) | The vines' anchor search (17 ms of a 37 ms vined surface chunk, 12.3 M calls for 0 anchors) is sought from declared sites; same voxels, no bar loosened, no scope change. Reasoning in the [readings log](logs/0115.md). |
 
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0115.md`](../logs/0115.md).
+> attempts and resume notes go to [`docs/plans/logs/0115.md`](logs/0115.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

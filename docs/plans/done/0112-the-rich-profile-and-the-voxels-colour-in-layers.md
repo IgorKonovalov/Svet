@@ -318,12 +318,12 @@ after it read them.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](../logs/0112.md); quiet re-read owed | d6307cf0 |
-| 2: layer 1, the speckle | dev | done (exploration); readings in [`logs/0112.md`](../logs/0112.md) | 90c9352d |
-| 3: layer 2, the drift and the AO ramp arm | dev | done (exploration); readings in [`logs/0112.md`](../logs/0112.md); done-when 1's row-mean clause unmet as stated | 18e76044 |
-| 4: layer 3, the grain | dev | done (exploration); readings in [`logs/0112.md`](../logs/0112.md); the still-vein reading drew no grain; a fix pass before Phase 5 (Notes) | d67b2a54; fix 2044283f |
+| 1: the rich profile, its budget lines and the mode row | dev | done; readings in [`logs/0112.md`](logs/0112.md); quiet re-read owed | d6307cf0 |
+| 2: layer 1, the speckle | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md) | 90c9352d |
+| 3: layer 2, the drift and the AO ramp arm | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); done-when 1's row-mean clause unmet as stated | 18e76044 |
+| 4: layer 3, the grain | dev | done (exploration); readings in [`logs/0112.md`](logs/0112.md); the still-vein reading drew no grain; a fix pass before Phase 5 (Notes) | d67b2a54; fix 2044283f |
 | 5: the owner's window | human | done 2026-12-01 (`live/session5.log`); the picks in the 2026-12-01 amendment | d303e125 |
-| 6: the picks as tests | dev | done: Step 1 (the picks as defaults) 7d034a84; Step 1b (the owner's look) 7b13f212; Step 2 (the grain off at Rich, the goldens, the cost table); readings in [`logs/0112.md`](../logs/0112.md); Phase 1's quiet re-read and the quiet timing owed (Notes) | 7d034a84; committed with this row |
+| 6: the picks as tests | dev | done: Step 1 (the picks as defaults) 7d034a84; Step 1b (the owner's look) 7b13f212; Step 2 (the grain off at Rich, the goldens, the cost table); readings in [`logs/0112.md`](logs/0112.md); Phase 1's quiet re-read and the quiet timing owed (Notes) | 7d034a84; committed with this row |
 
 ### Notes
 

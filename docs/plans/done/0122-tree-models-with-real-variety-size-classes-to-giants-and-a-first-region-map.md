@@ -494,7 +494,7 @@ and a clip chunk is 64 cells; the radii and cells are guesses Phase 7 picks):
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0122.md`](../logs/0122.md).
+> attempts and resume notes go to [`docs/plans/logs/0122.md`](logs/0122.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

@@ -229,7 +229,7 @@ light, not the eye.
 ## Owner answers (2026-12-05)
 
 The chore attributed all three to `6e4cfba7` and restated two
-([its log](../plans/logs/chore-soak-forest.md)). The third, the fresh hole, failed at the one
+([its log](../plans/done/logs/chore-soak-forest.md)). The third, the fresh hole, failed at the one
 pose its step-2 criteria picked. The owner's answers:
 
 - **The fresh hole: the architect sets the rules its pose is chosen by**, in place of (b), a
@@ -244,7 +244,7 @@ Route 3 (Plan 0131's tip check) still waits on the test going green.
 ## The architect's ruling (2026-12-15)
 
 The rules picked no pose on today's tree: no eye reads the reference landing inside D+3 to
-D+5. The ruling is in [chore-soak-green's log](../plans/logs/chore-soak-green.md), "The fresh
+D+5. The ruling is in [chore-soak-green's log](../plans/done/logs/chore-soak-green.md), "The fresh
 hole: the architect's ruling":
 
 - **F5 leaves the frame.** The reference landing is another run's figure, not an input of the

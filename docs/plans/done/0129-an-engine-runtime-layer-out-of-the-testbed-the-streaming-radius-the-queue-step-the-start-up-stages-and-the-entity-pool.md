@@ -212,7 +212,7 @@ run-to-run spread. The lavapipe radius fix changes what headless lavapipe runs r
 
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0129.md`](../logs/0129.md).
+> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0129.md`](logs/0129.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

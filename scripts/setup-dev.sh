@@ -58,6 +58,8 @@ if [ -z "$channel" ]; then
   exit 1
 fi
 
+sccache_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/sccache/config"
+
 if [ "$dry_run" = 1 ]; then
   echo "setup-dev: dry run on $platform; nothing is installed"
   echo "  rust     $channel (rust-toolchain.toml) components: $components; target $WASM_TARGET"
@@ -65,7 +67,13 @@ if [ "$dry_run" = 1 ]; then
     read -r pkg ver _ flags <<<"$t"
     echo "  cargo    $pkg =$ver  cargo install --locked --version =$ver${flags:+ $flags} $pkg"
   done
+  echo "  sccache  20 GiB disk cache config at $sccache_cfg (when missing)"
 else
+  if [ ! -f "$sccache_cfg" ]; then
+    mkdir -p "$(dirname "$sccache_cfg")"
+    printf '[cache.disk]\nsize = 21474836480\n' >"$sccache_cfg"
+    echo "setup-dev: wrote 20 GiB sccache config to $sccache_cfg"
+  fi
   command -v rustup >/dev/null || {
     echo "setup-dev: rustup is not on PATH; install it from https://rustup.rs and run again" >&2
     exit 1

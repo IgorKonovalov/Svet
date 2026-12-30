@@ -363,7 +363,7 @@ slow frame: 539 at 11.2 s, wall 108.4 ms: acquire 0.1, update 0.3, poll 2.1 (41 
 > resume notes go to the plan's readings log, `docs/plans/logs/0111.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings: [`logs/0111.md`](../logs/0111.md).
+Readings: [`logs/0111.md`](logs/0111.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
@@ -408,7 +408,7 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 
 ## Amended 2026-11-27 (architect, Phase 5)
 
-Read from Phases 1 to 4 ([logs/0111.md](../logs/0111.md)), the raw window folders
+Read from Phases 1 to 4 ([logs/0111.md](logs/0111.md)), the raw window folders
 (`live/owner-notes/2026-11-27-0111-p3/`, outside the repo) and the tree at `48b68ed6`
 (`crates/svet-render/src/bake/queue/shadow.rs`, `frame/baked.rs`, `frame/bake_thread.rs`,
 `bake/link.rs`, `bake/writes.rs`, `gpu_world/window.rs`, `gpu_world/slot.rs`,
@@ -730,7 +730,7 @@ merged tree first (the plan's risk, unchanged).
 
 ## Amended 2026-11-27 (architect, 6a's bars)
 
-Read from the Phase 6a section of [logs/0111.md](../logs/0111.md), the diff `b8d74e5b..1795738b`
+Read from the Phase 6a section of [logs/0111.md](logs/0111.md), the diff `b8d74e5b..1795738b`
 and the tree at `1795738b` (`crates/svet-render/src/bake/queue/shadow.rs`,
 `gpu_world/columns.rs`, `gpu_world/window.rs`, `gpu_world/mod.rs`, `gpu_world/lights.rs`,
 `gpu_world/slot.rs`, `frame/baked.rs`). No run was made for this reading.
@@ -900,7 +900,7 @@ says "against 6a's tip" it means the tip it stacks on (6a', or 6a'' if run).
 
 ## Amended 2026-11-27 (architect, 6a''s reading)
 
-Read from the Phase 6a' section of [logs/0111.md](../logs/0111.md) and the tree at `0c7d353b`
+Read from the Phase 6a' section of [logs/0111.md](logs/0111.md) and the tree at `0c7d353b`
 (`crates/svet-render/src/gpu_world/mod.rs` `sync_into`, `window.rs` `reconcile_window` and
 `StageClock`, `stage.rs` `flush_table` and `write_table_run`, `columns.rs` `flush`,
 `apps/flythrough/src/run/slow_frames.rs`). No run was made for this reading.
@@ -1014,7 +1014,7 @@ the tip it stacks on. The window's figures stay Phase 7's.
 
 ## Amended 2026-11-28 (architect, 6c's picks)
 
-Read from the Phase 6b section of [logs/0111.md](../logs/0111.md) (its tables under `live/p6b/`,
+Read from the Phase 6b section of [logs/0111.md](logs/0111.md) (its tables under `live/p6b/`,
 outside the repo), ADR-0056's Outcome, the fly-through's `cli/parse.rs`, `setup.rs`
 (`start_streaming`), `run/loading/pre_roll.rs` and `gpu_world/mod.rs` (`MirrorConfig::new`) at
 `0c7d353b`. No run was made for this reading. The owner's standing answer (Phase 5, question 4)
@@ -1162,7 +1162,7 @@ settings, and the revert is one commit. 6d proceeds; the owner's morning word ma
 
 ## Amended 2026-11-28 (architect, 6d's stop rule)
 
-Read from the Phase 6d section of [logs/0111.md](../logs/0111.md) and the runs' own `log.txt` under
+Read from the Phase 6d section of [logs/0111.md](logs/0111.md) and the runs' own `log.txt` under
 `live/p6d/A/` (outside the repo), the rig `live/p6d-run.sh`, `git diff --stat 0c7d353b fa3fe4a8
 -- '*.wgsl'`, `run/loading.rs` (the `entity pipelines built` mark) and the start-up notes of
 [Plan 0103](0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md)'s and
@@ -1254,7 +1254,7 @@ residency cost, which read +3 to +9 % in every warm run, on the span and on the 
 
 ## Amended 2026-11-28 (architect, 6e's count)
 
-Read from the Phase 6e section of [logs/0111.md](../logs/0111.md), the count run's own lines
+Read from the Phase 6e section of [logs/0111.md](logs/0111.md), the count run's own lines
 (`live/p6e/count/c1/log.txt`, outside the repo: every `slow frame:` line beside the `bake queue`
 and `bake queue step` lines printed every 60 frames) and the tree at `57796c25`
 (`crates/svet-render/src/bake/writes.rs`, `bake/store.rs`, `bake/link.rs`, `bake/summary.rs`,
@@ -1379,7 +1379,7 @@ and Implementation-log row merge onto plan-0111 after 6e' lands (two appended se
 
 ## Amended 2026-11-28 (architect, 6e''s backlog bar)
 
-Read from the Phase 6e' section of [logs/0111.md](../logs/0111.md) (the count and Hold A, six runs)
+Read from the Phase 6e' section of [logs/0111.md](logs/0111.md) (the count and Hold A, six runs)
 and the tree at `5301e227` (`crates/svet-render/src/bake/writes.rs` `Lists::apply`,
 `bake/queue/digs.rs` `advance_fades`, `bake/link.rs`). No run was made for this ruling. The
 owner is asleep; question 6 below is restated with the reading.

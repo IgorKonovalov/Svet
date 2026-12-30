@@ -113,7 +113,7 @@ protocol above. Other benches keep default-flag paired readings unless their pla
   - Turning + direct delay: **0.8863 ms** (`886.26 us`, `[879.08, 895.86]`) vs `1 251.1 us`
     (`-28.0% / 1.41x faster`; under 1.0 ms proposal).
   - An uncapped quiet-box re-read is owed once the 3.30 GHz CPU cap is lifted. Full figures:
-    [Plan 0150's readings log](../plans/logs/0150.md).
+    [Plan 0150's readings log](../plans/done/logs/0150.md).
 - **Post-`v0.100.0` uncapped 32-voice HRTF mixer reading (`fdafa4f8`, 2026-12-25):** `cargo bench
   -p svet-audio --bench mixer -- --quick "32 HRTF voices"`, default release build, ROG Zephyrus G15
   GA503QS, AMD Ryzen 9 5900HS **uncapped** (exclusive perf lock, 1-minute load `2.37 -> 2.42`, CPU
@@ -132,7 +132,7 @@ protocol above. Other benches keep default-flag paired readings unless their pla
   svet-audio --bench mixer -- "weather:|32 HRTF voices.*turning"`, release build, ROG Zephyrus G15
   GA503QS, AMD Ryzen 9 5900HS **uncapped** (exclusive perf lock, 1-minute load `7.82 -> 3.83`, CPU
   `89 -> 84 C`, `3861 -> 3387 MHz`; `live/p5-audio-bench.log`,
-  [`docs/plans/logs/0182.md`](../plans/logs/0182.md)):
+  [`docs/plans/logs/0182.md`](../plans/done/logs/0182.md)):
   - `weather: one 256-frame block, idle`: **`0.00075 ms`** (`747.15 ns`, 95 % CI
     `[746.09, 748.29] ns`; exact `0.0` output).
   - `weather: one 256-frame block, full storm + drips + 2 overlapping thunders` (layered stereo

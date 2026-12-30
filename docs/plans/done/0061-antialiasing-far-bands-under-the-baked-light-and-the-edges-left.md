@@ -42,7 +42,7 @@
 > resolution and weights as a pick), the Budgets, and ADR-0049 (proposed, edited in place: the
 > weight rule). Phase 2 still starts only after Plan 0060 merges into main.
 
-*The finding* ([the readings log](../logs/0061.md), Phase 1, RTX, loaded, indicative). Under `baked`,
+*The finding* ([the readings log](logs/0061.md), Phase 1, RTX, loaded, indicative). Under `baked`,
 `[2, 6]` moves the far crops' energy just over 10 % against far normal off (native far wall
 −10.6 %, FSR 2 dome −10.0 %); `[1, 2]` stays under. With the light passes at full resolution the
 three far-normal arms read the same to the printed digit, so the far normal changes no light value:
@@ -58,7 +58,7 @@ pixels at a direction change carry 97.4 % of the distance from `R`, and the edge
 penalises ADR-0049's read by construction (hence `R` normal in Phase 3); and lavapipe at 384 x 216
 does not reproduce the energy move (it does reproduce `T`'s rise).
 
-*The cost of full-resolution light, read* ([the readings log](../logs/0061.md), "Full-resolution
+*The cost of full-resolution light, read* ([the readings log](logs/0061.md), "Full-resolution
 light cost": the hall, the baked defaults, FSR 2 at 1.5, `[2, 6]`, 600 frames, 3 alternated runs,
 quiet; RTX at 2530 x 1378, Radeon RENOIR at 1280 x 720). It replaces the draft's guess of +6 to
 +10 ms RTX.
@@ -640,7 +640,7 @@ The owner, 2026-11-10, to the open questions above:
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: Which aliasing it is, under the baked light | dev | readings in; stop rule 3 met (done-when 3), answered by the owner's amendment; see [the readings log](../logs/0061.md) | e79620f |
+| 1: Which aliasing it is, under the baked light | dev | readings in; stop rule 3 met (done-when 3), answered by the owner's amendment; see [the readings log](logs/0061.md) | e79620f |
 | 2: The store read by the far normal and the filters weighed by face (ADR-0049), behind two toggles | dev | code, staircase reading and gate in; done-whens 5 and 6 (strip and cost readings) landed with Phase 3's commit, see the readings log | c327f6a |
 | 3: The matrix with the read, the edges left, and the window's runner | dev | half-light matrix, FSR 2 at 1, the pick's pan and yaw read; the full-light, jitter 8 and sharpen 0.25 arms and the level's arms not run (see Notes) | f4989a9 |
 | 4: The owner's window | human | done by the owner, 2026-11-11 (`live/session61.sh`): (a) `normal`, (b) `[2, 6]`, (g) half with face weights, (e) FSR 2 at 1 as a setting, not the default; words in the readings log | c3fce0e |

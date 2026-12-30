@@ -14,7 +14,7 @@
 > is untouched (owner, the verdict's item 5).
 > **Source:** [Plan 0051](0051-steady-light-spike-converge-and-freeze-and-a-world-space-emissive-cache.md)'s
 > Phase 4 verdict (owner, 2026-11-04) and its close review's Followups; the readings in
-> [`logs/0051.md`](../logs/0051.md); [`LIGHT-FEEDBACK.md`](../../references/LIGHT-FEEDBACK.md), "What the owner
+> [`logs/0051.md`](logs/0051.md); [`LIGHT-FEEDBACK.md`](../../references/LIGHT-FEEDBACK.md), "What the owner
 > wants".
 > **Starts after:** Plan 0051's close (v0.41.0, on main). Runs beside
 > [Plan 0056](0056-aliasing-spike-what-moves-on-the-final-image.md)'s lane, which is read-only
@@ -1783,14 +1783,14 @@ Open at draft: the "go".
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: The open questions, read | dev | done: code at 1a4d8c9; stop rule read stop; Plan 0056's class: light ([log](../logs/0057.md)) | edee79b |
-| 2: The table is the only emissive store, and the default | dev | done: code at d940f32; done-when 7 a reading (amended f107977, test 84f5c60); 9's predictions not met on the patch's scale-1 `sv`, the hall's native drift and the patch's misses; 10 not met (`Lighting::sampler` kept) ([log](../logs/0057.md)) | b9b9b3b |
-| 3: The world-space guard | dev | done; done-when 5's predictions not met (gradient 0.092 / 0.053 ms RTX against 0.017; 4 still reopens at the patch) ([log](../logs/0057.md)) | 64a6598 |
-| 4: The dug hole and the creases, read on the table, then fixed where read | dev | done: Part 1 verdicts (hole: build; creases: Part 3 not built, done-whens 4 and 7 unwritten; still hall: class 2; census: the claim; reopens: the dark capped cell); Parts 1b, 2, 2b built, deviations in the log (the guard window's event and counter, pixel samples at face points, the preload's band-ordered fill, slab stamps, fill and probes in the light dispatch, idle in place of the trickle, the idle skip, the done slab re-read within r0, r0 32 from the sweep); not met: 2 and 15's off arms on the box, 14 and 16 on the level (two 4096-sample references agree within 10 % on 0.08 to 0.66 of cells), 15 on the level (S90 271), 11's vein share 0.00019 ([log](../logs/0057.md)) | 4de5c4e |
-| 5: The lamp-bounce channel | dev | done, committed before Phase 4's row (the orchestrator's order); deviations: the moving lamp carried per probe (`MOVED_BIT`), the window sets the schedule only, `Lighting::default()` keeps `lamp_bounce` off (the fly-through on), side 8 from the reach of 64; done-when 5's timers unread on lavapipe; 8 not met (the still composite moves, bounce on and off alike) ([log](../logs/0057.md)) | 12a9178 |
-| 6: The owner's window, with digs | human | done; verdict in the log; direction questioned ([log](../logs/0057.md)) | a23b73d |
-| 7: The grain, the young cells and the table | dev | done; size 2^22, probes 16; not met: done-when 4's level bars at the vein, done-when 5's first frame ([log](../logs/0057.md)) | 131de41 |
-| 8: The owner's second window | human | run; words on (b), (c), (e), (f); none on (a), (d), (g), (h); (i) the owner moves the direction to a look-first bake and closes this plan as it stands ([log](../logs/0057.md)) | committed with this row |
+| 1: The open questions, read | dev | done: code at 1a4d8c9; stop rule read stop; Plan 0056's class: light ([log](logs/0057.md)) | edee79b |
+| 2: The table is the only emissive store, and the default | dev | done: code at d940f32; done-when 7 a reading (amended f107977, test 84f5c60); 9's predictions not met on the patch's scale-1 `sv`, the hall's native drift and the patch's misses; 10 not met (`Lighting::sampler` kept) ([log](logs/0057.md)) | b9b9b3b |
+| 3: The world-space guard | dev | done; done-when 5's predictions not met (gradient 0.092 / 0.053 ms RTX against 0.017; 4 still reopens at the patch) ([log](logs/0057.md)) | 64a6598 |
+| 4: The dug hole and the creases, read on the table, then fixed where read | dev | done: Part 1 verdicts (hole: build; creases: Part 3 not built, done-whens 4 and 7 unwritten; still hall: class 2; census: the claim; reopens: the dark capped cell); Parts 1b, 2, 2b built, deviations in the log (the guard window's event and counter, pixel samples at face points, the preload's band-ordered fill, slab stamps, fill and probes in the light dispatch, idle in place of the trickle, the idle skip, the done slab re-read within r0, r0 32 from the sweep); not met: 2 and 15's off arms on the box, 14 and 16 on the level (two 4096-sample references agree within 10 % on 0.08 to 0.66 of cells), 15 on the level (S90 271), 11's vein share 0.00019 ([log](logs/0057.md)) | 4de5c4e |
+| 5: The lamp-bounce channel | dev | done, committed before Phase 4's row (the orchestrator's order); deviations: the moving lamp carried per probe (`MOVED_BIT`), the window sets the schedule only, `Lighting::default()` keeps `lamp_bounce` off (the fly-through on), side 8 from the reach of 64; done-when 5's timers unread on lavapipe; 8 not met (the still composite moves, bounce on and off alike) ([log](logs/0057.md)) | 12a9178 |
+| 6: The owner's window, with digs | human | done; verdict in the log; direction questioned ([log](logs/0057.md)) | a23b73d |
+| 7: The grain, the young cells and the table | dev | done; size 2^22, probes 16; not met: done-when 4's level bars at the vein, done-when 5's first frame ([log](logs/0057.md)) | 131de41 |
+| 8: The owner's second window | human | run; words on (b), (c), (e), (f); none on (a), (d), (g), (h); (i) the owner moves the direction to a look-first bake and closes this plan as it stands ([log](logs/0057.md)) | committed with this row |
 
 ### Notes
 
@@ -1842,7 +1842,7 @@ each. Empty is fine.)_
 - Phase 7: done-when 8: Radeon lighting is over the 6.0 ms line walking, in the base too; the walk's slice frames are not read on their own; the light pass's excess reads within the runs' spread, on loaded runs.
 - Phase 7: the vein's `B` presses (78 to 87 carves) stay over `MAX_EDITS` and clear the whole table; the hall's no longer do.
 - Phase 7: `castle_gate_golden` fails its RSS bar on a cold Mesa shader cache (also on the tree before this phase) and passes warm.
-- Fix pass (review major, a cell past a hole dropped out of its own blend): `fix(render): plan 0057, the blend's centre takes no lookup`; the test writes the hole through `write_buffer` ([log](../logs/0057.md)).
+- Fix pass (review major, a cell past a hole dropped out of its own blend): `fix(render): plan 0057, the blend's centre takes no lookup`; the test writes the hole through `write_buffer` ([log](logs/0057.md)).
 
 ### Close triggers
 

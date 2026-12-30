@@ -3,7 +3,10 @@
 // Run: node --test scripts/check-plan-size.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { REPO_ROOT, FAIL_FROM, check, statusWords, whatParagraphs } from "./check-plan-size.mjs";
 
 const FIXTURE = resolve(REPO_ROOT, "scripts/fixtures/plan-size");
@@ -54,10 +57,50 @@ test("a_what_paragraph_ends_at_a_bullet_a_field_or_a_blank_line", () => {
   ]);
 });
 
-test("the_repository_has_no_finding_before_the_fail_date_and_measures_its_active_plans", () => {
-  const r = check(REPO_ROOT, "2026-12-04");
-  assert.deepEqual(r.findings, []);
-  // A floor: a scan that lost its file list reads zero.
-  assert.ok(r.active >= 1, `${r.active} active plans`);
-  assert.ok(r.logged >= 50, `${r.logged} plans from 0055 on`);
+test("the_repository_has_no_finding_and_skips_untouched_done_plans_unless_all_or_touched", () => {
+  const def = check(REPO_ROOT, "2026-12-04");
+  assert.deepEqual(def.findings, []);
+  assert.ok(def.active >= 1, `${def.active} active plans`);
+
+  const full = check(REPO_ROOT, "2026-12-04", { all: true });
+  assert.deepEqual(full.findings, []);
+  if (existsSync(join(REPO_ROOT, "docs/plans/done"))) {
+    assert.ok(full.logged >= 50, `${full.logged} plans from 0055 on under --all`);
+  }
+
+  // Verify default skips clean done/ plans, while --all and git status / HEAD~1..HEAD cover done/ plans:
+  const dir = mkdtempSync(join(tmpdir(), "plan-size-done-"));
+  try {
+    const git = (...a) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+    git("init", "-q");
+    mkdirSync(join(dir, "docs/plans/done"), { recursive: true });
+    const badDone = ["# 0099: Old", "", "## Implementation log", "### Resume notes", "bad"].join("\n") + "\n";
+    writeFileSync(join(dir, "docs/plans/done/0099-old.md"), badDone);
+    writeFileSync(join(dir, "docs/plans/0100-active.md"), "# 0100: Active\n\n> **Status:** approved 2026-12-30\n");
+    git("add", "docs/plans/done/0099-old.md", "docs/plans/0100-active.md");
+    git("commit", "-q", "-m", "c1");
+    // Second commit that touches only active plan so 0099-old.md is NOT in HEAD~1..HEAD or git status:
+    writeFileSync(join(dir, "docs/plans/0100-active.md"), "# 0100: Active\n\n> **Status:** in-progress\n");
+    git("add", "docs/plans/0100-active.md");
+    git("commit", "-q", "-m", "c2");
+
+    const skipped = check(dir, FAIL_FROM);
+    assert.deepEqual(skipped.findings, []);
+    assert.equal(skipped.logged, 1);
+
+    const allRes = check(dir, FAIL_FROM, { all: true });
+    assert.equal(allRes.findings.length, 1);
+    assert.match(allRes.findings[0], /0099-old\.md.*resume notes/);
+
+    // Modifying a done/ file in the working tree re-activates checking without --all:
+    writeFileSync(join(dir, "docs/plans/done/0099-old.md"), badDone + "\n");
+    const dirtyRes = check(dir, FAIL_FROM);
+    assert.equal(dirtyRes.findings.length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

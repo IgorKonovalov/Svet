@@ -702,7 +702,7 @@ stays a capacity figure), and the Data shapes' `rows	memory` line reads as below
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the walking skeleton | dev | done; readings in [logs/0118.md](../logs/0118.md) | c7dddb9a |
+| 1: the walking skeleton | dev | done; readings in [logs/0118.md](logs/0118.md) | c7dddb9a |
 | 2: the menu's pages as panels | dev | done | 03dc8253 |
 | 3: the readings pages, the log, the place | dev | done | 7d5c1c2b |
 | 4: the window's default | dev | done (exploration) | b37f02db |

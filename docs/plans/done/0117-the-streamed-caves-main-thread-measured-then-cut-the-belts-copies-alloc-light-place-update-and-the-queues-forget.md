@@ -547,10 +547,10 @@ soak line (10 s on lavapipe) bounds every test named; none is born soak.
 > above are the contract. This section records what happened.** Observations, never conclusions:
 > no pass list, no self-assessment. Deviations and unmet done-whens are **always** disclosed.
 > Keep it shorter than `## Implementation phases`. Readings, gate counts, attempts, sweeps and
-> resume notes go to the plan's readings log, [`logs/0117.md`](../logs/0117.md) (started from
+> resume notes go to the plan's readings log, [`logs/0117.md`](logs/0117.md) (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings: [`logs/0117.md`](../logs/0117.md).
+Readings: [`logs/0117.md`](logs/0117.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

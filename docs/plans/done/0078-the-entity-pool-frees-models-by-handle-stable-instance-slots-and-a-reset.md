@@ -486,7 +486,7 @@ tests assert.
 > notes go to the plan's readings log, `docs/plans/logs/0078.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings, gate counts and the plan-to-tree names: [`logs/0078.md`](../logs/0078.md).
+Readings, gate counts and the plan-to-tree names: [`logs/0078.md`](logs/0078.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

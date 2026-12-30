@@ -204,12 +204,12 @@ Full readings, gate-wall history and soak logs:
 - **Loading screen (ADR-0059):** pass < 0.3 ms GPU **met** (0.079 ms); streamed-world overhead
   (+6.5 to +10% vs <= 3%) and interval p95 (96–104 ms vs <= 50 ms, showcase met 44–46 ms,
   `559b48a4`) accepted at Plan 0075.
-- **Incremental build & test gate:** one-crate edit < 10 s **met** (2.7–4.0 s, `17fb491`). Gate
+- **Incremental build & test gate:** one-crate edit < 10 s **met** (2.7–4.0 s, `17fb491`). Linux debug test binary shrink & lean lane footprint (`Plan 0213` over `d5a8bb041`, Ryzen 9 5900HS, `-C split-debuginfo=unpacked` + `-Wl,--compress-debug-sections=zlib` + worktree `CARGO_INCREMENTAL=0`, `0` non-cacheable `sccache` units) **met**: `svet_world` **`20.11 -> 6.92 MB` (`-65.6 %`)**, `svet_render` **`59.03 -> 32.05 MB` (`-45.7 %`)**, `flythrough::cpu` **`108.19 -> 55.54 MB` (`-48.7 %`, `>= 40 %`)**; fresh `lane.sh new` + `phase` + `tip` single-track `target/` **`3.51 GiB` (`3.77 GB`, `~3–7 GB`, `0` `wasmtime` jobs)**; sparse `plan-*` checkout **`-491` files / `-23.88 MB`** (`docs/` `26.40 -> 3.24 MB`, **`-87.7 %`**). Gate
   budgets (dev reference, quiet): `quick < 60 s`, `gpu < 10 min`, `gate < 19 min`, **no gate test
-  > 10 s on dev lavapipe or > 60 s on CI Linux**. Warm lavapipe `gate` **met** at **1,109.8 s**
-  (`18 m 30 s <= 19 min`, `2,294/2,294` passed, `989079bb`, uncapped; 10 s per-test line had 31
-  tests over pre-`PipelineCache` at `27cb1c65`). `ci-cheap.mjs`'s 20 parallel Node gates run in
-  **2.20 s** (`054c9a2c`, **met** `< 2.5 s`). Offline Naga MSL 2.4 check runs in **1.207 s**
+  > 10 s on dev lavapipe or > 60 s on CI Linux**. Warm lavapipe `gate` **missed** at **1,841.7 s**
+  (`30 m 42 s > 19 min`, `2,929/2,929` passed, `f82d82968`, uncapped, quiet `load 0.14 -> 2.68`, `108`
+  pre-existing tests `> 10 s` after `+635` tests landed since `989079bb` **met** `1,109.8 s` at `2,294/2,294`). `ci-cheap.mjs --no-cargo`'s 23 parallel Node gates run in
+  **2.2 s** (`Plan 0213`, **met** `< 2.5 s`). Offline Naga MSL 2.4 check runs in **1.207 s**
   (`afeb881a`, **met** `< 1.5 s`). CI walls: Linux 15 m 06 s, Windows 18 m 47 s (`393ed45`);
   `macos-latest` pending first live CI reading.
 - **Weekly soak:** `scripts/soak-night.sh` runs Sundays 03:00 under perf lock
@@ -217,7 +217,7 @@ Full readings, gate-wall history and soak logs:
   **3/3 PASS** on `fdafa4f8` (`2026-12-25`, `0` red soak tests).
 - **Pipelines, `ShaderCache` & Frame-0 warm-up (ADR-0150, Plan 0212 over `fde21ba1c`, RTX 3080 Laptop):** parallel `Frame::prepare_startup` warms all active Frame-0 passes (`26` on `ruins` Rich; `0` lazy compiles, `0` unused on `cave`) on the worker thread with atomic `SVETPC01` `ShaderCache` (`+0 B` VRAM: `636.6 MB` targets, `3,489 MB` mirror): warm Rich `pipelines` **`160.6 ms`** vs **`31,910.4 ms`** cold (`0.0050x <= 0.10x`, `<= 2.0 s` **met**); `100% done -> Frame 0` **`32 ms`** (`--loading-screen on`, `p50 30.2 ms` / `p95 27.4 ms` over `1,754` frames) and **`191–222 ms <= 250 ms`** headless (**met**). `--watch-shaders`: `composite` ~0.7 s, `light` 49 ms cached (`0fb706b1`).
 
-Open misses: cave and cold-cache time to first frame; lavapipe per-test `> 10 s` audit re-read.
+Open misses: cave and cold-cache time to first frame; lavapipe `gate` wall (`1,841.7 s` across `2,929` tests) and `108` tests `> 10 s` soak-mark pass.
 
 ## 8. Collision and coarse grids
 

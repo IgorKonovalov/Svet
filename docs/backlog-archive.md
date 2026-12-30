@@ -286,7 +286,7 @@ left (closed 2026-11-26 with no remedy; the defaults "almost good, esp Tb"):
 
 **Pick up** when the owner asks for the hole, for sun under cover, or names the stepping edge.
 The anchors: `live/anchor-0104/` (untracked; checksums and the spec in
-[`logs/0104.md`](plans/logs/0104.md), "Phase 6").
+[`logs/0104.md`](plans/done/logs/0104.md), "Phase 6").
 
 *Archived 2026-12-03: the owner called the defaults "almost good" at Plan 0104's close and asked for no remedy; the unread uniform word went to Plan 0130.*
 
@@ -352,7 +352,7 @@ dig bothers him again, or with the next plan that edits the queue's step at an e
 
 A record's sky visibility is a `u8` from at most 256 rays a brick direction, so the least light a
 baked face can show is 1/255 of the open sky's irradiance: 0.60 at noon (152.8 for open ground,
-[`logs/0086.md`](plans/logs/0086.md)), 87 times the 6.8e-3 that shows deep in the tunnel, so tens
+[`logs/0086.md`](plans/done/logs/0086.md)), 87 times the 6.8e-3 that shows deep in the tunnel, so tens
 of display levels once the eye has opened to the dark. Where the truth is between a tenth of a
 step and a step (the tunnel between stations 5 and 6, the last metre of light in any cave mouth or
 pit), a brick direction holds 0, 1 or 2 by the luck of its rays. Nobody has reported it; a still

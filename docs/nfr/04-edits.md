@@ -127,7 +127,7 @@ castle written as a `.vox` and placed by `--vox-op` on the first tick) both hold
 queue to time (`docs/plans/logs/0083.md`, Phase 8).
 
 **Live `.vox` import and runtime material append (Plan 0170, ADR-0125; `2013c007`, ROG Zephyrus G15
-GA503QS, RTX 3080 Laptop 8 GB, debug build, 2026-12-20; [`docs/plans/logs/0170.md`](../plans/logs/0170.md)):**
+GA503QS, RTX 3080 Laptop 8 GB, debug build, 2026-12-20; [`docs/plans/logs/0170.md`](../plans/done/logs/0170.md)):**
 `import\t<path>` parses the `.vox`, appends `+2` new palette/MATL rows into the pre-allocated
 `4096`-row material slab and selects the 3D ghost in **`1.44 ms`**; stamping a `1.2 m` imported
 model plus `GpuWorld::sync` and 4 frames completes in **`96.76 ms`** (debug build).
@@ -135,7 +135,7 @@ model plus `GpuWorld::sync` and 4 frames completes in **`96.76 ms`** (debug buil
 **Stamp write policy (`StampPolicy::IntoAir`, Plan 0084, ADR-0067; dev reference, AMD Ryzen 9
 5900HS, `99323bbc`, `cargo bench -p svet-world --bench stamp -- prefab64_mixed`, exclusive perf
 lock, 1-minute load `13.45 -> 12.15`, loaded: indicative, 2026-12-25;
-[`docs/plans/logs/0084.md`](../plans/logs/0084.md)):** `prefab64_mixed_into_air` median
+[`docs/plans/logs/0084.md`](../plans/done/logs/0084.md)):** `prefab64_mixed_into_air` median
 **`4.9335 ms`** (`[4.9110, 4.9599] ms`) against same-hold `prefab64_mixed` median **`5.7432 ms`**
 (`[5.4618, 6.0610] ms`) — **`-14.1%`**, meeting Plan 0084's `<= +15%` target (`IntoAir` skips
 non-air brick rows and masked overwrites).
@@ -147,7 +147,7 @@ dev reference, AMD Ryzen 9 5900HS, `be2e9ad3` / reading at `48998bba`, `cargo ne
 --release -p flythrough --test cpu --run-ignored only -E
 'test(replay::reading::spider_bake_and_stamp_release)'`, 25 runs after 3 warmup on `2x2x1`
 floor+outcrop world, exclusive perf lock, 1-minute load `5.02 -> 20.23`, loaded: indicative,
-2026-12-26; [`docs/plans/logs/0192.md`](../plans/logs/0192.md)):** 14-part posed `dead` spider
+2026-12-26; [`docs/plans/logs/0192.md`](../plans/done/logs/0192.md)):** 14-part posed `dead` spider
 (`death` end tick `36`, `Coverage::Half`, `[53, 47, 34]`, `3,798` solid voxels; `2,927` written
 into air, `871` rock cells skipped): `bake_pose` **`p50 = 1.988 ms`** (`p95 = 2.053 ms`),
 `WorldWriter::stamp_with(..., StampPolicy::IntoAir, None)` **`p50 = 0.120 ms`** (`p95 = 0.127 ms`),
@@ -398,7 +398,7 @@ radius 5, `dig_depth::reading::dig_depth` and Phase 7c2's two asserting readings
   quiet machine (the same backlog entry).
 
 **Whole-dig ring-1 split and neighbour-parity `--dig-at` re-read (Plan 0165, `c86e9a1a`, 2026-12-20;
-[`docs/plans/logs/0165.md`](../plans/logs/0165.md)).** ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS
+[`docs/plans/logs/0165.md`](../plans/done/logs/0165.md)).** ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS
 CPU-capped `3301/4683 MHz`, RTX 3080 Laptop 8 GB driver `615.78.08`, Floor 1080p, forest `15:00`,
 12 digs via `--dig-at`, exclusive perf lock, load `2.23 -> 3.57`, loaded: indicative): bake-thread
 `on` `less rest` p50 **`12.874 ms`** (while in view waits) and **`13.606 ms`** (after) vs lockstep
@@ -490,7 +490,7 @@ An index move and a ring append per changed chunk replace the dirty-set insert; 
 `cargo bench -p svet-world --bench edits -- "^(worst|worst_ragged|mixed)$"` (dev reference,
 AMD Ryzen 9 5900HS, exclusive perf lock, commit `71212e75` branchless `2x2x2`
 row-bitmask `mask_sphere`, 1-minute load `10.13 -> 7.01`, CPU `89 -> 79 C`, `3152 -> 3974 MHz`,
-loaded: indicative; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
+loaded: indicative; [`docs/plans/logs/0194.md`](../plans/done/logs/0194.md)):
 
 - **`worst` (smooth `ragged_seed == 0`, 100 `r = 1 m` sphere carves):** **`868.89 µs`**
   (`[866.14, 871.91] µs`), unchanged from `859.62 µs` at `85493243` (**met** `<= 2.0 ms`).
@@ -508,7 +508,7 @@ loaded: indicative; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
 
 `cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
 uncapped `3294–4237 MHz`, CPU `96 -> 86 C`, exclusive perf lock, 1-minute load `7.62 -> 4.30`
-loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/logs/0195.md)):
+loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/done/logs/0195.md)):
 
 - **`Op::CarveBody` wire size (`crates/svet-world/tests/cpu/log.rs`):** wire kind `13`
   (`OP_CARVE_BODY`) encodes a sphere body carve in **`42 B`** (**met** `<= 56 B`).
@@ -525,7 +525,7 @@ loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/log
 `cargo bench -p svet-world --bench collapse` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
 uncapped `4245 -> 3518 MHz`, CPU `92 -> 85 C`, exclusive perf lock, 1-minute load `3.06 -> 2.44`
 loaded: indicative, commit `1b1690a79`, Plan 0197 Phase 5; final `SupportSettings::DEFAULT.max_region = 8192`
-at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
+at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/done/logs/0197.md)):
 
 - **`find_unsupported` (`r = 1 m` sphere carve, solid `4^3` chunks, `32` changed cells):** median
   **`381.61 µs`** (`[381.23, 382.04] µs`, **met** `< 1.0 ms`).
@@ -539,7 +539,7 @@ at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
 `cargo bench -p svet-world --bench collapse -- 'find_unsupported|find_overstressed|compute_load_graph'`
 on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped `4043 -> 4042 MHz`, CPU `90 -> 93 C`,
 exclusive perf lock, 1-minute load `7.93 -> 7.37` loaded: indicative, Plan 0205 Phase 5 over
-`cdc2cb1e4`; [`docs/plans/logs/0205.md`](../plans/logs/0205.md)):
+`cdc2cb1e4`; [`docs/plans/logs/0205.md`](../plans/done/logs/0205.md)):
 
 - **`find_unsupported` (`r = 1 m` sphere carve, solid `4^3` chunks, `32` changed cells):** median
   **`399.38 µs`** (`[395.19, 403.94] µs`, **met** `< 1.0 ms`).

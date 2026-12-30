@@ -105,11 +105,54 @@ function resolveRef(mdPath, target) {
     : posix.normalize(posix.join(posix.dirname(mdPath), path));
 }
 
+/** True when `prefix` at git worktree toplevel `root` is sparse-skipped (`SKIP_WORKTREE`) with 0 modified paths. */
+export function isSparsePrefixSkipped(root, prefix) {
+  try {
+    const top = resolve(
+      execFileSync("git", ["rev-parse", "--show-toplevel"], {
+        cwd: root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim(),
+    );
+    if (top !== resolve(root)) return false;
+    const ls = execFileSync("git", ["ls-files", "-t", "-z", "--", prefix], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    const entries = ls.split("\0").filter(Boolean);
+    if (entries.length === 0 || !entries.some((e) => e.startsWith("S "))) return false;
+    const status = execFileSync("git", ["status", "--porcelain", "-z", "--", prefix], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return status.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Runs every rule over `root`: `{ findings, drafts, unjudged, summary }`. */
-function check(root) {
+export function check(root) {
   const findings = [];
   const all = files(root);
   const manifestAbs = join(root, MANIFEST);
+  if (!existsSync(manifestAbs) && isSparsePrefixSkipped(root, `${IMAGES_DIR}/`)) {
+    for (const md of all.filter((p) => p.endsWith(".md"))) {
+      for (const r of imageRefs(readFileSync(join(root, md), "utf8"))) {
+        if (!r.alt.trim()) findings.push(`${md}:${r.line} -> image ${r.target} has empty alt text`);
+      }
+    }
+    return {
+      findings,
+      drafts: 0,
+      unjudged: [],
+      summary: `images: ${IMAGES_DIR}/ sparse-skipped (0 modified paths; checked markdown alt text)`,
+    };
+  }
   if (!existsSync(manifestAbs)) {
     return { findings: [`${MANIFEST} -> missing`], drafts: 0, unjudged: [], summary: "" };
   }
@@ -240,19 +283,21 @@ function selfTest() {
   process.exit(passed === results.length ? 0 : 1);
 }
 
-const argv = process.argv.slice(2);
-if (argv.includes("--self-test")) selfTest();
-const root = resolve(argv.find((a) => !a.startsWith("--")) ?? REPO_ROOT);
-const { findings, unjudged, summary } = check(root);
-// Printed on every run, before any finding: an unjudged entry passes the gate but is never silent.
-console.log(
-  unjudged.length
-    ? `unjudged (no tolerance; --check reads them and does not count them): ${unjudged.join(", ")}`
-    : "unjudged: none",
-);
-if (findings.length) {
-  for (const f of findings) console.error(f);
-  console.error(`${findings.length} finding(s)`);
-  process.exit(1);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const argv = process.argv.slice(2);
+  if (argv.includes("--self-test")) selfTest();
+  const root = resolve(argv.find((a) => !a.startsWith("--")) ?? REPO_ROOT);
+  const { findings, unjudged, summary } = check(root);
+  // Printed on every run, before any finding: an unjudged entry passes the gate but is never silent.
+  console.log(
+    unjudged.length
+      ? `unjudged (no tolerance; --check reads them and does not count them): ${unjudged.join(", ")}`
+      : "unjudged: none",
+  );
+  if (findings.length) {
+    for (const f of findings) console.error(f);
+    console.error(`${findings.length} finding(s)`);
+    process.exit(1);
+  }
+  console.log(root === REPO_ROOT ? summary : `${summary} (root ${relative(REPO_ROOT, root)})`);
 }
-console.log(root === REPO_ROOT ? summary : `${summary} (root ${relative(REPO_ROOT, root)})`);

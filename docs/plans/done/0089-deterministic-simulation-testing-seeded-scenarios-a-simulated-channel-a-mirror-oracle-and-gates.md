@@ -538,7 +538,7 @@ the recommended option.
 | 6: the mirror oracle | dev | done | 0aabead8 |
 | 7: the simulated disk | dev | done | committed with this row |
 
-Readings log: [logs/0089.md](../logs/0089.md).
+Readings log: [logs/0089.md](logs/0089.md).
 
 ### Notes
 

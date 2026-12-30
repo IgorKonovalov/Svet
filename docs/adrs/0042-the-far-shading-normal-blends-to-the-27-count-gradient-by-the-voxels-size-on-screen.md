@@ -5,7 +5,7 @@
 > **Date:** 2026-11-03
 > **Related plan(s):** [Plan 0055](../plans/done/0055-clarity-pass-no-detail-fsr2-default-and-a-far-normal-spike.md)
 > (Phase 3's spike and Phase 4's owner answers are the evidence; the readings are in
-> [`docs/plans/logs/0055.md`](../plans/logs/0055.md))
+> [`docs/plans/logs/0055.md`](../plans/done/logs/0055.md))
 
 ## Context
 

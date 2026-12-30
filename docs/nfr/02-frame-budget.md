@@ -763,10 +763,10 @@ readings from its notes stand on their own. At Plan 0065's close (`03b00ab`) the
 (FSR 2 at 1.5 to 2530 x 1378, half lighting tier, the baked store, lamp on, at rest) read
 4.097 ms GPU at the vein and 8.569 ms at the hall on the RTX 3080 Laptop, 30.450 and 72.922 ms
 on the RADV RENOIR, FSR 2's passes 2.144 to 2.170 and 15.715 to 15.720 ms of it ([Plan 0065's
-readings log](../plans/logs/0065.md), Phase 7). At Plan 0102's base (`be97152a`, Portable's
+readings log](../plans/done/logs/0065.md), Phase 7). At Plan 0102's base (`be97152a`, Portable's
 853 x 480 to 1280 x 720, loaded) `own`'s upscale and sharpen passes read 0.380 ms on the RTX
 and 1.790 ms on the RENOIR against FSR 2's 0.640 and 4.077 ms ([Plan 0102's readings
-log](../plans/logs/0102.md), Phase 1).
+log](../plans/done/logs/0102.md), Phase 1).
 
 ## The defaults since Plan 0055: no detail, FSR 2 at 1.5 and the far normal (Plans 0055 and 0056)
 
@@ -882,7 +882,7 @@ per-run figures are in `docs/plans/logs/0032.md`, Phase 7.
 
 Ratios of the light pass: forest/open at fill 128 1.04 (RTX) and 1.17 (RADV), at fill 64 0.99 and 1.18; fill 64/128 0.95 and 1.00; full/coarse at fill 128 1.20 and 1.21. The `--look face` configuration is the default look. Per-run figures in `docs/plans/logs/0032.md`, Phase 8.
 
-**The outdoor tester benchmark (Plan 0088 Phase 2, 2026-11-17, release `flythrough` at fa8394ea, before Plan 0086's outdoor light; the tester's exact outdoor bench flags `--source outdoor --spawn outside --trees sparse --sun 10,180 --lamp off --tester --path outdoor --path-mode bench --render 1280x720 --profile floor` plus `--headless --adapter NVIDIA|RENOIR --report DIR`; one run per adapter, exclusive perf lock; started at a 1-minute load of 19.5 and 25.6 with two other lanes building, so both are loaded (indicative)).** The 73.4 s path at the headless clock's 1/60 s, 4283 measured frames after the 2 s warm-up; `run.json`'s percentiles in ms. Every figure: [Plan 0088's readings log](../plans/logs/0088.md), Phase 2.
+**The outdoor tester benchmark (Plan 0088 Phase 2, 2026-11-17, release `flythrough` at fa8394ea, before Plan 0086's outdoor light; the tester's exact outdoor bench flags `--source outdoor --spawn outside --trees sparse --sun 10,180 --lamp off --tester --path outdoor --path-mode bench --render 1280x720 --profile floor` plus `--headless --adapter NVIDIA|RENOIR --report DIR`; one run per adapter, exclusive perf lock; started at a 1-minute load of 19.5 and 25.6 with two other lanes building, so both are loaded (indicative)).** The 73.4 s path at the headless clock's 1/60 s, 4283 measured frames after the 2 s warm-up; `run.json`'s percentiles in ms. Every figure: [Plan 0088's readings log](../plans/done/logs/0088.md), Phase 2.
 
 | adapter | wall p50 / p95 / p99 | CPU p50 / p95 / p99 | GPU p50 / p95 / p99 | over 33 ms | load |
 |---|---|---|---|---|---|
@@ -920,7 +920,7 @@ start-up in these runs: generated in 1500 ms and mapped in 1327 ms on the hills 
 --castle-shot gate --seed 1`, the frame line's `march GPU p50` (FSR 2's passes included, the
 bake slice not), the median of three alternated rounds, one exclusive perf lock per run; most
 rounds read a 1-minute load over 2, so every figure is loaded (indicative)).** Every pass and
-round: [Plan 0069's readings log](../plans/logs/0069.md), Phase 7. Frame GPU in ms, vein /
+round: [Plan 0069's readings log](../plans/done/logs/0069.md), Phase 7. Frame GPU in ms, vein /
 hall / castle; the line each profile is held to is the owner's pick at Plan 0069's window.
 
 - *Floor, RTX 3080 Laptop* (1920 x 1080 from 1280 x 720, FSR 2): 2.92 / 4.25 / 4.19; FSR 2
@@ -1203,7 +1203,7 @@ first world frame, the forest at 15:00 and the hills at noon; RTX 3080 Laptop at
 1080 (drain 1.5 ms), RADV RENOIR at Portable 1280 x 720 (6.0 ms); exclusive perf lock per run,
 quiet at the start (load1 0.94 to 1.47; the RTX forest 2.07 at its end); one run a scene, the
 RENOIR forest twice (the first with a cold pipeline build); every row and the base's in
-[`docs/plans/logs/0101.md`](../plans/logs/0101.md), Phase 3).** The base is the same tree
+[`docs/plans/logs/0101.md`](../plans/done/logs/0101.md), Phase 3).** The base is the same tree
 without the rule at every opening (Phase 1, `67062697`, `--queue-rule-reading`, the same
 flags). A difference inside the spread of the same behaviour run two or three times (the audit
 runs: RTX forest in view 12.0 to 33.0 s, residency 27.6 to 41.5; RTX hills 11.8 to 25.0, 34.7
@@ -1230,7 +1230,7 @@ release `flythrough` at `2c1b860f`, two runs at `fca23ca9` (one more counter on 
 headless, the RTX forest as above (RTX 3080 Laptop, Floor, 1920 x 1080, drain 1.5 ms), from the
 first world frame at a still camera; exclusive perf lock per run, quiet at the start (load1 1.30
 to 1.43) but one bake thread run loaded (2.24); every row in
-[`docs/plans/logs/0101.md`](../plans/logs/0101.md), Phase 4 (c)).** `--queue-rule-reading` hashes
+[`docs/plans/logs/0101.md`](../plans/done/logs/0101.md), Phase 4 (c)).** `--queue-rule-reading` hashes
 the zeroed chunks' blocks (FNV-1a 64, every word but the landing word, which left the block's head at Plan 0131's close; the hash now leaves out the head's 14 fade words) and the whole store's.
 Three lockstep runs and three with `--bake-thread on` read the same 3 589 zeroed chunks, every
 block hash equal chunk by chunk within each mode and across them, and the same whole-store hash
@@ -1255,7 +1255,7 @@ behaviour read 12.0 to 33.0 s and 27.6 to 41.5 there). The lines of section 2 do
 **The mirror's slot image, `inline` against `workers` (Plan 0107 Phase 5, ADR-0056, 2026-11-27,
 release `flythrough` at `103e6715`, headless, the bake thread on, exclusive perf lock, quiet
 at ask and hold, arms alternated; RTX 3080 Laptop, Ryzen 9 5900HS; the rows are in
-[the plan's readings log](../plans/logs/0107.md)).** Sync p99, `inline` / `workers`: the
+[the plan's readings log](../plans/done/logs/0107.md)).** Sync p99, `inline` / `workers`: the
 tester's cave bench at 1080p Floor 14.13 and 14.86 / 12.27 and 12.53 ms (-14.4 % by the means);
 the forest glide 11.92 and 12.16 / 10.33 and 10.11 (-15.1 %); the forest at leaf fill 128
 11.33 / 9.18 (-19.0 %, one run an arm, against the 6 ms line: missed in both); the RENOIR's
@@ -1286,7 +1286,7 @@ every figure is loaded (indicative)).** The `frames:` line's `march GPU` p50: th
 6.612. Rich equalled Floor in every setting then, so the spread is the load's. The hills and the
 forest read over the Rich table's 8.0 ms Floor-work line on this card as read. A quiet re-read
 is owed (the plan's readings log, Phase 6, "Owed"). The rows are in
-[the plan's readings log](../plans/logs/0112.md), Phase 1.
+[the plan's readings log](../plans/done/logs/0112.md), Phase 1.
 
 **The voxels' colour per profile (Plan 0112 Phase 6, ADR-0090; 2026-12-01, d16f4dc1, release
 `flythrough` built from Phase 6 Step 2's tree on 7b13f212, headless, `--hud --frames 300`, each
@@ -1317,7 +1317,7 @@ Rich on the RTX +0.266 to +0.422, of which the ramp over Floor's on figures is +
 on the hills and +0.296 to +0.388 in the hall (the guess for the grain it replaced: 0.1 to 0.4).
 The GPU frames swing with the load by more than these deltas. Plan 0112's earlier per-layer
 readings (Phases 2 to 4, both adapters, loaded) and the rows are in
-[the plan's readings log](../plans/logs/0112.md), Phase 6.
+[the plan's readings log](../plans/done/logs/0112.md), Phase 6.
 
 ## The bloom per profile (Plan 0119)
 
@@ -1340,7 +1340,7 @@ Against the Floor's "upscale, tone map, post" 3.0 ms line, FSR 2 and the bloom r
 plan's 1.0 ms bar for Portable, whose row stays 0 levels. The chain's textures are 27 622 080 B
 at 1920 x 1080 and 12 276 160 B at 1280 x 720 (`Frame::frame_bytes`, made for 5 levels at any
 count), against section 3's 1.5 GB "everything else". The frame's p50 and p99 per arm and the
-stillness readings are in [the plan's readings log](../plans/logs/0119.md), Phase 3.
+stillness readings are in [the plan's readings log](../plans/done/logs/0119.md), Phase 3.
 
 **The cost per profile (Plan 0119 Phase 5; the owner's picks at the Phase 4 window, 2026-12-02:
 the drafted defaults, threshold 1, knee 0.5, strength 0.04).** The form is the profile row's
@@ -1389,7 +1389,7 @@ On the RTX the deltas lie inside the bare arm's own run-to-run spread and the lo
 the plan's projection (under 0.3 ms) is neither shown met nor missed by a loaded pair; the one
 +0.437 (vines, round 1) did not repeat. On the RENOIR both rounds agree to 0.05 ms: the vines
 add about 0.1 ms and the woods about 0.3 ms to the hit pass at Portable. The runs, their quiet
-stamps and the dumps are in [the plan's readings log](../plans/logs/0115.md), Phase 5.
+stamps and the dumps are in [the plan's readings log](../plans/done/logs/0115.md), Phase 5.
 
 ## The frame profiler's overhead (Plan 0091)
 
@@ -1431,7 +1431,7 @@ line:
 exclusive perf lock; the cave is `--source cave --glide 300 --bake-thread on --frames 600`, the
 outdoor `--source outdoor --bake-thread on --frames 600`. Every keep-or-revert read three
 alternated pairs at a 1-minute load under 2.0; the rows, the binaries and their commits are in
-[the plan's readings log](../plans/logs/0117.md).** The readings fall in two regimes. The boot
+[the plan's readings log](../plans/done/logs/0117.md).** The readings fall in two regimes. The boot
 before 2026-12-02 07:31 (Phases 1 to 7): a pre-roll of about 12 s of steps, about 93 chunks a
 sync. Every run after that reboot, the same binaries included: a pre-roll of about 50 s, the
 workers' image cap full, about 3 chunks a sync packed on the main thread, `march GPU` p50 30 to
@@ -1874,7 +1874,7 @@ each run its own exclusive hold, the dump the last 240 frames. **Every figure is
 machine** (other lanes built through both batches: 1-minute load 2.9 to 9.6, CPU 84 to 97 C),
 so the milliseconds are read as differences inside a batch; the counts hold at any load. The
 rows, stamps and `profile-top.mjs` diffs are in
-[`docs/plans/logs/0131.md`](../plans/logs/0131.md), "The close" and "The close review's fix
+[`docs/plans/logs/0131.md`](../plans/done/logs/0131.md), "The close" and "The close review's fix
 pass".
 
 The counts and the CPU, the quiet outdoor at 2560 x 1440 (`--path outdoor --path-mode bench`;
@@ -1934,7 +1934,7 @@ mask `gradient27_normal` in `mirror.wgsl`, `WALK_WGSL` and `ENTITY_WGSL` dropped
 CAPPED 3301/4683 MHz, RTX 3080 Laptop 8 GB at P0 1575-1755 MHz), 1920 x 1080, `--settle-far
 --frames 600 --sync-ms 0` (outdoors) / `--frames 600` (cave), exclusive perf lock, 1-minute
 load 2.53 to 8.29 (loaded: indicative). Phase 1 and Phase 3 ABBA pairs live in
-[`docs/plans/logs/0143.md`](../plans/logs/0143.md).
+[`docs/plans/logs/0143.md`](../plans/done/logs/0143.md).
 
 | scene | `gpu:temporal` (ms) | `gpu:atrous` (ms) | Denoise sum (ms) | `gpu:hit` (ms) | `gpu:far raster` (ms) | `[gpu]` sum (ms) |
 |---|---|---|---|---|---|---|
@@ -1975,7 +1975,7 @@ Interleaved ABBA (`1887e55e` vs merged tip `6ad8000c`, 20 cells, 0 failed/void),
 Laptop 8 GB driver `615.78.08` at P0 1515-1755 MHz, 30-frame warmup), 1920 x 1080, `--frames 600
 --sync-ms 0` (`--settle-far` outdoors), exclusive perf lock, 1-minute load 2.17 to 7.52 (loaded:
 indicative). Full pass-by-pass deltas and failed `atrous.wgsl` 12 KiB tiling attempt live in
-[`docs/plans/logs/0149.md`](../plans/logs/0149.md).
+[`docs/plans/logs/0149.md`](../plans/done/logs/0149.md).
 
 | scene | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | `composite` (ms) | `bloom` (ms) | `fsr2` (ms) | `[gpu]` sum (ms) | delta vs `1887e55e` |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -2011,7 +2011,7 @@ lock (`live/p5-abba/`). `outdoor` ran uncapped (1-min load 2.66-3.10); `ruins` (
 and `cave` (load 3.19-5.45) ran under the workstation CPU cap `3301/4683 MHz` (loaded: indicative;
 quiet uncapped re-read owed). Note `--path` runs with `PassTimer` enabled (timed empty-pass skips
 + single `device.poll`); untimed `1-2` `ComputePass` coalescing is verified by `gpu_frame`. Full
-readings live in [`docs/plans/logs/0151.md`](../plans/logs/0151.md).
+readings live in [`docs/plans/logs/0151.md`](../plans/done/logs/0151.md).
 
 | scene (2-pair ABBA means) | `cpu_ms` p50 / p99 (ms) | `wall_ms` p50 / p99 (ms) | `update + poll + sync` p99 / max (ms) | `sync_us` p99 (us) | `alloc_us` / `far_us` p99 (us) | `light_place_us` p99 (us) | `frame` self 240f (ms; p50) |
 |---|---|---|---|---|---|---|---|
@@ -2044,7 +2044,7 @@ CPU, under `+0.3 ms` GPU), as main-thread and GPU frame p50 ratios.
   --frames 600 --report --profiler-dump`, 30-frame P0 warmup, exclusive perf lock, ROG Zephyrus
   G15 GA503QS, Ryzen 9 5900HS CPU-capped `3301/4683 MHz`, RTX 3080 Laptop 8 GB driver `615.78.08`
   P0 `1545-1755 MHz`, 1-minute load `7.21-8.99`, loaded/capped: indicative, 2026-12-20;
-  [`docs/plans/logs/0164.md`](../plans/logs/0164.md)):
+  [`docs/plans/logs/0164.md`](../plans/done/logs/0164.md)):
   - `flythrough` (`run.json` 479 flight frames): wall p50 `22.279` / `22.305` ms (mean `22.292`),
     CPU p50 `13.260` / `13.241` ms (mean `13.251`), march GPU p50 `5.530` / `5.541` ms (mean `5.536`).
   - `svet-editor` (panels shown): wall p50 `22.851` / `22.845` ms (mean `22.848`, **`+0.556 ms`**),
@@ -2061,7 +2061,7 @@ Interleaved ABBA (`3544bd38` vs merged tip `a55c9d9b`, 16 cells, 0 failed/void),
 driver `615.78.08` at P0 1545-1755 MHz, 30-frame warmup), 1920 x 1080, `--settle-far --frames
 600 --sync-ms 0 --profiler-dump`, exclusive perf lock, 1-minute load 1.85 to 7.04 (loaded:
 indicative). Full Phase 1/3 attribution tables and Phase 4b verification live in
-[`docs/plans/logs/0153.md`](../plans/logs/0153.md).
+[`docs/plans/logs/0153.md`](../plans/done/logs/0153.md).
 
 | scene | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | `light+temp` delta | Denoise (`temp+atrous`) | `[gpu]` sum (ms) | delta vs `3544bd38` |
 |---|---|---|---|---|---|---|---|---|---|
@@ -2081,7 +2081,7 @@ Release with `--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS CPU
 `3301/4683 MHz`, RTX 3080 Laptop 8 GB driver `615.78.08` at P0 `1680-1755 MHz`, 30-frame warmup),
 1920 x 1080 `Floor`, `--settle-far --lamp off --source ruins --seed 1 --time 10:00 --frames 300
 --sync-ms 0 --profiler-dump`, exclusive perf lock, 1-minute load `8.03-8.40` (loaded: indicative;
-2026-12-20). Full breakdown in [`docs/plans/logs/0154.md`](../plans/logs/0154.md).
+2026-12-20). Full breakdown in [`docs/plans/logs/0154.md`](../plans/done/logs/0154.md).
 
 | shot | `hit` (ms) | `far raster` (ms) | `temporal` (ms) | `fsr2 accum` (ms) | `atrous` (ms) | `march GPU` p50 / p99 (ms) | wall p50 / p99 (ms) | far live quads |
 |---|---|---|---|---|---|---|---|---|
@@ -2096,7 +2096,7 @@ Zephyrus G15 GA503QS (Ryzen 9 5900HS CPU-capped `3301/4683 MHz`, RTX 3080 Laptop
 lock, 1-minute load `2.44-7.64` (loaded, CPU-capped: indicative; 2026-12-20). `outdoor` cells
 used Plan 0140's pose (`--time 15:00 --eye -299.5,0.5,669.5,90,-89 --far-field off
 --settled-start`) with `EntitySunShadow::Hard`. Full log:
-[`docs/plans/logs/0163.md`](../plans/logs/0163.md).
+[`docs/plans/logs/0163.md`](../plans/done/logs/0163.md).
 
 | scene, adapter, profile | base `gpu:hit` p50 (ms) | new `gpu:hit` p50 (ms) | delta `hit` | base `gpu:light` p50 (ms) | new `gpu:light` p50 (ms) | delta `light` |
 |---|---|---|---|---|---|---|
@@ -2118,7 +2118,7 @@ load `2.69-16.52` (`floor-forest` and `floor-hills` uncapped, `floor-ruins` and 
 CPU-capped `3301/4683 MHz`: loaded, indicative; 2026-12-20). Note `floor-hills` `base` cells ran at
 higher initial load (`9.4-16.5`, CPU `90-96 C`) than `p5` (`4.4-9.4`), lowering all passes on `p5`
 including `fsr2` (`1.261 -> 1.003 ms`); `floor-forest`, `floor-ruins` and `high-forest` ran with
-matched `atrous` and `fsr2` clocks. Full log: [`docs/plans/logs/0156.md`](../plans/logs/0156.md).
+matched `atrous` and `fsr2` clocks. Full log: [`docs/plans/logs/0156.md`](../plans/done/logs/0156.md).
 
 | scene (`05ff1594 -> 696a9ef8`) | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | Denoise (`temp+atrous`) | `[gpu]` sum (ms) | delta `[gpu]` |
 |---|---|---|---|---|---|---|---|---|
@@ -2154,7 +2154,7 @@ Interleaved 2-pair ABBA (`main` `8c358dc1` vs Phase 6 tip `d5c13391`, 24 cells, 
 uncapped, RTX 3080 Laptop 8 GB driver `615.78.08` P0 `1035-1755 MHz`, 30-frame warmup),
 `1920 x 1080`, `--settle-far --frames 600 --sync-ms 0 --lamp off --profiler-dump`, exclusive perf
 lock, 1-minute load `2.72-10.05` (loaded: indicative; 2026-12-20). Full log:
-[`docs/plans/logs/0155.md`](../plans/logs/0155.md).
+[`docs/plans/logs/0155.md`](../plans/done/logs/0155.md).
 
 | scene (`8c358dc1 -> d5c13391`) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise (`temp+atrous`) | Post (`comp+bloom+fsr2`) | `[gpu]` sum (ms) | delta `[gpu]` |
 |---|---|---|---|---|---|---|---|---|
@@ -2198,7 +2198,7 @@ failed/void, `live/p5-rtx-abba/`), release with `--features profiler`, ROG Zephy
 (Ryzen 9 5900HS uncapped, RTX 3080 Laptop 8 GB driver `615.78.08` P0 `1005-1755 MHz`, 30-frame
 warmup), `1920 x 1080`, `--settle-far --frames 600 --sync-ms 0 --lamp off --profiler-dump`,
 exclusive perf lock, 1-minute load `4.97-9.51` (loaded: indicative; 2026-12-21). Full log:
-[`docs/plans/logs/0176.md`](../plans/logs/0176.md).
+[`docs/plans/logs/0176.md`](../plans/done/logs/0176.md).
 
 | scene (`f4ac304d -> f2a4086d`) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise (`temp+atrous`) | Post (`comp+bloom+fsr2`) | `[gpu]` sum (ms) | `gpu:bake` p50 (ms) |
 |---|---|---|---|---|---|---|---|---|
@@ -2222,7 +2222,7 @@ looking up `45 deg` and far-field `overlook`; `live/p5-timing/`, 15 RTX cells do
 polish), ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB P0/P5 `1740 MHz`, 30-frame
 warmup), `1920 x 1080`, `--source ruins --time 12:00 --settled-start --frames 120 --profiler-dump`,
 exclusive perf lock, 1-minute load `8.64-10.98` (loaded: indicative; 2026-12-21). Full log:
-[`docs/plans/logs/0034.md`](../plans/logs/0034.md).
+[`docs/plans/logs/0034.md`](../plans/done/logs/0034.md).
 
 | scene / profile | `far raster` (ms) | `hit` (ms) | `liquid` (ms) | `light` (ms) | Denoise (`temp+atrous`) | `composite` (ms) | `march GPU` p50 (ms) | `march GPU` p99 (ms) |
 |---|---|---|---|---|---|---|---|---|
@@ -2248,7 +2248,7 @@ Interleaved 2-pair ABBA (`0`, `36`, `256` entities; `live/p4-entities-abba/`, 6 
 `87611731`), ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, 30-frame warmup),
 `1920 x 1080`, `--profile floor --frames 180 --entities N --profiler-dump` (streamed cave),
 exclusive perf lock, 1-minute load `5.04-8.75` (loaded: indicative; 2026-12-21). Full log:
-[`docs/plans/logs/0172.md`](../plans/logs/0172.md).
+[`docs/plans/logs/0172.md`](../plans/done/logs/0172.md).
 
 | `--entities N` (a / b) | drawn entities / parts | `gpu:hit` (ms) | `gpu:light` (ms) | `gpu frame` median 30 (ms) | `march GPU` p50 (ms) | `frame CPU` p50 (ms) |
 |---|---|---|---|---|---|---|
@@ -2270,7 +2270,7 @@ sections, 0 failed/void, 2 RADV cells queued, `live/p5-timing/`), release with
 `--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB driver
 `615.78.08`, P0/P5 `1740-1755 MHz` with one P8 downclock on `floor-12-b1`), `1920 x 1080`,
 `--settled-start --frames 120 --lamp off --profiler-dump`, exclusive perf lock, 1-minute load
-`2.88-7.27` (loaded: indicative; 2026-12-21). Full log: [`docs/plans/logs/0037.md`](../plans/logs/0037.md).
+`2.88-7.27` (loaded: indicative; 2026-12-21). Full log: [`docs/plans/logs/0037.md`](../plans/done/logs/0037.md).
 
 | scene (`c83e1c38 -> plan-0037`) | `sky view` (ms) | `liquid` (ms) | `light` (ms) | `composite` (ms) | Post (`comp+bloom+fsr2`) | `march GPU` sum (ms) |
 |---|---|---|---|---|---|---|
@@ -2294,7 +2294,7 @@ warmup), release with `--features profiler` (`980dc187` / `ac6e5b23`), ROG Zephy
 (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, P0/P3 `1740-1755 MHz`), `--profile floor --render
 1920x1080 --source ruins --shot lake|canyon|overlook --settle-far --frames 120 --profiler-dump`,
 exclusive perf lock, 1-minute load `4.43-8.59` (loaded: indicative; 2026-12-22). Full log:
-[`docs/plans/logs/0185.md`](../plans/logs/0185.md).
+[`docs/plans/logs/0185.md`](../plans/done/logs/0185.md).
 
 | shot (`Floor` 1080p) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `light` (ms) | `liquid` (ms) | `march GPU` p50 (ms) | `march GPU` p99 (ms) | `far levels` live | mirror live |
 |---|---|---|---|---|---|---|---|---|---|
@@ -2311,7 +2311,7 @@ of `44473` chunks mirrored across all three levels), and `frame targets` `572.57
 Moved from `docs/nfr.md` section 2 (2026-12-25). Settled `1920 x 1080` readings (`d5c6971b`, ROG
 Zephyrus G15 GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB at P0 `1740-1755 MHz`, `--source outdoor
 --time 08:00 --settle-far`, exclusive perf lock, 1-minute load `4.68-5.19`, loaded: indicative;
-2026-12-21; full log in [`docs/plans/logs/0159.md`](../plans/logs/0159.md)):
+2026-12-21; full log in [`docs/plans/logs/0159.md`](../plans/done/logs/0159.md)):
 
 - **`Profile::Floor` (`Woods::Sizes` default):** `hit` `0.595 ms` + `far raster` `1.587 ms` =
   **`2.182 ms`** (**met** `<= 3.0 ms`, replacing classic-tree `3.406 ms` miss), `gpu:light`
@@ -2324,7 +2324,7 @@ Zephyrus G15 GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB at P0 `1740-1755 MHz`
 
 Moved from `docs/nfr.md` section 2 (2026-12-25). Paired RTX 3080 Laptop cave `240`-frame run
 (`31146136`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS, exclusive perf lock, 2026-12-19;
-[`docs/plans/logs/0168.md`](../plans/logs/0168.md)): replacing per-batch `bake list <n>` OS thread
+[`docs/plans/logs/0168.md`](../plans/done/logs/0168.md)): replacing per-batch `bake list <n>` OS thread
 spawns with standing `svet-bake-list-<n>` `BatchPool` workers cut `list faces` total `-20.4 %`
 (`833 -> 663 ms`, p99 `-40.6 %`) and `queue step B` p50 `7.242 -> 5.898 ms`, p99
 `14.463 -> 8.181 ms`.
@@ -2336,12 +2336,12 @@ G15 GA503QS (Ryzen 9 5900HS uncapped `4683 MHz`, RTX 3080 Laptop 8 GB P0 `1740-1
 `1920 x 1080` `Profile::Floor`, `--source ruins --path ruins --settle-far`, exclusive perf lock,
 loaded: indicative):
 
-- **Plan 0169 (`e3f559e1`, load `11.3-15.6`, 2026-12-20; [`docs/plans/logs/0169.md`](../plans/logs/0169.md)):**
+- **Plan 0169 (`e3f559e1`, load `11.3-15.6`, 2026-12-20; [`docs/plans/logs/0169.md`](../plans/done/logs/0169.md)):**
   egui CPU scopes **`+0.50 ms`** (`run_dyn` + `tessellate`; total CPU p50 `13.10 -> 15.03 ms`, wall
   `22.47 -> 24.72 ms`), `egui` GPU `PassTimer` **`0.042 ms` p50** (p99 `0.052-0.242 ms`), march GPU
   `5.98 -> 5.89 ms` (total GPU `-0.05 ms`, `< +0.3 ms` met), `allocs/frame` p50 `9,050 -> 11,327`
   (`+2,277` active, `0` clean `Model::refresh` queries).
-- **Plan 0171 (`74595597`, load `7.2-10.1`, 2026-12-21; [`docs/plans/logs/0171.md`](../plans/logs/0171.md)):**
+- **Plan 0171 (`74595597`, load `7.2-10.1`, 2026-12-21; [`docs/plans/logs/0171.md`](../plans/done/logs/0171.md)):**
   in-editor `Profiler` tab closed & disarmed adds `0` poll/UI calls (`+0.0 ms`, `+0 allocs/frame`);
   tab open & live adds **`+0.291 ms`** mean CPU p50 (`editor: profiler ui` `0.268 ms`,
   `editor: profiler poll` `0.000 ms` p50 at `15 Hz`, `tessellate` `+0.051 ms`, `run_dyn/pass`
@@ -2384,7 +2384,7 @@ steps + 8 far steps + 4 bisections per cardinal arm) raised `composite` on `ruin
 ## Lossless render, WGSL speed and streaming/bake CPU cuts ([Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md), 2026-12-25)
 
 Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS uncapped `4683 MHz`, RTX 3080 Laptop 8 GB,
-`1920x1080` `Profile::Floor` FSR 2 `scale=2`, exclusive perf lock; [`docs/plans/logs/0190.md`](../plans/logs/0190.md)):
+`1920x1080` `Profile::Floor` FSR 2 `scale=2`, exclusive perf lock; [`docs/plans/logs/0190.md`](../plans/done/logs/0190.md)):
 
 - **`ruins --shot lake --settle-far` (`4751e6f4`, load `30.8->16.2`):** mip-5 `footprint_all_above_mip5`,
   CPU `open_cam_for`, dry-view `liquid` skip and `wrap_rel` cut `composite` from `1.749–1.766 ms`
@@ -2407,7 +2407,7 @@ commit `ef90746a`, release with `--features profiler`, `--render 1920x1080 --sou
 --model apps/flythrough/assets/entities/slime/slime.rig --clip bounce --entities 64 --frames 240
 --profiler-dump`, `64/512` entities, `192/2048` parts, `5/32768 KB` pool, `EntityMirror::bytes() =
 33,849,344 B` `+0 B`, `INSTANCE_WORDS = 32`, exclusive perf lock, 1-minute load `25.56 -> 48.34`, loaded:
-indicative; [`docs/plans/logs/0082.md`](../plans/logs/0082.md)):
+indicative; [`docs/plans/logs/0082.md`](../plans/done/logs/0082.md)):
 
 | Profile (`1920x1080`, FSR 2 `scale=2`) | `gpu:hit` p50 / p99 (ms) | `gpu:light` p50 / p99 (ms) | `march GPU` p50 / p99 (ms) | `entities: feed` p50 (ms) | `walkers: move` p50 (ms) |
 |---|---:|---:|---:|---:|---:|
@@ -2416,7 +2416,7 @@ indicative; [`docs/plans/logs/0082.md`](../plans/logs/0082.md)):
 
 ## Entity variants (`ADR-0068`) and 64-spider `base` vs `damaged` ABBA reading ([Plan 0085](../plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md), 2026-12-25)
 
-Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA RTX 3080 Laptop 8 GB locked at P0 `1740–1755 MHz`, commit `8bb51df5` / `ec88822b`, release with `--features profiler`, `--headless --adapter RTX --profile floor --source showcase --render 1920x1080 --frames 600 --entities 64 --entities-walk on --model spider.rig --profiler-dump`, 30-frame warmup, 2-pair interleaved ABBA `base-1` / `damaged-1` / `damaged-2` / `base-2`, `EntityMirror::bytes() = 33,849,344 B` `+0 B`, `INSTANCE_WORDS = 32`, exclusive perf lock, 1-minute load `3.80–4.72`, loaded: indicative; [`docs/plans/logs/0085.md`](../plans/logs/0085.md)):
+Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA RTX 3080 Laptop 8 GB locked at P0 `1740–1755 MHz`, commit `8bb51df5` / `ec88822b`, release with `--features profiler`, `--headless --adapter RTX --profile floor --source showcase --render 1920x1080 --frames 600 --entities 64 --entities-walk on --model spider.rig --profiler-dump`, 30-frame warmup, 2-pair interleaved ABBA `base-1` / `damaged-1` / `damaged-2` / `base-2`, `EntityMirror::bytes() = 33,849,344 B` `+0 B`, `INSTANCE_WORDS = 32`, exclusive perf lock, 1-minute load `3.80–4.72`, loaded: indicative; [`docs/plans/logs/0085.md`](../plans/done/logs/0085.md)):
 
 | ABBA mean (`64/64` walking spiders) | `gpu:hit` p50 / p99 (ms) | `gpu:light` p50 (ms) | `march GPU` p50 (ms) | `wall` p50 (ms) |
 |---|---:|---:|---:|---:|
@@ -2428,7 +2428,7 @@ Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA RTX 3080 Laptop
 2-pair interleaved RTX 3080 Laptop ABBA (`off-a1`, `on-b1`, `on-b2`, `off-a2`; ROG Zephyrus G15
 GA503QS, AMD Ryzen 9 5900HS uncapped `2800-3911 MHz` thermal, NVIDIA RTX 3080 Laptop 8 GB P0
 `1740-1755 MHz`, commit `220b082e`, `1920x1080` `Profile::Floor`, `--source ruins --shot lake --frames 300`,
-exclusive perf lock, 1-min load `5.91-10.57`, loaded: indicative; [`docs/plans/logs/0186.md`](../plans/logs/0186.md)):
+exclusive perf lock, 1-min load `5.91-10.57`, loaded: indicative; [`docs/plans/logs/0186.md`](../plans/done/logs/0186.md)):
 
 - **Hidden (`off-a1` / `off-a2`, default):** `0` `editor: timing hud poll` calls, `0` `editor:
   timing hud ui` calls (`+0.000 ms`), `egui GPU pass` p50 `0.045` / `0.047 ms` (mean `0.046 ms`),
@@ -2451,7 +2451,7 @@ exclusive perf lock, 1-min load `5.91-10.57`, loaded: indicative; [`docs/plans/l
 2-pair interleaved RTX 3080 Laptop ABBA (`idle-a1`, `rec-b1`, `rec-b2`, `idle-a2`; ROG Zephyrus
 G15 GA503QS, AMD Ryzen 9 5900HS, NVIDIA RTX 3080 Laptop 8 GB `1410-1740 MHz`, commit `9aa3b4e7`,
 `--source ruins --shot lake --frames 180`, exclusive perf lock, 1-min load `10.9-11.6`, loaded:
-indicative; [`docs/plans/logs/0193.md`](../plans/logs/0193.md)):
+indicative; [`docs/plans/logs/0193.md`](../plans/done/logs/0193.md)):
 
 - **Idle (`idle-a1` / `idle-a2`):** `0` thumbnail blits (`thumb_tap: None`), `0` `thumb encode` /
   `thumb drain` / `editor: profiler poll` / `editor: profiler ui` calls, `egui GPU pass` p50
@@ -2468,7 +2468,7 @@ indicative; [`docs/plans/logs/0193.md`](../plans/logs/0193.md)):
 2-pair interleaved ABBA on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS **uncapped**, NVIDIA GeForce
 RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1920x1080` output / `960x540` internal, 120 frames +
 30-frame P0 warmup, exclusive perf lock, 1-minute load `2.12–77.87` loaded: indicative, base
-`abacd067` vs Phase 3 tip `497c8bc6`; [`docs/plans/logs/0173.md`](../plans/logs/0173.md)):
+`abacd067` vs Phase 3 tip `497c8bc6`; [`docs/plans/logs/0173.md`](../plans/done/logs/0173.md)):
 
 | scene | profile | base GPU (ms) | tip GPU (ms) | dGPU (ms) | dLight (ms) | dComp (ms) | tip Lighting (ms) | tip Post (ms) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -2493,7 +2493,7 @@ budget and total Rich GPU `3.375–10.110 ms <= 16.6 ms`.
 Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS **uncapped**, NVIDIA GeForce RTX 3080 Laptop GPU
 8 GB at P0 `1755 MHz`, Vulkan `615.78.08`, `1920x1080` FSR 2 `scale=2` from `960x540`, `World::with_voxel_size(0.05)`,
 `r_full = 32` = `102.4 m` across `137,065` full chunks + `3 x 44,473` clip chunks out to `512 m` / `1.024 km`,
-commit `f8e04275`, exclusive perf lock; [`docs/plans/logs/0177.md`](../plans/logs/0177.md)):
+commit `f8e04275`, exclusive perf lock; [`docs/plans/logs/0177.md`](../plans/done/logs/0177.md)):
 
 | shot, profile | `march GPU` p50 (ms) | profiler `gpu frame` (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) | pass breakdown (ms) | load |
 |---|---:|---:|---:|---:|---|---|
@@ -2510,7 +2510,7 @@ Settled `1920 x 1080` readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS u
 RTX 3080 Laptop 8 GB at P0 `1740–1755 MHz`, 30-frame warmup, commit `145ce1bf`, release with `--features profiler`,
 `--headless --adapter NVIDIA --render 1920x1080 --source outdoor --time 08:00 --settle-far
 --frames 120 --lamp off --profiler-dump`, `44,473/44,473` far chunks settled, exclusive perf
-lock, 1-minute load `4.31 -> 4.96`, loaded: indicative; [`docs/plans/logs/0188.md`](../plans/logs/0188.md)):
+lock, 1-minute load `4.31 -> 4.96`, loaded: indicative; [`docs/plans/logs/0188.md`](../plans/done/logs/0188.md)):
 
 | Profile (`1920x1080`, FSR 2 `scale=2`) | `far raster` (ms) | `hit` (ms) | `far+hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise `temp+atrous` (ms) | `composite` (ms) | `march GPU` p50 / p99 (ms) | `far levels` live | `mirror` live |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -2526,7 +2526,7 @@ and `+0.020 ms` vs Plan 0159 `2.182 ms`), while `march GPU` p50 holds **`8.111 m
 Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, driver `615.78.08`,
 `1920x1080` `--source mountains --shot lake --time 12:00 --settle-far --frames 180 --profiler-dump`,
 exclusive perf lock, GPU `1755 MHz P0`, load `5.00–7.05` loaded / indicative, `c8d2fc89`;
-[`docs/plans/logs/0166.md`](../plans/logs/0166.md)):
+[`docs/plans/logs/0166.md`](../plans/done/logs/0166.md)):
 
 | Profile | `far raster` | `hit` | `sky aerial` | `liquid` | `light` | `temporal+atrous` | `composite` | `march GPU` p50 / p99 | Frame CPU p50 | Wall p50 / p99 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -2544,7 +2544,7 @@ long-range mountain reflection shadows (`liquid_key_vis_coarse`), valley aerial 
 `Rich = High 192x108x64`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce
 RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, commit `c2b49862`, `1920x1080` output from `960x540`
 internal FSR 2 scale 2, `--pre-roll near --frames 60` + 30-frame P0 warmup, exclusive perf lock,
-1-min load `3.47–12.55` loaded: indicative; [`docs/plans/logs/0180.md`](../plans/logs/0180.md)):
+1-min load `3.47–12.55` loaded: indicative; [`docs/plans/logs/0180.md`](../plans/done/logs/0180.md)):
 
 | scene | profile | A off GPU (ms) | B on GPU (ms) | dGPU (ms) | `froxel depth` | `froxel scatter` | `froxel integ` | froxel sum (ms) | `sky aerial` | `composite` |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -2573,7 +2573,7 @@ transient during 27 s cold shader compile on `shore-rich-1`, commit `2a3e1a02` +
 cleanup, release with `--features profiler`, `1920x1080` output from `960x540` FSR 2 scale 2,
 `--source beach --time 12:00 --settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup,
 unbroken `exclusive` perf lock via `batch-lib.sh`, 1-min load `6.23–13.38` loaded: indicative;
-[`docs/plans/logs/0183.md`](../plans/logs/0183.md)):
+[`docs/plans/logs/0183.md`](../plans/done/logs/0183.md)):
 
 | Cell (`1920x1080`, `12:00`) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `froxel` sum (ms) | `light` (ms) | `temp+atrous` (ms) | `liquid` (ms) | `comp+fsr2+bloom+exp` (ms) | Pass-median sum (ms) | `gpu frame` / `march GPU` p50 (ms) | Frame CPU / Wall p50 (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -2602,7 +2602,7 @@ GA503QS, AMD Ryzen 9 5900HS **uncapped** `3546–4002 MHz`, NVIDIA GeForce RTX 3
 at P0 `1740–1755 MHz`, Vulkan, commit `0c6a9385`, release `--features profiler`, `--headless --adapter NVIDIA
 --profile floor --source ruins --shot lake --render 1920x1080 --frames 180 --profiler-dump` +
 30-frame P0 warmup, exclusive perf lock, 1-min load `14.47–17.36`, loaded: indicative;
-[`docs/plans/logs/0198.md`](../plans/logs/0198.md)):
+[`docs/plans/logs/0198.md`](../plans/done/logs/0198.md)):
 
 | cell | binary | `gpu:hud` / `egui GPU` p50 (ms) | `egui` p99 (ms) | `march GPU` p50 (ms) | `frame CPU` p50 (ms) | `wall` p50 (ms) | `egui` CPU (`run_dyn`+`tessellate`) |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -2624,7 +2624,7 @@ and `0` duplicate steady-frame icon uploads.
 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`,
 `1740–1755 MHz P0`, `1920x1080` output from `960x540` internal FSR 2 scale 2, `--source ruins
 --shot lake --pre-roll near --frames 120` + 30-frame P0 warmup via `batch-lib.sh`, exclusive perf
-lock, 1-min load `8.35–11.34` loaded: indicative; [`docs/plans/logs/0184.md`](../plans/logs/0184.md)):
+lock, 1-min load `8.35–11.34` loaded: indicative; [`docs/plans/logs/0184.md`](../plans/done/logs/0184.md)):
 
 | cell | profile | `gpu:water wave` p50 (ms) | `gpu:hit` p50 (ms) | `gpu:liquid` p50 (ms) | `gpu:light` p50 (ms) | `march GPU` p50 (ms) | `wall` p50 (ms) | `frame targets` (B) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -2651,7 +2651,7 @@ Settled `1920x1080` FSR 2 `scale=2` (from `960x540`) readings on ROG Zephyrus G1
 (AMD Ryzen 9 5900HS uncapped `75–83 C`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB at P0 `1755 MHz`,
 driver `615.78.08`, `--source notre-dame --time 15:00 --settle-far --census --frames 60 --profiler-dump`,
 `r_full = 32` across `137,065` full chunks + `3 x 44,473` clip chunks, commit `983fc6af` / tip
-`5f159730e`, exclusive perf lock, 1-min load `3.90 -> 1.49`; [`docs/plans/logs/0178.md`](../plans/logs/0178.md)):
+`5f159730e`, exclusive perf lock, 1-min load `3.90 -> 1.49`; [`docs/plans/logs/0178.md`](../plans/done/logs/0178.md)):
 
 | cell | GPU p50 (`<=16.6`) | wall p50 | CPU p50 | `hit` | `far` | `sky` | `light+spec` | `denoise` | `comp` | `fsr2` | chunk prep | mirror live |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -2675,7 +2675,7 @@ default `RESIDENCY_FULL` was restored to `(32, 34)` (`RESIDENCY_PORTABLE = (16, 
 RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1755 MHz P0`, `1920x1080` output from `960x540`
 internal FSR 2 scale 2, `--source ruins --shot lake --time 09:30 --frames 180` + 30-frame P0
 warmup via `batch-lib.sh`, exclusive perf lock, 1-min load `7.92–9.67` loaded: indicative;
-[`docs/plans/logs/0187.md`](../plans/logs/0187.md)):
+[`docs/plans/logs/0187.md`](../plans/done/logs/0187.md)):
 
 | cell | profile | `cloud sky` (ms) | `cloud bsm` (ms) | `cloud march` (ms) | `cloud recon` (ms) | clouds sum (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -2699,7 +2699,7 @@ Settled RTX 3080 Laptop `Floor` `1920x1080` (`960x540` internal FSR 2 scale 2, c
 `--settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, unbroken
 `exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS uncapped `83–96 C`, NVIDIA
 GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, 1-min load `6.88–11.66`, loaded: indicative;
-[`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
+[`docs/plans/logs/0199.md`](../plans/done/logs/0199.md)):
 
 | cell (`Floor` `1920x1080`) | binary | `far raster` (ms) | `hit` (ms) | `far + hit` (ms) | `light` (ms) | `egui` GPU p50 / p99 (ms) | `gpu frame` / `march GPU` p50 (ms) | `frame CPU` p50 (ms) | `far levels` live (MiB) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -2725,7 +2725,7 @@ from Plan 0183's `166 MiB`) and `far + hit` at **`3.341 ms`** (`-0.010 ms` vs Pl
 uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1740 MHz P0`, `1920x1080`
 output from `960x540` internal FSR 2 scale 2, `--source ruins --shot lake --time 09:30 --frames
 180` + 30-frame P0 warmup via `batch-lib.sh`, exclusive perf lock, 1-min load `13.13–23.72` Floor /
-`6.56–10.79` Rich loaded: indicative; [`docs/plans/logs/0036.md`](../plans/logs/0036.md)):
+`6.56–10.79` Rich loaded: indicative; [`docs/plans/logs/0036.md`](../plans/done/logs/0036.md)):
 
 | cell | profile | `fall map` med30 / p50 (ms) | `composite` (ms) | `precip` (ms) | weather delta (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -2755,7 +2755,7 @@ Settled RTX 3080 Laptop `Floor` and `Rich` `1920x1080` (`960x540` internal FSR 2
 `--settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, commit
 `43e718cdb`, unbroken `exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS uncapped
 `84–90 C`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, 1-min load `3.91–8.31`,
-loaded: indicative; `live/p5-rtx/` & `live/p5-rtx-sizes/`, [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+loaded: indicative; `live/p5-rtx/` & `live/p5-rtx-sizes/`, [`docs/plans/logs/0200.md`](../plans/done/logs/0200.md)):
 
 | cell (`1920x1080`) | profile | `far raster` (ms) | `hit` (ms) | `far + hit` (ms) | `light` (ms) | `march GPU` p50 (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) | `mirror` / `far` live |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -2784,7 +2784,7 @@ scenes and all other `Rich` scenes (`outdoor`, `FungalGrove 00:00`, `ruins`, `be
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 Vulkan driver `615.78.08`, `--release --features profiler`, `1920x1080`, `perf-lock.sh exclusive`,
 1-min load `2.21–11.23`, loaded: indicative; tip `51d7f471a` vs `main` base `5c7ca68ef`;
-`live/p4-rtx/`, [`docs/plans/logs/0204.md`](../plans/logs/0204.md)):
+`live/p4-rtx/`, [`docs/plans/logs/0204.md`](../plans/done/logs/0204.md)):
 
 - **Settled 1080p `Floor` / `Rich` GPU p50 (`--settled-start --frames 30`, tip `51d7f471a`):**
   - `notre-dame` (`5 cm`, `r_full = 32`): Floor **`9.48–11.20 ms`** (vs base `9.16–11.92 ms`), Rich **`11.36 ms`** (**met** `<= 16.6 ms`); `slotless_stops` **`264–268 -> 0`**; `far` p99 **`10.83–11.16 -> 6.21–6.35 ms`**.
@@ -2807,7 +2807,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 308
 Vulkan driver `615.78.08`, `--release`, `1920x1080` FSR 2 scale 2 `castle` `CastleShot::Gate`
 courtyard, `perf-lock.sh exclusive`, quiet: 1-min load `3.06 -> 3.18`, GPU `1755 MHz P0`;
 `cargo nextest run --release --no-capture -p flythrough --test gpu_rubble_scene --run-ignored only -E 'test(=reading::rtx_1080p_castle_abba_budget)'`;
-[`docs/plans/logs/0196.md`](../plans/logs/0196.md)):
+[`docs/plans/logs/0196.md`](../plans/done/logs/0196.md)):
 
 | profile (`1080p castle`) | state | `"rubble step"` (ms) | `"rubble draw"` (ms) | sum (ms) | total `march GPU` (ms) |
 |---|---|---:|---:|---:|---:|
@@ -2833,7 +2833,7 @@ Post-polish settled RTX 3080 Laptop `Floor` and `Rich` `1920x1080` (`960x540` in
 `--source notre-dame --settle-far --census --frames 60`, `r_full = 32, r_lod = 34`, `b0e85f8c5`,
 unbroken `exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS, NVIDIA GeForce RTX
 3080 Laptop GPU 8 GB, P0 `1740–1755 MHz`, 1-min load `4.45–6.69`, loaded: indicative, `pool_full = 0`;
-`live/p5-nfr/*/run.log`, [`docs/plans/logs/0179.md`](../plans/logs/0179.md)):
+`live/p5-nfr/*/run.log`, [`docs/plans/logs/0179.md`](../plans/done/logs/0179.md)):
 
 | cell (`1920x1080`) | profile | `hit` (ms) | `far` (ms) | `skyA` (ms) | `frox` (ms) | `light` (ms) | `den` (ms) | `comp+` (ms) | `gpu frame` (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -2859,7 +2859,7 @@ NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, Vulkan driver `615.78.08`, `1920x1080` 
 `960x540` internal FSR 2 scale 2, `--settle-far --frames 120` via `batch-lib.sh`, `--profiler-dump`
 on `mountains`/`ruins`/`outdoor` and PassTimer + `FarStats` on `notre-dame` to stay under the
 3-lane `6G` cgroup cap, unbroken `exclusive` perf lock, 1-min load `2.48–14.16`, loaded: indicative;
-`live/p4-abba/`, [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
+`live/p4-abba/`, [`docs/plans/logs/0201.md`](../plans/done/logs/0201.md)):
 
 | scene & profile (`1920x1080`) | base A1 / A2 `gpu` (ms) | tip B1 / B2 `gpu` (ms) | tip `far raster` (ms) | tip `hit` (ms) | tip `far + hit` (ms) | tip `sky aerial` (ms) | tip `light` (ms) | tip `liquid` (ms) | standing |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
@@ -2879,7 +2879,7 @@ on `mountains`/`ruins`/`outdoor` and PassTimer + `FarStats` on `notre-dame` to s
 Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB at
 `1740 MHz` P0, Vulkan driver `615.78.08`, `1920x1080` output from `960x540` internal FSR 2 scale 2,
 `--settle-far --frames 120 --profiler-dump` via `batch-lib.sh`, unbroken `exclusive` perf lock,
-1-min load `5.20–18.72`, loaded: indicative; `live/p3-abba/`, [`docs/plans/logs/0202.md`](../plans/logs/0202.md)):
+1-min load `5.20–18.72`, loaded: indicative; `live/p3-abba/`, [`docs/plans/logs/0202.md`](../plans/done/logs/0202.md)):
 
 | scene & profile (`1920x1080`) | base A1 / A2 `gpu` (ms) | tip B1 / B2 `gpu` (ms) | tip `far skirt` (ms) | tip `cloud march` (ms) | tip `cloud recon` (ms) | tip `composite` (ms) | standing |
 |---|---:|---:|---:|---:|---:|---:|---|
@@ -2896,7 +2896,7 @@ and `summit`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA G
 Laptop GPU 8 GB at `1740–1755 MHz` P0, Vulkan driver `615.78.08`, `1920x1080` output from `960x540`
 internal FSR 2 scale 2, `--source nepal --time 14:00 --settle-far --frames 180 --profiler-dump`
 via `batch-lib.sh`, `perf-lock.sh exclusive`, 1-min load `4.10–7.33`, loaded: indicative;
-`live/p4-rtx-abba/`, [`docs/plans/logs/0203.md`](../plans/logs/0203.md)):
+`live/p4-rtx-abba/`, [`docs/plans/logs/0203.md`](../plans/done/logs/0203.md)):
 
 | shot & profile (`1920x1080`) | `gpu frame` (ms) | wall p50 (ms) | `far raster` (ms) | `hit` (ms) | `far skirt` (ms) | `light` (ms) | `liquid` (ms) | `sky aerial` (ms) | `froxel scatter` (ms) | standing |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
@@ -2923,7 +2923,7 @@ an active 3D forked-bolt capture (`ruins canyon 09:30 --weather front --frames 1
 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1740 MHz P0`,
 `1920x1080` output from `960x540` internal FSR 2 scale 2, `batch-lib.sh` unbroken `exclusive` perf
 lock + 30-frame P0 warmup, 1-min load `7.62–9.38` loaded: indicative; `live/p5-rtx/`,
-[`docs/plans/logs/0182.md`](../plans/logs/0182.md)):
+[`docs/plans/logs/0182.md`](../plans/done/logs/0182.md)):
 
 | cell (`1920x1080`) | profile | `cloud sky` (ms) | `cloud march` (ms) | `composite` (ms) | `lightning` med / peak (ms) | `precip` (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -2950,7 +2950,7 @@ on `cave` and `ruins lake 12:00`, ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS u
 GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1755 MHz P0` across all 8 timed cells,
 `1920x1080` output from `960x540` internal FSR 2 scale 2, `batch-lib.sh` unbroken `exclusive` perf
 lock + 30-frame P0 warmup, 1-min load `8.03–17.74` loaded: indicative; `live/p2-abba/`,
-[`docs/plans/logs/0209.md`](../plans/logs/0209.md)):
+[`docs/plans/logs/0209.md`](../plans/done/logs/0209.md)):
 
 | cell (`1920x1080`, `ruins lake 00:00`) | profile | `liquid` (ms) | `composite` (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
 |---|---|---:|---:|---:|---:|
@@ -2973,7 +2973,7 @@ lights) on `--source outdoor --castle --castle-shot approach --time 20:30 --sett
 3080 Laptop GPU 8 GB, driver `615.78.08`, `1740 MHz P0` across all 8 timed cells, `1920x1080`
 output from `960x540` internal FSR 2 scale 2, `batch-lib.sh` unbroken `exclusive` perf lock +
 30-frame P0 warmup, 1-min load `6.22–19.60` loaded: indicative; `live/phase7-abba/`,
-[`docs/plans/logs/0181.md`](../plans/logs/0181.md)):
+[`docs/plans/logs/0181.md`](../plans/done/logs/0181.md)):
 
 | cell (`1920x1080`, `castle approach 20:30`) | profile | `froxel scatter` (ms) | `thermal draw` (ms) | `froxel + thermal` (ms) | `gpu frame` med30 (ms) | `wall` p50 (ms) | `frame targets` (B) |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -3004,7 +3004,7 @@ ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 L
 driver `615.78.08`, `1740 MHz P0` across all 32 timed cells, `1920x1080` output from `960x540`
 internal FSR 2 scale 2, `batch-lib.sh` unbroken `exclusive` perf lock + 30-frame P0 warmup,
 1-min load `6.58–11.94` loaded: indicative; `live/p5-abba/`,
-[`docs/plans/logs/0207.md`](../plans/logs/0207.md)):
+[`docs/plans/logs/0207.md`](../plans/done/logs/0207.md)):
 
 | cell (`1920x1080`, `12:00`) | profile | `hit` A / B (ms) | `liquid` A / B (ms) | `hit + liquid` Δ (ms) | `march GPU p50` B1 / B2 (ms) | `frame targets` (B) |
 |---|---|---:|---:|---:|---:|---:|
@@ -3034,7 +3034,7 @@ thanks to retiring `WaterReflection::Off` and keeping foam/caustic temporaries d
 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`,
 `1740 MHz P0`, `1920x1080` output from `960x540` internal FSR 2 scale 2, `batch-lib.sh` unbroken
 `exclusive` perf lock + 30-frame P0 warmup, 1-min load `7.87–9.35` loaded: indicative;
-`live/p6-abba/`, [`docs/plans/logs/0127.md`](../plans/logs/0127.md)):
+`live/p6-abba/`, [`docs/plans/logs/0127.md`](../plans/done/logs/0127.md)):
 
 | cell (`1920x1080`) | profile | `hit` (ms) | `far raster` (ms) | `subvoxel fill` (ms) | `atrous` (ms) | `fsr2 input` (ms) | `gpu frame` med30 (ms) | `march GPU` p50 (ms) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -3061,7 +3061,7 @@ translucent Naica crystals and locked `tone_map_hue_keeping`), ROG Zephyrus G15 
 Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1740 MHz
 P0`, `1920x1080` output from `960x540` internal FSR 2 scale 2, `batch-lib.sh` unbroken
 `exclusive` perf lock + 30-frame P0 warmup, 1-min load `7.86–14.53` loaded: indicative;
-`live/p6-rtx-nfr/`, [`docs/plans/logs/0167.md`](../plans/logs/0167.md)):
+`live/p6-rtx-nfr/`, [`docs/plans/logs/0167.md`](../plans/done/logs/0167.md)):
 
 - **7-hue emitter stress (`--source crystals --path crystals --path-mode tour --bake-thread on
   --frames 900`, Floor):** `light demand` p50/p99 `2,380,128 / 2,535,655`, `light place` p50/p99

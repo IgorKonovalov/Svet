@@ -622,7 +622,7 @@ and checks each row above for a number, a machine and a commit.
 > resume notes go to the plan's readings log, `docs/plans/logs/0095.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings: [`logs/0095.md`](../logs/0095.md).
+Readings: [`logs/0095.md`](logs/0095.md).
 
 Amended 2026-11-20 (architect, at W1): the phases were renumbered; the rows below keep their
 names. The first form's Phase 3 (the sun's step) is Phase 8 now, its Phase 4 (W1) is Phase 3,

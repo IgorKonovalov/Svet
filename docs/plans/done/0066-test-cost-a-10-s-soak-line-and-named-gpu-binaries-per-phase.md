@@ -126,7 +126,7 @@ phase** (a render phase would reach the tip blind).
 > resume notes go to the plan's readings log, `docs/plans/logs/0066.md` (started from
 > `templates/readings-log.md`), and this section links it once it exists.
 
-Readings log: [logs/0066.md](../logs/0066.md).
+Readings log: [logs/0066.md](logs/0066.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

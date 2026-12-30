@@ -1174,7 +1174,7 @@ integer up-scale of a world structure; neither reads the other's code.
 > no pass list, no self-assessment. Deviations and unmet done-whens are **always** disclosed.
 > Readings, gate counts, attempts, sweeps and resume notes go to the readings log, linked below.
 
-Readings, gate counts and attempts: [`logs/0083.md`](../logs/0083.md).
+Readings, gate counts and attempts: [`logs/0083.md`](logs/0083.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

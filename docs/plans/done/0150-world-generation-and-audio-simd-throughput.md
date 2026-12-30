@@ -108,7 +108,7 @@ None yet.
 ### Close triggers
 
 - Public API changed: no (`Moss`/`Stain` implement existing `Decoration` site methods; `StampedSource` implements existing optional `WorldSource` methods).
-- Budget readings: recorded in [logs/0150.md](../logs/0150.md) (ASUS ROG GA503QS, Ryzen 9 5900HS, exclusive perf lock, CPU-capped at `3301 / 4683 MHz`).
+- Budget readings: recorded in [logs/0150.md](logs/0150.md) (ASUS ROG GA503QS, Ryzen 9 5900HS, exclusive perf lock, CPU-capped at `3301 / 4683 MHz`).
 - Outstanding human phases: none.
 
 ### Close review (2026-12-18, fresh session)

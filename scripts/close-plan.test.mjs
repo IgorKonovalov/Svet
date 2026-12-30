@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,7 +78,7 @@ test("close_plan_moves_rewrites_drops_roster_row_and_passes_all_doc_gates", () =
 
     writeFileSync(
       join(dir, "docs/roadmap.md"),
-      "# Roadmap\n\n## M1\n\nTracks [Plan 0147](plans/0147-speed.md#phase-1).\n",
+      "# Roadmap\n\n## M1\n\nTracks [Plan 0147](plans/0147-speed.md#phase-1) ([log](plans/logs/0147.md)).\n",
     );
     writeFileSync(
       join(dir, "docs/adrs/0001-stack.md"),
@@ -125,7 +125,10 @@ test("close_plan_moves_rewrites_drops_roster_row_and_passes_all_doc_gates", () =
       join(dir, "docs/plans/done/0116-prev.md"),
       "# 0116: Prev\n\n> **Status:** done, 2026-12-17\n\nFollowed by [0147](../0147-speed.md).\n",
     );
-    writeFileSync(join(dir, "docs/plans/logs/0147.md"), "# Plan 0147 log\n\nSee [plan](../0147-speed.md).\n");
+    writeFileSync(
+      join(dir, "docs/plans/logs/0147.md"),
+      "# Plan 0147 log\n\nSee [plan](../0147-speed.md), [prev](../done/0116-prev.md), and [roadmap](../../roadmap.md#m1).\n",
+    );
 
     git("add", ".");
     git("commit", "-q", "-m", "seed");
@@ -134,26 +137,47 @@ test("close_plan_moves_rewrites_drops_roster_row_and_passes_all_doc_gates", () =
     assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
     assert.ok(!existsSync(join(dir, "docs/plans/0147-speed.md")));
     assert.ok(existsSync(join(dir, "docs/plans/done/0147-speed.md")));
+    assert.ok(!existsSync(join(dir, "docs/plans/logs/0147.md")));
+    assert.ok(existsSync(join(dir, "docs/plans/done/logs/0147.md")));
 
     const moved = readFileSync(join(dir, "docs/plans/done/0147-speed.md"), "utf8");
     assert.ok(moved.includes("[roadmap](../../roadmap.md#m1)"), moved);
     assert.ok(moved.includes("[0148](../0148-other.md)"), moved);
     assert.ok(moved.includes("[0116](0116-prev.md)"), moved);
-    assert.ok(moved.includes("[log](../logs/0147.md)"), moved);
+    assert.ok(moved.includes("[log](logs/0147.md)"), moved);
+
+    const movedLog = readFileSync(join(dir, "docs/plans/done/logs/0147.md"), "utf8");
+    assert.ok(movedLog.includes("[plan](../0147-speed.md)"), movedLog);
+    assert.ok(movedLog.includes("[prev](../0116-prev.md)"), movedLog);
+    assert.ok(movedLog.includes("[roadmap](../../../roadmap.md#m1)"), movedLog);
 
     assert.ok(readFileSync(join(dir, "docs/plans/0148-other.md"), "utf8").includes("[0147](done/0147-speed.md)"));
     assert.ok(readFileSync(join(dir, "docs/plans/done/0116-prev.md"), "utf8").includes("[0147](0147-speed.md)"));
-    assert.ok(readFileSync(join(dir, "docs/plans/logs/0147.md"), "utf8").includes("[plan](../done/0147-speed.md)"));
-    assert.ok(readFileSync(join(dir, "docs/roadmap.md"), "utf8").includes("[Plan 0147](plans/done/0147-speed.md#phase-1)"));
+    assert.ok(
+      readFileSync(join(dir, "docs/roadmap.md"), "utf8").includes(
+        "[Plan 0147](plans/done/0147-speed.md#phase-1) ([log](plans/done/logs/0147.md))",
+      ),
+    );
     assert.ok(readFileSync(join(dir, "docs/adrs/0001-stack.md"), "utf8").includes("[0147](../plans/done/0147-speed.md)"));
 
     const readme = readFileSync(join(dir, "docs/plans/README.md"), "utf8");
     assert.ok(!readme.includes("[0147]"));
     assert.ok(readme.includes("[0148](0148-other.md)"));
 
-    // git status shows the rename staged by `git mv` (and worktree M from outgoing link rewrites).
+    // git status shows both renames staged by `git mv` (and worktree M from outgoing link rewrites).
     const status = git("status", "--porcelain");
     assert.match(status, /^R[M ]\s+docs\/plans\/0147-speed\.md -> docs\/plans\/done\/0147-speed\.md/m);
+    assert.match(status, /^R[M ]\s+docs\/plans\/logs\/0147\.md -> docs\/plans\/done\/logs\/0147\.md/m);
+
+    // Sparse worktree invocation fails fast with clear instruction:
+    const wt = join(dir, "sparse-wt");
+    git("config", "extensions.worktreeConfig", "true");
+    git("worktree", "add", "-q", "--no-checkout", "-b", "plan-0148", wt, "HEAD");
+    execFileSync("git", ["sparse-checkout", "set", "--no-cone", "/*", "!/docs/plans/done/"], { cwd: wt });
+    execFileSync("git", ["checkout", "-q"], { cwd: wt });
+    const sparseRes = spawnSync(process.execPath, [CLOSE_PLAN, "0148", "--root", wt], { encoding: "utf8" });
+    assert.equal(sparseRes.status, 1);
+    assert.match(sparseRes.stderr, /sparse worktree.*git sparse-checkout disable/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -177,9 +201,114 @@ test("lane_sh_dry_run_dispatches_phase_soak_one_and_tip", () => {
 
   const tip = run("tip");
   assert.equal(tip.status, 0, tip.stderr);
+  assert.match(tip.stderr, /lane-run\.sh: auto \(\d+ plan lanes -> (12 jobs, 16G|4 jobs, 6G) mem\)/);
   assert.match(tip.stderr, /test-changed\.mjs --profile gate --sole --since main/);
-  assert.match(tip.stderr, /node scripts\/ci-cheap\.mjs/);
+  assert.match(tip.stderr, /node scripts\/ci-cheap\.mjs --no-cargo/);
+
+  const tipOverride = spawnSync("bash", [LANE_SH, "--dry-run", "tip"], {
+    encoding: "utf8",
+    env: { ...process.env, SVET_LANE_COUNT: "3" },
+  });
+  assert.equal(tipOverride.status, 0, tipOverride.stderr);
+  assert.match(tipOverride.stderr, /lane-run\.sh: auto \(3 plan lanes -> 4 jobs, 6G mem\)/);
+
+  const newSparse = run("new", "plan-0999");
+  assert.equal(newSparse.status, 0, newSparse.stderr);
+  assert.match(newSparse.stderr, /worktree add --no-checkout -b plan-0999 .*\/\.agents\/worktrees\/plan-0999 main/);
+  assert.match(newSparse.stderr, /sparse-checkout set --no-cone \/\* !\/docs\/plans\/done\/ !\/docs\/reviews\/ !\/docs\/images\/ !\/site\//);
+  assert.match(newSparse.stderr, /link\.sh --check voxel-engine/);
+
+  const newFull = run("new", "arch-0999");
+  assert.equal(newFull.status, 0, newFull.stderr);
+  assert.match(newFull.stderr, /worktree add -b arch-0999 .*\/\.agents\/worktrees\/arch-0999 main/);
+  assert.doesNotMatch(newFull.stderr, /sparse-checkout/);
+
+  const newOptOut = run("new", "plan-0999", "plan-0213", "--full-checkout");
+  assert.equal(newOptOut.status, 0, newOptOut.stderr);
+  assert.match(newOptOut.stderr, /worktree add -b plan-0999 .*\/\.agents\/worktrees\/plan-0999 plan-0213/);
+  assert.doesNotMatch(newOptOut.stderr, /sparse-checkout/);
 
   assert.equal(run("unknown").status, 2);
   assert.equal(run("soak-one", "only-one-arg").status, 2);
+});
+
+test("lane_sh_new_creates_sparse_plan_and_full_arch_worktrees_wires_link_sh_and_seeds_guests", () => {
+  if (process.platform === "win32") return;
+  const dir = mkdtempSync(join(tmpdir(), "lane-new-test-"));
+  const repo = join(dir, "repo");
+  const fakeLink = join(dir, "link.sh");
+  try {
+    mkdirSync(repo, { recursive: true });
+    const git = (...a) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+    git("init", "-q", "-b", "main");
+    for (const rel of [
+      "crates/svet-world/lib.rs",
+      "crates/svet-script-wasm/wit/world.wit",
+      "docs/roadmap.md",
+      "docs/plans/done/0001-done.md",
+      "docs/reviews/2026-12-01.md",
+      "docs/images/shots.json",
+      "site/package.json",
+    ]) {
+      mkdirSync(join(repo, rel, ".."), { recursive: true });
+      writeFileSync(join(repo, rel), "seed\n");
+    }
+    mkdirSync(join(repo, "scripts"), { recursive: true });
+    writeFileSync(join(repo, "scripts/lane.sh"), readFileSync(LANE_SH, "utf8"));
+    chmodSync(join(repo, "scripts/lane.sh"), 0o755);
+    git("add", "crates", "docs", "site", "scripts/lane.sh");
+    git("commit", "-q", "-m", "seed");
+
+    // Seed pre-built guest wasm in main/target/guests:
+    mkdirSync(join(repo, "target/guests"), { recursive: true });
+    writeFileSync(join(repo, "target/guests/echo.wasm"), "wasm-bytes");
+
+    // Stub link.sh supporting normal sync + --check (and FAIL_CHECK=1 to test non-zero exit):
+    writeFileSync(
+      fakeLink,
+      '#!/bin/bash\nif [ "$1" = "--check" ]; then [ "${FAIL_CHECK:-0}" = 1 ] && exit 1; touch "$3/.linked-checked"; exit 0; fi\nmkdir -p "$2/.agents"\ntouch "$2/.linked"\n',
+    );
+    chmodSync(fakeLink, 0o755);
+
+    const rSparse = spawnSync("bash", [join(repo, "scripts/lane.sh"), "new", "plan-0101"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, SVET_LINK_SH: fakeLink },
+    });
+    assert.equal(rSparse.status, 0, `${rSparse.stdout}\n${rSparse.stderr}`);
+    const wtSparse = join(repo, ".agents/worktrees/plan-0101");
+    assert.equal(existsSync(join(wtSparse, "crates/svet-world/lib.rs")), true);
+    assert.equal(existsSync(join(wtSparse, "docs/roadmap.md")), true);
+    assert.equal(existsSync(join(wtSparse, "docs/plans/done/0001-done.md")), false, "done/ sparse-excluded");
+    assert.equal(existsSync(join(wtSparse, "docs/reviews/2026-12-01.md")), false, "reviews/ sparse-excluded");
+    assert.equal(existsSync(join(wtSparse, "docs/images/shots.json")), false, "images/ sparse-excluded");
+    assert.equal(existsSync(join(wtSparse, "site/package.json")), false, "site/ sparse-excluded");
+    assert.equal(existsSync(join(repo, "docs/plans/done/0001-done.md")), true, "main remains full checkout");
+    assert.equal(existsSync(join(wtSparse, ".linked-checked")), true);
+    assert.equal(existsSync(join(wtSparse, "target/guests/echo.wasm")), true, "unchanged guest wasm seeded");
+
+    // arch-* defaults to full checkout:
+    const rArch = spawnSync("bash", [join(repo, "scripts/lane.sh"), "new", "arch-0101"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, SVET_LINK_SH: fakeLink },
+    });
+    assert.equal(rArch.status, 0, rArch.stderr);
+    assert.equal(existsSync(join(repo, ".agents/worktrees/arch-0101/docs/plans/done/0001-done.md")), true);
+    assert.equal(existsSync(join(repo, ".agents/worktrees/arch-0101/site/package.json")), true);
+
+    // Unwired check failure exits non-zero:
+    const rUnwired = spawnSync("bash", [join(repo, "scripts/lane.sh"), "new", "plan-0102"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, SVET_LINK_SH: fakeLink, FAIL_CHECK: "1" },
+    });
+    assert.notEqual(rUnwired.status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

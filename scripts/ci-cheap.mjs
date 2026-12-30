@@ -3,9 +3,10 @@
 // starting `node scripts/`, `node --test ` or `cargo doc `, with the workflow's and the step's
 // `env:`. The gate, GPU, guest, example, clippy and fmt steps are left to their own commands.
 //
-//   node scripts/ci-cheap.mjs [root]          run the cheap steps, a line each; exit 1 on a failure
-//   node scripts/ci-cheap.mjs --list [root]   print each step as `run` or `skip (<why>)`; run none
-//   node scripts/ci-cheap.mjs --jobs N        steps at once (default 4)
+//   node scripts/ci-cheap.mjs [root]              run the cheap steps, a line each; exit 1 on a failure
+//   node scripts/ci-cheap.mjs --no-cargo [root]   skip `cargo doc` steps (for `lane.sh tip`)
+//   node scripts/ci-cheap.mjs --list [root]       print each step as `run` or `skip (<why>)`; run none
+//   node scripts/ci-cheap.mjs --jobs N            steps at once (default 4)
 //
 // `root` holds `.github/workflows/ci.yml` and is each step's working directory (default this
 // repository); scripts/fixtures/ci-cheap is the seeded tree its test runs. A step's `if:` is read
@@ -136,9 +137,10 @@ export function envValue(value, os) {
 }
 
 /** `{ run: true }` for a cheap step that runs on `os`, else `{ run: false, why }`. */
-export function classify(step, os) {
+export function classify(step, os, { noCargo = false } = {}) {
   if (step.run === undefined) return { run: false, why: "no run:" };
   if (step.run.includes("\n") || !CHEAP.test(step.run)) return { run: false, why: "not cheap" };
+  if (noCargo && /^cargo\b/.test(step.run)) return { run: false, why: "--no-cargo" };
   if (step.if !== undefined) {
     const cond = step.if.replace(/^steps\.changes\.outputs\.rust == 'true'(?: && )?/, "");
     if (cond !== "") {
@@ -154,12 +156,12 @@ export const stepName = (step) =>
   step.name ?? (step.run !== undefined ? `run: ${step.run.split("\n")[0]}` : `uses: ${step.uses}`);
 
 /** The steps to run on `os`, each with its full env; `skipped` holds the rest with the reason. */
-export function plan(text, os) {
+export function plan(text, os, options = {}) {
   const { env, steps } = parseWorkflow(text);
   const run = [];
   const skipped = [];
   for (const step of steps) {
-    const c = classify(step, os);
+    const c = classify(step, os, options);
     if (!c.run) {
       skipped.push({ name: stepName(step), job: step.job, why: c.why });
       continue;
@@ -209,10 +211,12 @@ export async function runAll(steps, root, jobs) {
 
 async function main(argv) {
   let list = false;
+  let noCargo = false;
   let jobs = Math.min(Math.max(4, availableParallelism()), 8);
   let root = REPO_ROOT;
   for (let k = 0; k < argv.length; k++) {
     if (argv[k] === "--list") list = true;
+    else if (argv[k] === "--no-cargo") noCargo = true;
     else if (argv[k] === "--jobs") jobs = Number(argv[++k]);
     else if (argv[k].startsWith("--")) throw new Error(`ci-cheap: unknown flag ${argv[k]}`);
     else root = resolve(argv[k]);
@@ -221,7 +225,7 @@ async function main(argv) {
     throw new Error("ci-cheap: --jobs takes a positive integer");
   }
   const os = runnerOs();
-  const p = plan(readFileSync(resolve(root, ".github/workflows/ci.yml"), "utf8"), os);
+  const p = plan(readFileSync(resolve(root, ".github/workflows/ci.yml"), "utf8"), os, { noCargo });
   if (list) {
     for (const s of p.run) console.log(`run   ${s.job}: ${s.name}`);
     for (const s of p.skipped) console.log(`skip  ${s.job}: ${s.name} (${s.why})`);

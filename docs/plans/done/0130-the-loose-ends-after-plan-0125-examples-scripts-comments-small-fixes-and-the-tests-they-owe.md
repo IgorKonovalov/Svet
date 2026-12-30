@@ -179,7 +179,7 @@ reading), read once with `--census` before and after.
 
 ## Implementation log
 
-> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0130.md`](../logs/0130.md).
+> Written by `dev`. Readings and resume notes go to [`docs/plans/logs/0130.md`](logs/0130.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|

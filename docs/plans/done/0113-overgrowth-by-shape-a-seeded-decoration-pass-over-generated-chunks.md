@@ -315,11 +315,11 @@ the same counts per clip chunk.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](../logs/0113.md) | 41796a33 |
-| 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](../logs/0113.md) | c96006dc |
-| 3: anchors and small prefabs | dev | done; deviations in Notes; readings in [the log](../logs/0113.md) | 80dc0301 |
-| 4: the coarse answer | dev | done (done-when 1 as amended 2026-12-01: both halves asserted in the fix); deviations in Notes; readings in [the log](../logs/0113.md) | f66f917f, fix f3bd8fe3 |
-| 5: cross-platform vectors and the readings | dev | done on Linux; the Windows arm is read at the merge's CI (Notes); readings in [the log](../logs/0113.md) | committed with this row |
+| 1: the wrapper, one pass, moss on an open top | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 41796a33 |
+| 2: the helpers, the second pass and the skip | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | c96006dc |
+| 3: anchors and small prefabs | dev | done; deviations in Notes; readings in [the log](logs/0113.md) | 80dc0301 |
+| 4: the coarse answer | dev | done (done-when 1 as amended 2026-12-01: both halves asserted in the fix); deviations in Notes; readings in [the log](logs/0113.md) | f66f917f, fix f3bd8fe3 |
+| 5: cross-platform vectors and the readings | dev | done on Linux; the Windows arm is read at the merge's CI (Notes); readings in [the log](logs/0113.md) | committed with this row |
 
 ### Notes
 

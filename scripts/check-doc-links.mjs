@@ -24,7 +24,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync, statSync } from 'node:fs';
-import { join, dirname, resolve, relative, sep } from 'node:path';
+import { join, dirname, posix, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // fileURLToPath, not URL.pathname: the latter yields "/D:/..." on Windows, which is not a
@@ -68,14 +68,67 @@ function slug(text) {
     .replace(/ /g, '-');
 }
 
+/** Preload git-tracked paths marked `SKIP_WORKTREE` (`S `) in sparse worktrees (`root` == git toplevel). */
+function loadSparseIndex() {
+  const skipFiles = new Set();
+  const skipDirs = new Set();
+  try {
+    const top = resolve(
+      execFileSync('git', ['rev-parse', '--show-toplevel'], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim(),
+    );
+    if (top !== root) return { skipFiles, skipDirs };
+    const out = execFileSync('git', ['ls-files', '-t', '-z'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    for (const entry of out.split('\0')) {
+      if (!entry.startsWith('S ')) continue;
+      const rel = entry.slice(2).split(sep).join('/');
+      skipFiles.add(rel);
+      let d = posix.dirname(rel);
+      while (d && d !== '.') {
+        skipDirs.add(d);
+        d = posix.dirname(d);
+      }
+    }
+  } catch {
+    // Non-git fixture tree; disk checks apply directly.
+  }
+  return { skipFiles, skipDirs };
+}
+
+const { skipFiles, skipDirs } = loadSparseIndex();
+const toRepoRel = (abs) => relative(root, abs).split(sep).join('/');
+
+function readTargetMarkdown(abs) {
+  if (existsSync(abs)) return readFileSync(abs, 'utf8');
+  const rel = toRepoRel(abs);
+  if (skipFiles.has(rel)) {
+    return execFileSync('git', ['cat-file', '-p', `:${rel}`], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  }
+  return null;
+}
+
 const anchorCache = new Map();
 /** The fragments a markdown file answers to: its headings' slugs and its HTML anchors. */
 function anchors(file) {
   if (anchorCache.has(file)) return anchorCache.get(file);
   const seen = new Map();
   const set = new Set();
+  const content = readTargetMarkdown(file) ?? '';
   let inFence = false;
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
+  for (const line of content.split('\n')) {
     if (/^\s*(```|~~~)/.test(line)) {
       inFence = !inFence;
       continue;
@@ -120,15 +173,36 @@ for (const file of markdownFiles()) {
         const fragment = hash < 0 ? '' : decodeURIComponent(target.slice(hash + 1));
         const where = `${relative(root, file)}:${i + 1} -> ${target}`;
         let abs = file;
+        let targetIsDir = false;
         if (path) {
           checked++;
           abs = path.startsWith('/') ? join(root, path) : resolve(dirname(file), path);
-          if (!existsSync(abs) || (path.endsWith('/') && !statSync(abs).isDirectory())) {
-            broken.push(where);
-            continue;
+          const onDisk = existsSync(abs);
+          if (onDisk) {
+            targetIsDir = statSync(abs).isDirectory();
+            if (path.endsWith('/') && !targetIsDir) {
+              broken.push(where);
+              continue;
+            }
+          } else {
+            const rel = toRepoRel(abs).replace(/\/+$/, '');
+            if (path.endsWith('/')) {
+              if (!skipDirs.has(rel)) {
+                broken.push(where);
+                continue;
+              }
+              targetIsDir = true;
+            } else if (skipFiles.has(rel)) {
+              targetIsDir = false;
+            } else if (skipDirs.has(rel)) {
+              targetIsDir = true;
+            } else {
+              broken.push(where);
+              continue;
+            }
           }
         }
-        if (!fragment || !abs.endsWith('.md') || statSync(abs).isDirectory()) continue;
+        if (!fragment || !abs.endsWith('.md') || targetIsDir) continue;
         fragments++;
         if (!anchors(abs).has(fragment.toLowerCase())) {
           broken.push(`${where} (no heading or anchor #${fragment} in ${relative(root, abs)})`);

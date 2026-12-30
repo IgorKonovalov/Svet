@@ -746,7 +746,7 @@ with red spans.
 
 ### Notes
 
-Readings, gate counts and the drift table: [`logs/0091.md`](../logs/0091.md).
+Readings, gate counts and the drift table: [`logs/0091.md`](logs/0091.md).
 
 - Phase 1: `--profiler-dump`'s row lives in `profiler/mod.rs` (chained from `flags.rs`); the
   collector is an inline module of `profiler/mod.rs`; `cli/parse.rs`, `lib.rs` and `main.rs`

@@ -3,7 +3,7 @@
 > **Status:** abandoned 2026-12-15, never built. Retired by the owner's answer 7 (a) to
 > [the open plans review](../../reviews/2026-12-15-open-plans.md): the driver's own disk cache
 > already makes a second start warm on both adapters (pipeline creation 0.36 to 0.54 s against
-> 35.5 to 36.7 s cold on the RTX, [logs/0103.md](../logs/0103.md)), so the plan would gain 0.1
+> 35.5 to 36.7 s cold on the RTX, [logs/0103.md](logs/0103.md)), so the plan would gain 0.1
 > to 0.3 s a start, and no consumer asked. Nothing leaves the tree: the test hook
 > `debug::set_pipeline_cache` and `the_pipeline_cache_pays` predate it. ADR-0087 is withdrawn,
 > never accepted. The trigger to draft it again is one line in `docs/backlog.md`

@@ -42,7 +42,9 @@ it on first use. Linux, Windows and macOS (13+ on Apple Silicon and Intel, Metal
 [ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md))
 are the supported platforms.
 
-On Linux, `.cargo/config.toml` links with `clang` and `mold`, `winit` and `wgpu` need the
+On Linux, `.cargo/config.toml` links with `clang` and `mold` (with unpacked split DWARF and
+zlib-compressed skeleton debug sections so test binaries stay half the size while keeping
+`RUST_BACKTRACE=1` `file:line` frames), `winit` and `wgpu` need the
 X11/Wayland headers and a Vulkan driver, `cpal` needs the ALSA headers, and `gilrs` (the
 gamepad) needs libudev. On Debian or Ubuntu:
 
@@ -180,9 +182,10 @@ when the runner exposes a Metal adapter, while Linux's `gpu_shader_portability` 
 shader offline to MSL 2.4 and checks Metal's 31-buffer-slot cap). Locally:
 
 ```sh
+scripts/lane.sh new <name> [<base>] [--full-checkout]   # bootstrap worktree, link.sh, guest .wasm, sparse docs on plan-*
 scripts/lane.sh phase [gpu_a,gpu_b]              # fmt, narrowed clippy/quick/doctests, optional RTX gpu_*
 scripts/lane.sh soak-one <pkg> <binary> <test>   # one ignored soak/reading test under the perf lock
-scripts/lane.sh tip                              # sole tests in reach and scripts/ci-cheap.mjs
+scripts/lane.sh tip                              # sole tests in reach, ci-cheap.mjs --no-cargo and narrowed cargo doc
 node scripts/test-changed.mjs --profile quick    # the crates a change touched, no GPU
 node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame   # named GPU binaries, on the RTX
 node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame --adapter lavapipe   # the same, goldens compared
@@ -286,8 +289,9 @@ with `scripts/record-screen.sh` (pass `--audio` to keep the device output as AAC
 Work is plan-driven. A design question becomes an ADR when there is a rejected alternative worth
 remembering ([`docs/adrs/`](adrs/README.md)), then a phased plan in
 [`docs/plans/`](plans/README.md), then code. Decisions are recorded once and cited by number; a
-closed plan moves to `docs/plans/done/` via `node scripts/close-plan.mjs NNNN` (which rewrites
-relative links, drops the active-roster row and runs the four doc gates). The [changelog](../CHANGELOG.md) entry and the version
+closed plan moves to `docs/plans/done/` (and its readings log to `docs/plans/done/logs/`) via
+`node scripts/close-plan.mjs NNNN` (which rewrites relative links, drops the active-roster row
+and runs the four doc gates). The [changelog](../CHANGELOG.md) entry and the version
 bump are written at a release tag, from the plans closed since the last one. The
 milestones are in the [roadmap](roadmap.md), the budgets every plan states its numbers against
 in [`docs/nfr.md`](nfr.md), and parked ideas in the [backlog](backlog.md).

@@ -45,7 +45,7 @@ CPUs, RTX 3080 Laptop; "RENOIR" is its AMD iGPU):
   6.42 ms against a line of 3.0, sync p99 12.5, `update + poll + sync` p99 14.82. `size` p99
   2.9 to 3.0 ms beside it. The forest at leaf fill 128 read a sync p99 of 7.28 to 7.46 ms
   against 6.
-- The profile of `alloc` ([logs/0096.md](../logs/0096.md), Phase 7; samples of the main thread
+- The profile of `alloc` ([logs/0096.md](logs/0096.md), Phase 7; samples of the main thread
   under `upload_record`, 3 502 in all): the brick loop's own body 1 274, `upload_brick`'s own
   471, `fill_slot` 463, `stage` 473, `stage_record` 218, `PoolAlloc::alloc` 54. "No single
   item holds a third": the cost is the per-brick path as a whole, about 9.5 µs a brick at
@@ -482,7 +482,7 @@ The owner: "go on both, all recommended, do not start until these lanes finish".
 
 ## Amended 2026-11-27 (architect, after Phase 5's stop)
 
-Read from the rows of [logs/0107.md](../logs/0107.md) (Phases 1 and 5) and the tree at
+Read from the rows of [logs/0107.md](logs/0107.md) (Phases 1 and 5) and the tree at
 `103e6715`. No run was made for this reading.
 
 ### The ruling
@@ -666,7 +666,7 @@ the default.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the sync's stages re-read, the bake thread on | dev | done; neither the stop line nor the order line fires (loaded); readings in [logs/0107.md](../logs/0107.md) | dd905d22 |
+| 1: the sync's stages re-read, the bake thread on | dev | done; neither the stop line nor the order line fires (loaded); readings in [logs/0107.md](logs/0107.md) | dd905d22 |
 | 2: the slot image as a pure function | dev | done; bench read loaded | 6afbb90c |
 | 3: the mirror takes an image, behind a setting | dev | done; gpu readings loaded | 68513d6e |
 | (merge of main v0.82.0, no conflicts) | dev | done | 344ec173 |
@@ -758,7 +758,7 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
   `alloc` p99 <= 3.0 ms missed in both arms (7.34 / 7.72 inline, 7.01 / 7.14 workers);
   `update + poll + sync` p99 <= 16.6 ms met in both (15.914 / 16.316, 13.896 / 14.304);
   forest leaf 128 sync p99 <= 6 ms missed (11.334 / 9.181). Held images: peak 67 108 736 B of
-  the 67 108 864 cap (RENOIR). Rows in [logs/0107.md](../logs/0107.md), Phase 5.
+  the 67 108 864 cap (RENOIR). Rows in [logs/0107.md](logs/0107.md), Phase 5.
 - **Gate at the tip:** `scripts/build-guests.sh`; `cargo nextest run --workspace --profile gate
   --no-fail-fast` at `3608a1b7`, perf lock, load1 3.64 / 3.64 / 3.22: 1506 run, 1505 passed,
   1 failed (`gpu_hud_golden::hud_golden_over_the_carved_view_is_pixel_exact`), 252 skipped,

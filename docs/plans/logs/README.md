@@ -8,8 +8,10 @@ reads the plan in full and, from here, only the latest `### Resume notes` and th
 phase's section.
 
 The file is started by the first dev phase that has a reading to record, from
-`.claude/skills/architect/references/templates/readings-log.md`, and linked from the plan's
-Implementation log. It stays in this folder when the plan moves to `done/`; the close review
-reads it for the budget readings it checks against `docs/nfr.md`.
+`.agents/plugins/voxel-engine/skills/architect/references/templates/readings-log.md`, and linked
+from the plan's Implementation log. When the plan closes (`node scripts/close-plan.mjs NNNN`),
+its log moves to `docs/plans/done/logs/NNNN.md` alongside `docs/plans/done/NNNN-*.md` so this
+folder holds only active plans' logs; the close review reads it for the budget readings it checks
+against `docs/nfr.md`.
 
 Plans before 0055 keep their readings inline; nothing is moved.

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Close a plan: move `docs/plans/NNNN-*.md` to `docs/plans/done/`, repair incoming and
-// outgoing relative markdown links, drop its active-roster row from `docs/plans/README.md`,
-// and run the four doc gates once (Plan 0147 Phase 4).
+// Close a plan: move `docs/plans/NNNN-*.md` to `docs/plans/done/` (and `docs/plans/logs/NNNN.md`
+// to `docs/plans/done/logs/NNNN.md` when present), repair incoming and outgoing relative
+// markdown links, drop its active-roster row from `docs/plans/README.md`, and run the doc gates
+// once (Plan 0147 Phase 4, Plan 0213 Phase 3).
 //
 // Usage:  node scripts/close-plan.mjs NNNN [--root <dir>] [--skip-checks]
 // Exit:   0 when the move, rewrites and four doc gates pass; 1 on a missing/ambiguous plan
@@ -65,33 +66,42 @@ export function rewriteMarkdownLinks(text, rewriteTarget) {
   return { text: lines.join("\n"), changed };
 }
 
-// Rewrite outgoing relative links inside a plan that moved from `docs/plans/<file>` to
-// `docs/plans/done/<file>`.
-export function rewriteOutgoingLinks(text, filename) {
-  const oldSelf = `docs/plans/${filename}`;
+// Rewrite every relative markdown link in a file that was at `oldRepoRel` before `moves`
+// (`Map<oldRepoPath, newRepoPath>`) and is now at `newRepoRel`.
+export function rewriteForMoves(text, oldRepoRel, newRepoRel, moves) {
+  const oldFromDir = posix.dirname(oldRepoRel);
+  const newFromDir = posix.dirname(newRepoRel);
+  const fileMoved = oldRepoRel !== newRepoRel;
   return rewriteMarkdownLinks(text, (pathPart, fragment) => {
     const trailingSlash = pathPart.endsWith("/");
-    const resolved = posix.normalize(posix.join("docs/plans", pathPart));
-    if (resolved === oldSelf) return `${filename}${fragment}`;
-    let rel = posix.relative("docs/plans/done", resolved);
+    const oldTarget = posix.normalize(posix.join(oldFromDir, pathPart));
+    const newTarget = moves.get(oldTarget) ?? oldTarget;
+    if (!fileMoved && newTarget === oldTarget) return `${pathPart}${fragment}`;
+    if (newTarget === newRepoRel) return `${posix.basename(newRepoRel)}${fragment}`;
+    let rel = posix.relative(newFromDir, newTarget);
     if (rel === "") rel = ".";
     if (trailingSlash && !rel.endsWith("/")) rel += "/";
     return `${rel}${fragment}`;
   });
 }
 
+// Rewrite outgoing relative links inside a plan that moved from `docs/plans/<file>` to
+// `docs/plans/done/<file>`.
+export function rewriteOutgoingLinks(text, filename, extraMoves = null) {
+  const oldSelf = `docs/plans/${filename}`;
+  const newSelf = `docs/plans/done/${filename}`;
+  const moves = new Map([[oldSelf, newSelf], ...(extraMoves ?? [])]);
+  return rewriteForMoves(text, oldSelf, newSelf, moves);
+}
+
 // Rewrite incoming relative links in `repoRelFile` that pointed to `docs/plans/<filename>`
-// so they point to `docs/plans/done/<filename>`.
-export function rewriteIncomingLinks(text, repoRelFile, filename) {
-  const oldTarget = `docs/plans/${filename}`;
-  const newTarget = `docs/plans/done/${filename}`;
-  const fromDir = posix.dirname(repoRelFile);
-  return rewriteMarkdownLinks(text, (pathPart, fragment) => {
-    const resolved = posix.normalize(posix.join(fromDir, pathPart));
-    if (resolved !== oldTarget) return `${pathPart}${fragment}`;
-    const rel = posix.relative(fromDir, newTarget);
-    return `${rel}${fragment}`;
-  });
+// (or any extra moved files) so they point to their new paths under `docs/plans/done/`.
+export function rewriteIncomingLinks(text, repoRelFile, filename, extraMoves = null) {
+  const moves = new Map([
+    [`docs/plans/${filename}`, `docs/plans/done/${filename}`],
+    ...(extraMoves ?? []),
+  ]);
+  return rewriteForMoves(text, repoRelFile, repoRelFile, moves);
 }
 
 // Remove the active-roster table row `| [NNNN](...) |` from `docs/plans/README.md`.
@@ -143,11 +153,37 @@ export function runDocGates(root = REPO_ROOT) {
   return { ok: failed.length === 0, failed };
 }
 
-// Execute the close move, link rewrites, roster removal and (unless skipped) doc gates.
+// Refuse to run inside a sparse worktree where sparse-skipped docs (`docs/plans/done/`,
+// `docs/reviews/`, etc.) would be missed by incoming link rewrites.
+function assertFullDocsCheckout(root) {
+  let hasSkipped = false;
+  try {
+    const out = execFileSync("git", ["ls-files", "-t", "-z", "--", "docs"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    hasSkipped = out.split("\0").some((e) => e.startsWith("S "));
+  } catch {
+    hasSkipped = false;
+  }
+  if (hasSkipped) {
+    throw Object.assign(
+      new Error(
+        "close-plan: refusing to run inside a sparse worktree (incoming link rewrites would miss sparse-skipped docs); run from a full checkout or run 'git sparse-checkout disable' first",
+      ),
+      { code: 1 },
+    );
+  }
+}
+
+// Execute the close move (plan + optional readings log), link rewrites, roster removal and doc gates.
 export function closePlan(planNumber, { root = REPO_ROOT, skipChecks = false } = {}) {
   if (!/^\d{4}$/.test(planNumber)) {
     throw Object.assign(new Error(`close-plan: expected 4-digit plan number, got '${planNumber}'`), { code: 2 });
   }
+  assertFullDocsCheckout(root);
   const plansDir = join(root, "docs", "plans");
   const doneDir = join(plansDir, "done");
   if (!existsSync(plansDir)) {
@@ -168,13 +204,35 @@ export function closePlan(planNumber, { root = REPO_ROOT, skipChecks = false } =
   const filename = matches[0];
   const oldRel = `docs/plans/${filename}`;
   const newRel = `docs/plans/done/${filename}`;
+  const moves = new Map([[oldRel, newRel]]);
+
+  const oldLogRel = `docs/plans/logs/${planNumber}.md`;
+  const newLogRel = `docs/plans/done/logs/${planNumber}.md`;
+  let logMoved = false;
+  if (existsSync(join(root, oldLogRel))) {
+    moves.set(oldLogRel, newLogRel);
+    logMoved = true;
+  }
+
   mkdirSync(doneDir, { recursive: true });
   execFileSync("git", ["mv", oldRel, newRel], { cwd: root, stdio: "inherit" });
+  if (logMoved) {
+    mkdirSync(join(doneDir, "logs"), { recursive: true });
+    execFileSync("git", ["mv", oldLogRel, newLogRel], { cwd: root, stdio: "inherit" });
+  }
 
-  // Rewrite outgoing links inside the moved plan.
+  // Rewrite outgoing links inside the moved plan (and moved log when present).
   const movedAbs = join(root, newRel);
-  const outgoing = rewriteOutgoingLinks(readFileSync(movedAbs, "utf8"), filename);
+  const outgoing = rewriteForMoves(readFileSync(movedAbs, "utf8"), oldRel, newRel, moves);
   if (outgoing.changed) writeFileSync(movedAbs, outgoing.text, "utf8");
+
+  let logOutgoingChanged = false;
+  if (logMoved) {
+    const movedLogAbs = join(root, newLogRel);
+    const logOut = rewriteForMoves(readFileSync(movedLogAbs, "utf8"), oldLogRel, newLogRel, moves);
+    logOutgoingChanged = logOut.changed;
+    if (logOut.changed) writeFileSync(movedLogAbs, logOut.text, "utf8");
+  }
 
   // Drop active-roster row from docs/plans/README.md.
   let rosterRemoved = 0;
@@ -185,12 +243,13 @@ export function closePlan(planNumber, { root = REPO_ROOT, skipChecks = false } =
     if (res.removed > 0) writeFileSync(readmePath, res.text, "utf8");
   }
 
-  // Rewrite incoming links across every markdown file in the tree.
+  // Rewrite incoming links across every other markdown file in the tree.
+  const movedTargets = new Set(moves.values());
   const updatedIncoming = [];
   for (const rel of markdownFiles(root)) {
-    if (rel === newRel) continue;
+    if (movedTargets.has(rel)) continue;
     const abs = join(root, rel);
-    const rewritten = rewriteIncomingLinks(readFileSync(abs, "utf8"), rel, filename);
+    const rewritten = rewriteForMoves(readFileSync(abs, "utf8"), rel, rel, moves);
     if (rewritten.changed) {
       writeFileSync(abs, rewritten.text, "utf8");
       updatedIncoming.push(rel);
@@ -200,7 +259,19 @@ export function closePlan(planNumber, { root = REPO_ROOT, skipChecks = false } =
   let gates = { ok: true, failed: [] };
   if (!skipChecks) gates = runDocGates(root);
 
-  return { filename, oldRel, newRel, outgoingChanged: outgoing.changed, rosterRemoved, updatedIncoming, gates };
+  return {
+    filename,
+    oldRel,
+    newRel,
+    logMoved,
+    oldLogRel: logMoved ? oldLogRel : null,
+    newLogRel: logMoved ? newLogRel : null,
+    outgoingChanged: outgoing.changed,
+    logOutgoingChanged,
+    rosterRemoved,
+    updatedIncoming,
+    gates,
+  };
 }
 
 function main(argv) {
@@ -234,6 +305,7 @@ function main(argv) {
   try {
     const res = closePlan(planNumber, { root, skipChecks });
     console.log(`close-plan: moved ${res.oldRel} -> ${res.newRel}`);
+    if (res.logMoved) console.log(`close-plan: moved ${res.oldLogRel} -> ${res.newLogRel}`);
     console.log(`close-plan: outgoing links rewritten=${res.outgoingChanged}, roster rows removed=${res.rosterRemoved}, incoming files updated=${res.updatedIncoming.length}`);
     for (const f of res.updatedIncoming) console.log(`  updated ${f}`);
     if (!res.gates.ok) {

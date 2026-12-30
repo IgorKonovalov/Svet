@@ -202,9 +202,9 @@ settings row or a `Lighting` field.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: Draw the directions that can face the eye | dev | built at `c07c48c2`; the encode bar missed at `WHOLE_UNDER` 2048 and is within its allowance at 4096 (batch 3, `fe28fc19`); three soak goldens not run (readings: [`logs/0144.md`](../logs/0144.md)) | `c07c48c2`, `fe28fc19`, `358717b5` |
-| 2: Four indexed vertices a quad | dev | built; forest `gpu:far raster` 2.448 to 1.981 and 2.469 to 1.818 ms, hills 1.581 to 1.177, ruins 1.455 to 1.140; index buffer 1.57, 0.54, 0.33 MB; three soak goldens pass (readings: [`logs/0144.md`](../logs/0144.md)) | `cdc5a92c` |
-| 3: The tip's readings and the docs | dev | built; RTX Floor `gpu:far raster` / `gpu:hit` / GPU sum: forest 1.958 / 0.797 / 6.71 ms, hills 1.175 / 1.447 / 6.77, ruins 1.054 / 1.662 / 7.31, High forest 2.007 / 2.282 / 13.56; far reserved 714.6 to 715.9 MB with index buffer; 4 RENOIR cells queued in night batch (readings: [`logs/0144.md`](../logs/0144.md)) | `a5c600b0` |
+| 1: Draw the directions that can face the eye | dev | built at `c07c48c2`; the encode bar missed at `WHOLE_UNDER` 2048 and is within its allowance at 4096 (batch 3, `fe28fc19`); three soak goldens not run (readings: [`logs/0144.md`](logs/0144.md)) | `c07c48c2`, `fe28fc19`, `358717b5` |
+| 2: Four indexed vertices a quad | dev | built; forest `gpu:far raster` 2.448 to 1.981 and 2.469 to 1.818 ms, hills 1.581 to 1.177, ruins 1.455 to 1.140; index buffer 1.57, 0.54, 0.33 MB; three soak goldens pass (readings: [`logs/0144.md`](logs/0144.md)) | `cdc5a92c` |
+| 3: The tip's readings and the docs | dev | built; RTX Floor `gpu:far raster` / `gpu:hit` / GPU sum: forest 1.958 / 0.797 / 6.71 ms, hills 1.175 / 1.447 / 6.77, ruins 1.054 / 1.662 / 7.31, High forest 2.007 / 2.282 / 13.56; far reserved 714.6 to 715.9 MB with index buffer; 4 RENOIR cells queued in night batch (readings: [`logs/0144.md`](logs/0144.md)) | `a5c600b0` |
 
 ### Notes
 
@@ -245,7 +245,7 @@ settings row or a `Lighting` field.
   --profile quick` 1719 passed / 62 skipped, `test-changed.mjs --profile quick` 642 passed,
   `far-read` unit test 1 passed, `cargo test --workspace --doc` 21 passed / 2 ignored, clippy
   default + `far-read` + `wasm,profiler,far-read`, `cargo fmt --all --check`, `cargo deny
-  check`, `ci-cheap.mjs` 20/20; details in [`logs/0144.md`](../logs/0144.md)).
+  check`, `ci-cheap.mjs` 20/20; details in [`logs/0144.md`](logs/0144.md)).
 - **Outstanding `human` phases:** none.
 
 ### Close review (2026-12-17, fresh session, tip `1a261681`)
