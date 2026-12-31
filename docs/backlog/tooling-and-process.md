@@ -2,6 +2,11 @@
 
 CI, cross-platform debugging, fuzzing, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0221`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
+## Shader call-graph switch, statement and nesting-depth budget in `gpu_shader_portability` (owner, 2026-12-31)
+
+`v0.105.0` CI failed on both Windows DX12 (`0x8007000E` OOM after 6m15s) and macOS Metal (`CompilerError` code 2 after 28s) compiling `hit` while `gpu_shader_portability` stayed green, because `every_shader_stays_within_call_graph_inlining_budget` only caps expanded `loops <= 200` and `image_ops <= 176` — missing storage-buffer `brick_pool0..3` `switch` / statement blowups and nested-loop depth (`hit` jumped from `132 -> 201` switches, `8,404 -> 10,869` statements, loop depth `3 -> 4`, fixed in `f9c049959`). Extend `gpu_shader_portability.rs` to also budget call-graph-expanded `switch`es, statements (or storage loads) and loop nesting depth, and sweep the remaining secondary call-site duplicates (`store_glazed_vault_bounce`'s 5 unrolled `glazed_record_face` calls in `store_read.wgsl`, and eager `select(..., subvoxel_host_voxel(rec.p), rec.subvoxel != 0u)` in `composite.wgsl` and `sky_light.wgsl`).
+**Pick up:** next tooling/shader hygiene chore or before any new shader module joins `HIT_MODULES` / `LIGHT_MODULES`.
+
 ## `llvmpipe` on CI is built from the pinned Mesa 26.2.6 tarball (2026-11-08)
 
 `.github/actions/lavapipe` builds Mesa `26.2.6` by `sha256` to avoid Ubuntu runner Mesa `26.0.x` SIGSEGVs without unpinnable PPAs.

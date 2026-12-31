@@ -92,6 +92,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026); con
 
 ## Tooling, tests and process
 
+- [Shader call-graph switch, statement and nesting-depth budget in `gpu_shader_portability`](backlog/tooling-and-process.md#shader-call-graph-switch-statement-and-nesting-depth-budget-in-gpu_shader_portability-owner-2026-12-31) (12-31) — extend headless inlining gate beyond `loops`/`image_ops` to catch DX12/Metal storage-`switch` & nesting blowups (`v0.105.0` `hit` fix) + sweep `store_glazed_vault_bounce` / eager `subvoxel_host_voxel` `select`s
 - [Post-roster codebase-wide deep architectural, lean and end-to-end performance audit](backlog/tooling-and-process.md#post-roster-codebase-wide-deep-architectural-lean-and-end-to-end-performance-audit-owner-2026-12-27) (12-27) — full lean/anti-pattern codebase review + end-to-end RTX/VRAM/RSS/startup benchmark sweep once all active plans close
 - [CI `llvmpipe` Mesa 26.2.6 tarball note](backlog/tooling-and-process.md#llvmpipe-on-ci-is-built-from-the-pinned-mesa-2626-tarball-2026-11-08) (11-08) — drop when runner ships Mesa >= 26.2.6
 - [Gamepad support in window](backlog/tooling-and-process.md#the-menu-with-a-gamepad-in-a-window-2026-11-16) (11-16) — next gamepad session
