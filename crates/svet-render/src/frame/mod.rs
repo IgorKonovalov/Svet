@@ -783,7 +783,7 @@ impl Frame {
     }
 
     /// Resizes the presentation target to `output` pixels while preserving the active
-    /// [`RenderSettings::scale`] under FSR 2 (`1` without FSR 2). Calling with the current
+    /// [`crate::RenderSettings::scale`] under FSR 2 (`1` without FSR 2). Calling with the current
     /// output and active internal sizes is a no-op that preserves temporal history and
     /// [`crate::debug::history_restarts`].
     pub fn resize_output(&mut self, output: [u32; 2]) {
