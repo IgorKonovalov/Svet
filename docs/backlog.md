@@ -28,7 +28,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026); con
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `EntitySunShadow::Off` is permanent (`0` dated arms pending).
 - **Overnight soak baseline (`2026-12-30`, `68fa7acf6` / `v0.104.0`)** ([full entry](backlog/tooling-and-process.md#overnight-soak-baseline-failures-on-lavapipe-68fa7acf6--v01040-2026-12-30)) — `7` of `177` open (`168/177` passed in `4,712.9 s` at `68fa7acf6`; `gpu_still` `2,2` pre-roll/settle & `gpu_path` `ruins` active-ring `BakeQueue` pool assert cleared in [Plan 0220](plans/done/0220-small-residency-settle-device-lost-and-knob-cleanup.md) at `b724b3bae`; `2` `gpu_far_field`, `3` `gpu_outdoor`, `gpu_wobble` rest/far, `cpu::replay` session trace remain); baseline exclusion list for Mode 4 area soaks.
-- **The README's images** — `0` stale shots (`2026-12-30` at `v0.104.0`: all `17` README shots refreshed under `tone_map_hue_keeping`, Water 1.5 surf foam/caustics/submerged shafts, `2.5 cm` toroidal meadow grass/wildflowers and `5 cm` Planck blackbody fire plumes; `notre-dame` interior stills (`nave`, `south-rose`, `choir 22:00`), `nepal` Khumbu vistas and `crystals` atrium remain ready candidates for the next `shots.json` gallery pass).
+- **The README's images** — `0` stale shots (`2026-12-31` at `v0.105.0`: `notre-dame.webp`, unfrozen `notre-dame-nave.webp` and `fungal-grove.webp` + companion X-ray Hero Curtain plates refreshed on top of the `v0.104.0` 17-shot gallery sweep).
 
 ## Next up
 

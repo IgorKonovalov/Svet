@@ -5,6 +5,59 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [0.105.0] - 2026-12-31
+
+Everything merged since 0.104.0, one entry for the release: measured WGSL `f16` / hot-path
+shader math and deterministic integer `isqrt` (Plan 0110), `2.5–5 cm` GPU sub-voxel tree crown
+leaf/needle fringes, hanging vines and coherent bough wind (Plan 0174), read-only `ChunkHandle`
+world borrows, monotonic `ChangeFeed` pull (`-93.3 %`) and post-upload `ClipChunk::Uploaded`
+compaction (`-0.98 GB` flight `VmHWM`, ADR-0152, Plan 0216), `28 -> 1` coalesced `ComputePass`
+encoding (`-35.3 %` CPU `frame encode`), `100 %` frozen rest froxels and `Frame::new`
+`VolumetricQuality::Off` (Plan 0218), zero-allocation `svet-physics` narrowphase (`-26.95 %`)
+and indexed `sleep_x` wake (Plan 0219), `r_full`-clamped small-residency pre-roll/settle,
+fallible `DeviceHealth` / `DeviceFault` GPU readbacks and knob/flag pruning (`-1`
+`RenderSettings` row, `-11` `flythrough` flags, Plan 0220), consumer lifecycle and enclosed
+sky-less profile helpers (`EG-0001..0006`, Plan 0226), the pre-2019 `5 cm` Notre-Dame de Paris
+architectural, interior and `2050 K` lighting overhaul (Plans 0222–0224), the ephemeral
+`docs/bugs.md` + `scripts/bugs.mjs` ledger (ADR-0153, Plan 0225), P0/P1 WGSL `NaN`/`select()`,
+decoder/Wasm/Reverb hardening and file splits, and refreshed Notre-Dame and Fungal-Grove Hero
+Curtain WebP plates.
+
+- **Added (`svet-render`, `svet-app`, `svet-audio`, `svet-world`, Plans 0174, 0220, 0226):**
+  `2.5–5 cm` (`16^3` / `32^3` per brick) procedural broadleaf/conifer crown fringes, dangling
+  vines and bough wind (`FoliageDetail`, `Frame::set_foliage_materials`, ADR-0129);
+  `DeviceHealth`, `DeviceFault` (`Frame::device_health`, `GpuWorld::device_health`) and
+  thread-safe fallible GPU readbacks surviving `wgpu` device loss without panicking; consumer
+  ergonomics (`RenderSettings::{without_sky, enclosed}` skipping sky/froxel work in enclosed
+  dungeons, automatic `RubbleState` world-ID swap reset + `Frame::clear_rubble`,
+  `GpuWorldConfig::{device_request, device_request_within}` advertising `SHADER_F16`,
+  `GpuWorld::sync_and_submit`, `Frame::{invalidate_edit, resize_output}`, `Pacing::cap`,
+  `svet_audio::Output::clock`, `From<VoxelCoord>` / `From<ChunkCoord>` for `[i32; 3]`, and
+  `impl Into<VoxelCoord>` on `GpuWorld::{set_focus, invalidate}`).
+- **Added (`apps/notre-dame`, `svet-render`, `site/`, ADR-0131, ADR-0132, Plans 0222–0224):**
+  pre-2019 `5 cm` Notre-Dame de Paris rebuild with coursed Lutetian ashlar, `9.6 m` West Rose
+  with dielectric Fresnel exterior stained glass (`hit.wgsl`), closed 4-arch tower *Grande
+  Galerie* colonnades, 4-order belfry louvers, St. Thomas *flèche* turn, 1850 south-choir
+  Sacristy, Square Jean-XXIII parterres, chair-free diagonal black-and-white marble
+  checkerboard nave, 3-shaft colonnettes, pierced tribune `garde-corps`, vaulted organ loft +
+  oak portal *tambours*, `24` side-arcade chandeliers, Lacordaire pulpit, stepped Crossing
+  Sanctuary + Touret altar, de-banded pale-blonde `33 m` daytime vault bounce (`shade.wgsl`,
+  `store_read.wgsl`), `2050 K` pier/tribune uplights + dusk-scaled `2200 K` Parisian exterior
+  floodlights, and pixel-registered `Fungal Grove` Hero Curtain X-ray plates on `svetengine.com`.
+- **Changed (`svet-world`, `svet-physics`, `svet-render`, ADR-0152, Plans 0110, 0216, 0218,
+  0219):** `World::chunk_handle` / `ChunkHandle` zero-clone chunk borrows, monotonic
+  `ChangeFeed` ring (`-93.3 %` mirror pull CPU) and ephemeral `ClipChunk::Uploaded` retention
+  (`-0.98 GB` flight `VmHWM`); coalesced single-pass `ComputePass` frame encoding (`-35.3 %`
+  CPU `frame encode`), `100 %` frozen at-rest froxels, shared `LIGHT_MODULES` and `f16` /
+  `isqrt` math hot paths; reusable `PhysicsScratch` narrowphase buffers (`-26.95 %` step time)
+  and indexed `sleep_x` broadphase wake; and `NaN`-safe WGSL bounds, `svet-assets` / `svet-net`
+  decoder guards, Wasm guest table/instance caps and `svet-audio` reverb parameter clamping.
+- **Breaking (`svet-render`, `svet-world`, Plans 0216, 0218, 0220):** `Frame::new` now defaults
+  to `VolumetricQuality::Off` unless opted in by `RenderSettings` / `Profile`; removed
+  `RenderSettings::mark_colors` (`-1` setting) and pruned `11` internal `flythrough` CLI debug
+  flags; and `Streamer` clip retention transitions uploaded far-clip payloads to
+  `ClipChunk::Uploaded` (`ADR-0152`).
+
 ## [0.104.0] - 2026-12-30
 
 Everything merged since 0.103.0, one entry for the release: the near-camera `2.5 cm` (`4x`,
