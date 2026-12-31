@@ -6,7 +6,7 @@
 
 ## Context
 
-Showcase shoots and look windows regularly uncover concrete defects (eleven during the `2026-12-30` `v0.104.0` X shoot alone), while seven older defects sit mixed into feature-oriented `docs/backlog/*.md`. We need stable `BUG-NNNN` IDs, `file:line` citations and reproducible `--source`/`--seed`/`--eye` commands so bugs do not vanish into external scratch files or consume `docs/backlog.md`'s `3,000`-word feature budget ([Plan 0220](../plans/0220-small-residency-settle-device-lost-and-knob-cleanup.md)).
+Showcase shoots and look windows regularly uncover concrete defects (eleven during the `2026-12-30` `v0.104.0` X shoot alone), while seven older defects sit mixed into feature-oriented `docs/backlog/*.md`. We need stable `BUG-NNNN` IDs, `file:line` citations and reproducible `--source`/`--seed`/`--eye` commands so bugs do not vanish into external scratch files or consume `docs/backlog.md`'s `3,000`-word feature budget ([Plan 0220](../plans/done/0220-small-residency-settle-device-lost-and-knob-cleanup.md)).
 
 At the same time, heavy bug-tracking ceremony slows development down. A directory of per-bug files and permanent `fixed/` archives bloats the repository; loading the full bug list at every agent session start wastes context on unrelated work; and requiring a dedicated regression test or verification-field gate for every bug inflates test compile/gate times when many visual, rig or scene-table fixes are better folded into an existing test or checked visually.
 
