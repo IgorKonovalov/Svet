@@ -105,9 +105,9 @@ pub fn nave_marble_floor_at(x: i32, tdy: i32, rows: &Rows) -> MaterialId {
 
 ### Close triggers
 
-- **Public API changed:** 2 appended material rows (`nd-marble-black`, `nd-polychrome-blue`) in `notre_dame::ROW_NAMES` / `Rows` and expanded `SculptureManifest` fields (`pulpit`, `crossing_altar`, `pillar_statues`)
-- **Budget readings:** `600`-chunk `Brick::Uniform` early-out `%` (`> 85 %`), `.vox` byte total (`< 5 MiB`), runtime `Prefab` RAM (`< 16 MiB`) and `walk.rs` tick checks in `docs/plans/logs/0223.md`
-- **Tip check:** pending
+- **Public API changed:** 2 appended material rows (`nd-marble-black`, `nd-polychrome-blue`) in `notre_dame::ROW_NAMES` / `Rows`, `notre_dame::{sanctuary, tribunes}` submodules, 5 new `.vox` entries in `RAW_PREFAB_ASSETS` / `PrefabLibrary`, and expanded `SculptureManifest` fields (`pulpit`, `crossing_altar`, `pillar_statues`) (`+0` engine or CLI knobs)
+- **Budget readings:** `600`-chunk `Brick::Uniform` early-out `267,506 / 307,200` (`87.07 % > 85.00 %`), `19` `.vox` files `2,705,396 B` (`2.58 MiB < 5.00 MiB`), runtime `PrefabLibrary` RAM `472,592 B` (`0.45 MiB < 16.00 MiB`), `236 <= 256` standalone rows, and `walk.rs` + `60 Hz` `--path notre-dame` checks in `docs/plans/logs/0223.md`
+- **Tip check:** `tip check exit 0 at 3c5296e06` (`6/6` sole gate tests + `24/24` `ci-cheap.mjs --no-cargo` checks + `4/4` `gpu_notre_dame` lavapipe tests)
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups
