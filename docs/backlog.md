@@ -38,7 +38,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026); con
 
 ## Look and light
 
-- [Long-axis `5 cm` night interior `BakeQueue` far-chunk coarse seeding and metric `light_radius`](backlog/look-and-light.md#long-axis-5-cm-night-interior-bakequeue-far-chunk-coarse-seeding-and-metric-light_radius-owner-2026-12-31-session-1-run-1) (12-31) — view-cone tier-0 emissive seeding for `> 10`-chunk (`32–100 m` at `5 cm`) night vaults before `4,096`-sample mid refinement + metric emitter reach
+- [`5 cm` Notre-Dame night light streaming lag, far-chunk `BakeQueue` seeding and `1440p` `Rich` frame/CPU budget](backlog/look-and-light.md#5-cm-notre-dame-night-light-streaming-lag-far-chunk-bakequeue-seeding-and-1440p-rich-framecpu-budget-owner-2026-12-31-session-1-run-1) (12-31) — view-frustum tier-0 emissive seeding across visible `5 cm` chunks + metric emitter reach + `r_full = 32` `BakeQueue` `checks`/`1440p` `Rich` perf pass
 
 - [Analytic R3V beam singularity split and fold-integrated caustics](backlog/look-and-light.md#analytic-r3v-beam-singularity-split-and-fold-integrated-caustics-moroz-r3v-2026-12-30) (12-30) — compact $C^1$ $K_R(h)$ froxel + closed-form `arsinh`/`erf` beam residual (`+0 B` VRAM) & `erf` fold-integrated `Rich` water caustics (`Moroz R3V`)
 - [Near-camera sub-voxel procedural micro-relief inside hit voxel faces](backlog/look-and-light.md#near-camera-sub-voxel-procedural-micro-relief-inside-hit-voxel-faces-owner-2026-12-27) (12-27) — inward-bounded `<= 2.5 cm` procedural triplanar height/self-shadow march inside near hit voxel faces (`+0 B` world storage, zero `SilPOM` edge swimming)
