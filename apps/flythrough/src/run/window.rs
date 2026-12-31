@@ -164,11 +164,9 @@ impl Run {
         out.push_str(super::hud_feed::KEYS_BANNER);
     }
 
-    /// Whether a debug hook is on (the light passes' reading hooks, the frozen queue): the
-    /// badge's `diag`.
+    /// Whether a debug hook is on (the frozen queue): the badge's `diag`.
     pub(crate) fn diag_on(&self) -> bool {
-        let d = &self.modes.diag;
-        d.hooks != svet_render::settings::LightHooks::default() || d.queue_frozen
+        self.modes.diag.queue_frozen
     }
 
     /// The banner's row colours into the HUD's colours (from `from` on, the rows before it

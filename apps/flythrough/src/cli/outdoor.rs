@@ -546,7 +546,6 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     flags.extend(media_flags());
     flags.extend(vegetation_flags());
     flags.extend(key_face_flags());
-    flags.extend(exposure_flags());
     vec![Section {
         title: "Outdoors and the sky",
         flags,
@@ -670,37 +669,6 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
             Ok(())
         },
     )]
-}
-
-/// The section's flags of the auto exposure's step: its rate cap, and how far it compensates.
-fn exposure_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--exposure-rate"],
-            "EV/s",
-            "the most the auto exposure moves toward its target a second, 0 to 64, 0 for no \
-                 cap (a step is capped at a 15 fps frame's) [3.75: 1/16 EV a frame at 60 Hz]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.exposure_rate =
-                    Some(v.parse_if(|n: &f32| (0.0..=64.0).contains(n), "0 to 64")?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--exposure-strength"],
-            "K",
-            "how far the auto exposure compensates, over 0 to 1: the eye steps toward the \
-                 meter pulled toward a pivot, pivot + K (meter - pivot) in EV (the pivot: the \
-                 sunlit ground's exposure under a sky, else exposure 1), so at 0.5 a scene 3 EV \
-                 off the pivot moves the eye 1.5 EV and dark places read darker, bright ones \
-                 brighter; the clamps and the rate act after it; the HUD's exposure row reads it as `strength` [0.5]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.exposure_strength =
-                    Some(v.parse_if(|n: &f32| *n > 0.0 && *n <= 1.0, "over 0 to 1")?);
-                Ok(())
-            },
-        ),
-    ]
 }
 
 /// The refusal of a world flag beside `--source outdoor`.

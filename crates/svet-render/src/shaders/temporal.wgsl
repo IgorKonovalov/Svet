@@ -451,7 +451,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (rec.found && hist && !in_edit(rec.p)) {
         let vi = view_of(gid.xy);
         if (!rec.entity && rec.subvoxel == 0u && rec.axis >= 0 && normal_mode() == NORMAL_FACE
-            && (params.lighting & LIGHTING_HOOK_NO_STAIR) == 0u) {
+            && !light_hook(LIGHTING_HOOK_NO_STAIR)) {
             stair_w = far_normal_weight(params.views[vi], rec.t);
         }
         let pp = prev_world(rec);
@@ -624,13 +624,12 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // switch between the stored part and the ray at the stale bit has no second history to lag
     // behind it. Its luminance joins the moments, so the filter's variance counts it. The key
     // light's term, sampled every frame where the key light is on, joins the direct part.
-    // A record's value seeds a reset pair at SEED_AGE (FADE_F under
-    // LIGHTING_HOOK_SEED_STALE_F where the face's record is stale, the ray cast at it), the
-    // column's or the seeded no-record value (`no_record_value`) at SEED_COLUMN.
+    // A record's value seeds a reset pair at SEED_AGE, the column's or the seeded no-record
+    // value (`no_record_value`) at SEED_COLUMN.
     var pair = seed;
     let far_rec = rec.level > 0u && !reads_store(rec);
     var t_sky = vec3<f32>(0.0);
-    let sky_rays_on = (params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) == 0u;
+    let sky_rays_on = !light_hook(LIGHTING_HOOK_SKY_RAYS_OFF);
     if (far_rec && sky_on() && sky_rays_on) {
         // Deterministic level_columns horizon sky folded into `accum` (`vis.a == 0`) so its
         // normal-weighted irradiance averages cleanly with `h_accum` across 8-phase jitter at
@@ -649,8 +648,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             accum = vec4<f32>(accum.xyz + ramp_store, accum.w);
         }
     } else if (sky_cast) {
-        let stale_f = rec_face && (params.lighting & LIGHTING_HOOK_SEED_STALE_F) != 0u;
-        let seed_age = select(select(SEED_AGE, FADE_F, stale_f), SEED_COLUMN, !rec_face);
+        let seed_age = select(SEED_AGE, SEED_COLUMN, !rec_face);
         let pair_reset = !accepted || floor(hp.w + 0.5) < 1.0
             || (params.lighting & LIGHTING_SKY_CHANGED) != 0u;
         if (pair_reset && estimate < 0.0) {
@@ -696,7 +694,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // ramp (its stored part passes around the filter), 2 a stored pixel whose pair's sky term
     // passes around it too.
     var kind = select(select(0.0, 1.0, stored || wr < 1.0), 2.0, far_rec && sky_on() && sky_rays_on);
-    if (sky_cast && rec_face && sky_on() && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u
+    if (sky_cast && rec_face && sky_on() && !light_hook(LIGHTING_HOOK_SKY_RAY_ALWAYS)
         && pair.w >= f32(SKY_HISTORY)) {
         // A stale ring face whose pair holds the record's estimate: its term in the baked
         // term's form with the pair's mean as the face's own visibility, carried by the stored

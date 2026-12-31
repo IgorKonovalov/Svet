@@ -279,7 +279,9 @@ pub fn feed(
         &mut MirrorPool::new(frame.entity_mirror_mut()),
         &world.materials(),
     );
-    walkers.ghost_color = Some(frame.settings().mark_colors[0]);
+    walkers
+        .ghost_color
+        .get_or_insert(svet_render::entities::MARK_COLORS[0]);
     walkers.refresh_displays();
     frame.entity_mirror_mut().set_marks(walkers.marks());
     frame.entity_mirror_mut().set_ghosts(walkers.ghosts());

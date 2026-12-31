@@ -170,7 +170,6 @@ fn bake_round(
     var sky_open = vec3<f32>(0.0);
     let sky_coarse = (job.sky & 2u) != 0u;
     let sky_styles = (job.sky & 4u) != 0u;
-    let sky_end = (job.sky & 8u) != 0u;
     for (var s = lane; s < samples; s += BAKE_LANES) {
         let px = vec2<u32>(stream, f.first + s);
         let p = face_point(v, face, px);
@@ -193,7 +192,6 @@ fn bake_round(
                 job.radius,
                 sky_coarse,
                 sky_styles,
-                sky_end,
             );
             // Accumulate continuous RGB transmittance directly (no Russian roulette) so
             // low-transmittance stained glass and foliage do not inject Bernoulli coin-flip

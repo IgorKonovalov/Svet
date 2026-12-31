@@ -58,13 +58,15 @@ fn beacon_lights_are_zero_by_default_and_named_after_the_ore() {
     assert!(!line.contains("beacon lights"), "{line}");
 }
 
-/// `--beacon-light-intensity` is 18 by default and takes any number above 0; the line names
-/// it after a non-zero beacon light count only, and the scan's lights take it.
+/// Beacon light intensity defaults to 18 and is named after a non-zero beacon light count only;
+/// beacon share defaults to 5 % (`OreKinds::THREE_SHARES`) and `beacon_share_draw` scales shares.
 #[test]
-fn beacon_light_intensity_parses_and_is_named_after_the_lights() {
+fn beacon_light_defaults_and_share_draw_reach_the_modes() {
+    use crate::cave::{ORE, OreKinds};
     let parse = |a: &[&str]| parse_args_from(argv(a));
     let d = parse(&[]).unwrap();
     assert_eq!(d.light.beacon_intensity, 18.0);
+    assert_eq!(d.light.beacon_share, 5.0);
     assert!(!d.start_modes(0.0).line().contains("beacon lights 0 at"));
     let lit = parse(&["--level", "--beacon-lights", "1"]).unwrap();
     assert!(
@@ -72,29 +74,8 @@ fn beacon_light_intensity_parses_and_is_named_after_the_lights() {
             .line()
             .contains("beacon lights 1 at 18, lamp")
     );
-    let bright = parse(&["--beacon-lights", "2", "--beacon-light-intensity", "600"]).unwrap();
-    assert_eq!(bright.light.beacon_intensity, 600.0);
-    assert!(
-        bright
-            .start_modes(0.0)
-            .line()
-            .contains("beacon lights 2 at 600, lamp")
-    );
-    for bad in ["0", "-1", "inf", "NaN", "bright"] {
-        assert!(parse(&["--beacon-light-intensity", bad]).is_err(), "{bad}");
-    }
-}
-
-/// `--beacon-share` is 5 by default and takes 0 to 60; the line names it after the ore under
-/// three kinds only, and the world's kinds take it: 2.5 is shares `[26214, 1638]`.
-#[test]
-fn beacon_share_parses_and_is_named_after_three_kinds() {
-    use crate::cave::{ORE, OreKinds};
-    let parse = |a: &[&str]| parse_args_from(argv(a));
-    let d = parse(&[]).unwrap();
-    assert_eq!(d.light.beacon_share, 5.0);
-    let half = parse(&["--beacon-share", "2.5"]).unwrap();
-    assert_eq!(half.light.beacon_share, 2.5);
+    let mut half = parse(&[]).unwrap();
+    half.light.beacon_share = 2.5;
     assert!(
         half.start_modes(0.0)
             .line()
@@ -108,9 +89,6 @@ fn beacon_share_parses_and_is_named_after_three_kinds() {
         crate::setup::ore_kinds(&d, &table).shares,
         OreKinds::THREE_SHARES
     );
-    let one = parse(&["--ore-kinds", "one", "--beacon-share", "2.5"]).unwrap();
+    let one = parse(&["--ore-kinds", "one"]).unwrap();
     assert!(!one.start_modes(0.0).line().contains("% beacons"));
-    for bad in ["-1", "61", "five"] {
-        assert!(parse(&["--beacon-share", bad]).is_err(), "{bad}");
-    }
 }

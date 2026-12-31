@@ -493,7 +493,6 @@ pub(crate) fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
         s.clouds = plan.clouds;
         s.weather = plan.weather;
         s.lod = plan.lod.unwrap_or_default();
-        s.mark_colors = plan.mark_colors;
     });
 }
 
@@ -741,7 +740,7 @@ impl Run {
             kind,
             probe_spacing: settings.probe_spacing,
             lighting: settings.lighting,
-            mark_colors: settings.mark_colors,
+            mark_colors: self.args.extra.mark_colors,
             lod: streamed.then_some(settings.lod),
             mirror: self.mirror_config(mirror),
             focus: (!streamed).then_some(self.spawn),

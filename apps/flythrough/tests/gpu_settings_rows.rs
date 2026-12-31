@@ -109,7 +109,6 @@ const INERT: &[(&str, Why)] = &[
         "output_hint",
         Why::Rebuild("a size the consumer reads; the engine never applies it"),
     ),
-    ("mark_colors", Why::Absent("a marked entity")),
     (
         "color.speckle",
         Why::Absent("a colour row (Frame::set_material_colors)"),

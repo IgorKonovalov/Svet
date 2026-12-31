@@ -77,34 +77,7 @@ fn beacon_lights_flag() -> Flag<Parsing> {
     )
 }
 
-/// `--beacon-light-intensity F` and `--beacon-share P`, the beacons' arms
-/// (`crate::beacons::INTENSITY`, [`beacon_share_draw`]).
-fn beacon_arm_flags() -> [Flag<Parsing>; 2] {
-    [
-        Flag::value(
-            &["--beacon-light-intensity"],
-            "F",
-            "each beacon list light's intensity, above 0 (18: the vein's baked term at 1 m)",
-            |p: &mut Parsing, v| {
-                p.args.light.beacon_intensity =
-                    v.parse_if(|f: &f32| f.is_finite() && *f > 0.0, "a number above 0")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--beacon-share"],
-            "P",
-            "the percent of veins drawing the beacon kind under three kinds, 0 to 60 (5)",
-            |p: &mut Parsing, v| {
-                p.args.light.beacon_share =
-                    v.parse_if(|f: &f32| (0.0..=60.0).contains(f), "0 to 60")?;
-                Ok(())
-            },
-        ),
-    ]
-}
-
-/// `--beacon-share`'s percent as a share of the kind draw's 65536, rounded: 5 is 3277
+/// Beacon percent as a share of the kind draw's 65536, rounded: 5 is 3277
 /// (`crate::cave::OreKinds::THREE_SHARES`), 2.5 is 1638.
 pub(crate) fn beacon_share_draw(percent: f32) -> u16 {
     (f64::from(percent) / 100.0 * 65536.0).round() as u16
@@ -112,11 +85,8 @@ pub(crate) fn beacon_share_draw(percent: f32) -> u16 {
 
 /// The headlamp's colour row, and the beacons' flags.
 pub(super) fn lamp_flags() -> Vec<Flag<Parsing>> {
-    let [intensity, share] = beacon_arm_flags();
     vec![
         beacon_lights_flag(),
-        intensity,
-        share,
         Flag::value(
             &["--lamp-kelvin"],
             "K|white",

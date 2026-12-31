@@ -41,8 +41,6 @@ wit-bindgen = { workspace = true, optional = true }
 [dev-dependencies]
 svet-net = { path = "../svet-net", features = ["test-support"] }
 criterion.workspace = true
-# The fly-through's `DigLogic`, native, against its component in the boundary bench.
-flythrough-logic = { path = "../../apps/flythrough/logic" }
 
 [[bench]]
 name = "boundary"

@@ -161,7 +161,7 @@ fn dropping_the_streamer_before_the_world_returns_within_bound() {
 /// The fly-through's stderr teardown trace for `--headless --frames 3`, or `None` with a
 /// printed skip when the machine has no software adapter. The run is killed past `RUN_BOUND`.
 fn headless_run_trace() -> Option<String> {
-    let (status, err) = headless_run(&[])?;
+    let (status, err) = headless_run(&[], &[])?;
     assert!(
         status.success(),
         "the fly-through failed: {status}; stderr:\n{err}"
@@ -175,7 +175,10 @@ fn headless_run_trace() -> Option<String> {
 /// spawn, failed under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`). The run is killed past
 /// `RUN_BOUND`, and the panic then prints both of the run's streams: its stdout names the
 /// adapter and each start-up stage it finished, which its stderr's log lines do not.
-fn headless_run(extra: &[&str]) -> Option<(std::process::ExitStatus, String)> {
+fn headless_run(
+    extra: &[&str],
+    envs: &[(&str, &str)],
+) -> Option<(std::process::ExitStatus, String)> {
     // A kill guard, not a claim: ten times the slowest child read loaded (43.9 s, the
     // quitting-while-loading child, lavapipe beside a looping quick tier at load 49 to 68,
     // the slowest of ten runs of each gate child; Plan 0109 Phase 6a), ratio 10.0. A child's
@@ -189,22 +192,26 @@ fn headless_run(extra: &[&str]) -> Option<(std::process::ExitStatus, String)> {
     // fill. The live queue's pre-roll at its smallest (`--near 0 --coarse 0`): the camera's
     // chunk alone before the first frame; the default bakes its near chunks, about 50 s of a
     // debug build on the RTX.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_flythrough"))
-        .args([
-            "--headless",
-            "--adapter",
-            "llvmpipe",
-            "--frames",
-            "3",
-            "--render",
-            "64x36",
-            "--near",
-            "0",
-            "--coarse",
-            "0",
-        ])
-        .args(extra)
-        .env("RUST_LOG", "flythrough=info,svet_app=info")
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_flythrough"));
+    cmd.args([
+        "--headless",
+        "--adapter",
+        "llvmpipe",
+        "--frames",
+        "3",
+        "--render",
+        "64x36",
+        "--near",
+        "0",
+        "--coarse",
+        "0",
+    ])
+    .args(extra)
+    .env("RUST_LOG", "flythrough=info,svet_app=info");
+    for &(k, v) in envs {
+        cmd.env(k, v);
+    }
+    let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -266,7 +273,7 @@ fn a_replay_log_that_does_not_read_exits_1_after_the_teardown() {
     let missing = std::env::temp_dir().join("svet-flythrough-no-such-replay.vxlog");
     assert!(!missing.exists(), "{} exists", missing.display());
     let path = missing.to_str().expect("a UTF-8 temp path");
-    let Some((status, err)) = headless_run(&["--level", "--replay", path]) else {
+    let Some((status, err)) = headless_run(&["--level", "--replay", path], &[]) else {
         return;
     };
     assert_eq!(status.code(), Some(1), "stderr:\n{err}");
@@ -294,7 +301,7 @@ fn a_replay_log_that_does_not_read_exits_1_after_the_teardown() {
 /// device's, then prints the sync error once and exits with status 1.
 #[test]
 fn a_mirror_that_cannot_sync_exits_1_after_the_teardown() {
-    let Some((status, err)) = headless_run(&["--level", "--mirror-budget", "1"]) else {
+    let Some((status, err)) = headless_run(&["--level", "--mirror-budget", "1"], &[]) else {
         return;
     };
     assert_eq!(status.code(), Some(1), "stderr:\n{err}");
@@ -343,7 +350,7 @@ fn the_headless_flythrough_exits_through_every_teardown_stage_within_bound() {
 #[test]
 #[ignore = "soak"]
 fn the_headless_flythrough_with_the_bake_thread_exits_within_bound() {
-    let Some((status, err)) = headless_run(&["--bake-thread", "on"]) else {
+    let Some((status, err)) = headless_run(&["--bake-thread", "on"], &[]) else {
         return;
     };
     assert!(
@@ -353,19 +360,15 @@ fn the_headless_flythrough_with_the_bake_thread_exits_within_bound() {
     assert_teardown_within_bound(&err);
 }
 
-/// `--quit-at-loading-frame 2` with the screen on acts as `Esc` at the third loading frame,
+/// `SVET_QUIT_AT_LOADING_FRAME=2` with the screen on acts as `Esc` at the third loading frame,
 /// before the pre-roll's end: the run exits 0 through the same traced teardown, its stages
 /// in the same order and together under `DROP_BOUND`.
 #[test]
 fn quitting_while_loading_tears_down_within_bound() {
-    let Some((status, err)) = headless_run(&[
-        "--loading-screen",
-        "on",
-        "--load-slice",
-        "0.05",
-        "--quit-at-loading-frame",
-        "2",
-    ]) else {
+    let Some((status, err)) = headless_run(
+        &["--loading-screen", "on", "--load-slice", "0.05"],
+        &[("SVET_QUIT_AT_LOADING_FRAME", "2")],
+    ) else {
         return;
     };
     assert!(

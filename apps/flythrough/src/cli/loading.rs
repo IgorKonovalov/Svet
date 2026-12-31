@@ -14,13 +14,11 @@ pub(crate) struct LoadingArgs {
     pub(crate) screen: Option<bool>,
     /// `--load-slice MS`: the wall time a loading frame spends on steps.
     pub(crate) slice_ms: f64,
-    /// `--quit-at-loading-frame N`: acts as `Esc` at loading frame `N`, for a test.
+    /// `SVET_QUIT_AT_LOADING_FRAME=N`: acts as `Esc` at loading frame `N`, for a teardown test.
     pub(crate) quit_at: Option<u32>,
     /// `--pre-roll-stepped`: the pre-roll waits on the device before each step and has no
     /// box and no cap, so its outcome does not depend on the machine's pace. Headless only.
     pub(crate) pre_roll_stepped: bool,
-    /// Start-up pipeline thread override (`None` takes `ThreadPlan`'s default).
-    pub(crate) pipeline_threads: Option<usize>,
 }
 
 impl Default for LoadingArgs {
@@ -30,7 +28,6 @@ impl Default for LoadingArgs {
             slice_ms: LOAD_SLICE_MS,
             quit_at: None,
             pre_roll_stepped: false,
-            pipeline_threads: None,
         }
     }
 }
@@ -61,14 +58,9 @@ impl super::Args {
         self.thread_plan_for(svet_render::threads::logical_cpus())
     }
 
-    /// The run's threads on `logical` CPUs: [`svet_render::ThreadPlan`]'s for `--workers`, its
-    /// start-up pipeline threads `--pipeline-threads`' where given.
+    /// The run's threads on `logical` CPUs: [`svet_render::ThreadPlan`]'s for `--workers`.
     pub(crate) fn thread_plan_for(&self, logical: usize) -> svet_render::ThreadPlan {
-        let plan = svet_render::ThreadPlan::for_logical(logical, self.workers);
-        svet_render::ThreadPlan {
-            pipelines: self.loading.pipeline_threads.unwrap_or(plan.pipelines),
-            ..plan
-        }
+        svet_render::ThreadPlan::for_logical(logical, self.workers)
     }
 }
 
@@ -113,15 +105,6 @@ pub(crate) fn diagnostic_flags() -> Vec<Flag<Parsing>> {
             |p: &mut Parsing, v| {
                 p.args.loading.slice_ms =
                     v.parse_if(|ms: &f64| *ms > 0.0 && ms.is_finite(), "a time above 0 ms")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--quit-at-loading-frame"],
-            "N",
-            "act as Esc at loading frame N (a test's)",
-            |p: &mut Parsing, v| {
-                p.args.loading.quit_at = Some(v.parse()?);
                 Ok(())
             },
         ),

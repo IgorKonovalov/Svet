@@ -6,19 +6,21 @@
 //!   bytes out, the tagged answer back). The difference over 100 is the cost per host call,
 //!   the tick's own entry (fuel, clocks, the inputs lowered) included; the empty component
 //!   tick reads that entry alone.
-//! - **The bench tick:** one `Bench` input (100 radius-1 m carves) through native `DigLogic`
-//!   and through the `flythrough-logic` component, as a ratio.
+//! - **The bench tick:** one `BenchInput` (100 radius-1 m carves) through native `BenchLogic`
+//!   and through the standalone `bench` component, as a ratio.
 //!
 //! Each iteration starts from a fresh `solid3_world()`, built untimed. Needs the components
 //! `scripts/build-guests.sh` builds.
 
+#[path = "../guests/bench/src/logic.rs"]
+mod bench_logic;
 #[path = "../tests/support/mod.rs"]
 mod support;
 
 use std::time::Duration;
 
+use bench_logic::{BENCH_CARVES, BenchInput, BenchLogic};
 use criterion::{Criterion, criterion_group, criterion_main};
-use flythrough_logic::{BENCH_CARVES, DigInput, DigLogic};
 use support::guest;
 use svet_net::test_logic::*;
 use svet_net::*;
@@ -101,7 +103,7 @@ fn boundary(c: &mut Criterion) {
 
     let bench = [ClientInput {
         client: 0,
-        bytes: DigInput::Bench {
+        bytes: BenchInput {
             origin: [0, 0, 0],
             seed: 9,
         }
@@ -110,25 +112,17 @@ fn boundary(c: &mut Criterion) {
     let bench_ran = |_: &World, out: &TickOutput| {
         let text = std::str::from_utf8(&out.broadcast).expect("UTF-8 lines");
         assert_eq!(
-            text.lines().filter(|l| *l == "op bench").count(),
+            text.lines().filter(|l| l.ends_with(" bench")).count(),
             BENCH_CARVES
         );
     };
-    group.bench_function("bench tick: native DigLogic", |b| {
+    group.bench_function("bench tick: native BenchLogic", |b| {
         let mut tick = 0;
-        b.iter_custom(|iters| {
-            time_ticks(
-                iters,
-                &mut DigLogic::default(),
-                &mut tick,
-                &bench,
-                bench_ran,
-            )
-        });
+        b.iter_custom(|iters| time_ticks(iters, &mut BenchLogic, &mut tick, &bench, bench_ran));
     });
-    let mut dig = component("flythrough-logic");
+    let mut dig = component("bench");
     let mut dig_tick = 0;
-    group.bench_function("bench tick: flythrough-logic component", |b| {
+    group.bench_function("bench tick: bench component", |b| {
         b.iter_custom(|iters| time_ticks(iters, &mut dig, &mut dig_tick, &bench, bench_ran));
     });
     group.finish();

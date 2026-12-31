@@ -640,14 +640,6 @@ pub static FIELDS: &[FieldRow] = &[
         output_hint
     )
     .with_flag("--render"),
-    text_row!(
-        "mark_colors",
-        Live,
-        "r0,g0,b0;r1,g1,b1",
-        format_mark_colors,
-        parse_mark_colors,
-        mark_colors
-    ),
     int_row!("bloom_levels", Live, u32, 0, MAX_BLOOM, bloom_levels)
         .with_flag("--bloom")
         .with_menu("bloom"),

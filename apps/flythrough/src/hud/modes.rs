@@ -268,11 +268,10 @@ pub struct Modes {
     pub(crate) diag: Diag,
 }
 
-/// The debug page's diagnosis switches, each free when off: the light passes' reading hooks
-/// (`svet_render::settings::LightHooks`; the run sets them every frame) and the live queue held still.
+/// The debug page's diagnosis switches, each free when off: the live queue held still and the
+/// frame profiler's ring freeze.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Diag {
-    pub hooks: svet_render::settings::LightHooks,
     /// The live queue takes no step: no record lands or starts while it is on.
     pub queue_frozen: bool,
     /// The frame profiler's ring is frozen at this frame (`profiler freeze`).
@@ -861,26 +860,8 @@ impl Modes {
     }
 
     /// The diagnosis switches that are on, in words, as the line names them before the
-    /// lighting's (`key jitter off, stair rules off, queue freeze on, `); empty with all off.
+    /// lighting's (`queue freeze on, `); empty with all off.
     pub fn write_diag(&self, out: &mut String) {
-        let h = &self.diag.hooks;
-        if h.key_no_jitter {
-            out.push_str("key jitter off, ");
-        }
-        if h.no_stair {
-            out.push_str("stair rules off, ");
-        }
-        // `--light-hooks`' words, joined by `+`: `light hooks keyoff+skyalways, `.
-        let named = [(h.key_off, "keyoff"), (h.sky_ray_always, "skyalways")];
-        let mut first = true;
-        for (_, name) in named.iter().filter(|(on, _)| *on) {
-            out.push_str(if first { "light hooks " } else { "+" });
-            out.push_str(name);
-            first = false;
-        }
-        if !first {
-            out.push_str(", ");
-        }
         if self.diag.queue_frozen {
             out.push_str("queue freeze on, ");
         }

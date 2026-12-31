@@ -222,9 +222,6 @@ pub struct RenderSettings {
     /// larger output gets neither. The fly-through holds Portable at its hint in a window and
     /// scales the frame up. `Rebuild`.
     pub output_hint: Option<[u32; 2]>,
-    /// The colours a consumer marks entities with, the first and the second
-    /// (ADR-0074); `Live`, the same in every profile.
-    pub mark_colors: [[f32; 3]; 2],
     /// The bloom chain's level count, 0 (off) to [`crate::settings::MAX_BLOOM_LEVELS`]: its form, 3 the
     /// floor's and 5 the rich one (ADR-0096, ADR-0090);
     /// `Live`.
@@ -341,7 +338,6 @@ impl RenderSettings {
         ("build.workers", Rebuild),
         ("build.far_draw", Rebuild),
         ("output_hint", Rebuild),
-        ("mark_colors", Live),
         ("bloom_levels", Live),
         ("bloom_threshold", Live),
         ("bloom_knee", Live),

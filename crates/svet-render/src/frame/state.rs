@@ -253,7 +253,8 @@ pub(super) struct FrameState {
     pub(super) water_foam: f32,
     /// Seabed caustics and submerged volumetric sun-shaft intensity multiplier (`0.0..=2.0`, ADR-0146).
     pub(super) water_caustics: f32,
-    /// The reading hooks ([`LightStoreMut::set_light_hooks`]).
+    /// The reading hooks (`LightStoreMut::set_light_hooks`).
+    #[cfg(feature = "test-support")]
     pub(super) hooks: LightHooks,
     /// The per-material emission scales, 1.0 unless set: an `f32` per material id for the
     /// light the frame's pixels sample, then [`EMISSION_ROWS`] more for the light the probe
@@ -345,6 +346,7 @@ impl FrameState {
             water_reflection: WaterReflection::default(),
             water_foam: 1.0,
             water_caustics: 1.0,
+            #[cfg(feature = "test-support")]
             hooks: LightHooks::default(),
             emission_scale: wgpu::util::DeviceExt::create_buffer_init(
                 device,

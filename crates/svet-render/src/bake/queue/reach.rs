@@ -175,15 +175,15 @@ impl BakeQueue {
             .full_radius
             .is_some_and(|r| reach_crosses(coord, eye, lr, r));
         // ADR-0080 rule 4: a mid or far chunk bakes from the chunks resident; a near one keeps
-        // the queue's mode unless a positive `r_full` sphere cannot hold this near chunk's reach
-        // (`crosses` under active tiered bands or inside the `--near` shell), where a still
-        // camera can never fill it (Plan 0220 Phase 1).
+        // the queue's mode unless a positive `r_full` sphere cannot even hold the eye chunk's
+        // own light reach (`reach_crosses(ChunkCoord(eye), eye, lr, r)`), where no near chunk
+        // around a still camera could ever satisfy `ReachMode::Full` (Plan 0220 Phase 1).
         let near_band = self.band_of(coord.0) == Band::Near;
         let clamped_near = near_band
             && crosses
-            && view.full_radius.is_some_and(|r| r > 0)
-            && (self.bands.is_some_and(|b| b.hi > b.lo)
-                || in_near_shell([0, 1, 2].map(|k| coord.0[k] - eye[k]), self.near));
+            && view
+                .full_radius
+                .is_some_and(|r| r > 0 && reach_crosses(ChunkCoord(eye), eye, lr, r));
         let mode = self.reach_mode.for_band(near_band && !clamped_near);
         let (reach, at) = self.reach_cached(
             run,

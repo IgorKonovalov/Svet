@@ -490,18 +490,14 @@ fn sky_sample_read(rec: HitRecord, view: View) -> bool {
 // Whether face `face` of a voxel whose cell holds no fresh baked visibility (`probe`) takes the
 // no-record prior's sky visibility instead of the sky rays: its cell is not stale, under the
 // `neighbor` or `chain` mode, and its chunk's own summary holds the direction baked under a sky
-// and not SKY_STALE (no dig job is queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds
-// the column's answer, or the no-record prior holds its value where the summary is not
-// SKY_STALE and the hit `p` lifted SEED_LIFT along the face normal `nf` is not under its own
-// column's top (ADR-0118; a covered face takes the sky rays) or the pass draws no sky ray at
-// the face (`drawn` false, walk.wgsl's `sky_ray_drawn`).
+// and not SKY_STALE (no dig job is queued for the chunk), or the no-record prior holds its value
+// where the summary is not SKY_STALE and the hit `p` lifted SEED_LIFT along the face normal `nf`
+// is not under its own column's top (ADR-0118; a covered face takes the sky rays) or the pass
+// draws no sky ray at the face (`drawn` false, walk.wgsl's `sky_ray_drawn`).
 fn sky_chained(probe: SkyStoreProbe, face: u32, p: vec3<f32>, nf: vec3<f32>, drawn: bool) -> bool {
     let mode = (light_store[STORE_FLAGS] >> 2u) & 3u;
     if (mode == 0u || mode == 2u || probe.cell_stale) {
         return false;
-    }
-    if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
-        return true;
     }
     if (probe.block != 0u) {
         let rec = probe.block + STORE_SUMMARY_AT;
@@ -671,7 +667,7 @@ fn shade_px(gid: vec3<u32>) {
                 }
             }
             let far_rec = rec.level > 0u && !reads_store(rec);
-            if (sky_on() && !far_rec && (params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) == 0u) {
+            if (sky_on() && !far_rec && !light_hook(LIGHTING_HOOK_SKY_RAYS_OFF)) {
                 let use_store = reads_store(rec);
                 var probe = SkyStoreProbe(0u, false, false);
                 if (use_store) {
@@ -680,7 +676,7 @@ fn shade_px(gid: vec3<u32>) {
                 let drawn = sky_ray_drawn();
                 let baked = use_store
                     && (probe.face_baked || sky_chained(probe, sf, p_store, ns, drawn))
-                    && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
+                    && !light_hook(LIGHTING_HOOK_SKY_RAY_ALWAYS);
                 if (!baked) {
                     var open = 0.0;
                     if (sky_sample_read(rec, view_here)
@@ -710,7 +706,7 @@ fn shade_px(gid: vec3<u32>) {
                     pow(tv, vec3<f32>(1.0 / 0.7)),
                     t_vert > vec3<f32>(1e-6),
                 );
-                if ((params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) == 0u && far.levels > 0u) {
+                if (far.levels > 0u) {
                     let octants = array<vec2<f32>, 8>(
                         vec2<f32>(1.0, 0.0),
                         vec2<f32>(0.70710677, 0.70710677),

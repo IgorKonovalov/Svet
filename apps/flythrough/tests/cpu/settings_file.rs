@@ -556,9 +556,6 @@ fn unflagged_toml_leaves_flow_to_runtime_as_file_layer_without_phantom_flags() {
         r#"
 profile = "floor"
 
-[render]
-mark_colors = "0.9,0.2,0.1;0.1,0.8,0.3"
-
 [render.lighting]
 exposure = "auto:key=0.25,comp=0.5,min=0.002,max=6,tau=0.4,1.2,2.5,0.08,metering=average,rate=3.5,strength=0.75"
 tone_map = "identity"
@@ -617,7 +614,6 @@ sync_budget_bytes = 4194304
         "build.light_chunk_cap",
         "build.light_sync_samples",
         "build.sync_budget_bytes",
-        "mark_colors",
     ];
     for leaf in checked_leaves {
         assert_eq!(
@@ -669,11 +665,9 @@ sync_budget_bytes = 4194304
     assert_eq!(live.build.light_chunk_cap, 99);
     assert_eq!(live.build.light_sync_samples, 321);
     assert_eq!(live.build.sync_budget_bytes, 4_194_304);
-    assert_eq!(live.mark_colors, [[0.9, 0.2, 0.1], [0.1, 0.8, 0.3]]);
 
     let plan = run.gfx_plan();
     assert_eq!(plan.lighting, lighting);
-    assert_eq!(plan.mark_colors, [[0.9, 0.2, 0.1], [0.1, 0.8, 0.3]]);
     assert_eq!(plan.mirror.light_samples, 12_345);
     assert_eq!(plan.mirror.light_chunk_cap, 99);
     assert_eq!(plan.mirror.light_sync_samples, 321);
@@ -759,7 +753,6 @@ profile = "floor"
 [render]
 bloom_levels = 5
 missing_light = "black"
-mark_colors = "1,0,0;0,1,0"
 
 [render.lighting]
 tone_map = "identity"
@@ -838,7 +831,7 @@ full_first = 4
     );
 
     // 3b: `settings_reset` clears File + Window, resets ALL Live/Settle leaves (including
-    // tone_map, atrous_iterations, mark_colors, reach, missing_light), and preserves CLI flags
+    // tone_map, atrous_iterations, reach, missing_light), and preserves CLI flags
     // (`--bloom 2`, `--aerial off`).
     run.settings_reset();
     assert!(!cfg.exists(), "reset removes settings.toml");
@@ -853,10 +846,6 @@ full_first = 4
     assert_eq!(
         after_reset.lighting.atrous_iterations, floor.lighting.atrous_iterations,
         "atrous_iterations reset"
-    );
-    assert_eq!(
-        after_reset.mark_colors, floor.mark_colors,
-        "mark_colors reset"
     );
     assert_eq!(after_reset.bake.reach, floor.bake.reach);
     assert_eq!(after_reset.missing_light, floor.missing_light);

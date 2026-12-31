@@ -33,7 +33,6 @@ impl Frame {
             bake_thread: self.light().bake_thread(),
             build: self.build,
             output_hint: self.output_hint,
-            mark_colors: self.mark_colors,
             bloom_levels: self.up.bloom_knobs.levels,
             bloom_threshold: self.up.bloom_knobs.threshold,
             bloom_knee: self.up.bloom_knobs.knee,
@@ -116,9 +115,6 @@ impl Frame {
         }
         if any("missing_light") {
             self.light_mut().set_missing_light(s.missing_light);
-        }
-        if any("mark_colors") {
-            self.set_mark_colors(s.mark_colors);
         }
         if any("bloom_levels") {
             self.set_bloom_levels(s.bloom_levels);

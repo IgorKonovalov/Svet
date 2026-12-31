@@ -2,31 +2,17 @@
 
 use svet_render::{Profile, RenderSettings, entities::MARK_COLORS, settings::ApplyClass};
 
-/// Plan 0077 Phase 6 done-when 4: the first and the second mark colours are one `Live` field
-/// of the settings, the blue `[0.35, 0.65, 1.0]` and the orange `[1.0, 0.55, 0.15]`, the same
-/// in every profile, and the settings' table prints them.
+/// Plan 0220 Phase 3: `MARK_COLORS` holds the default blue `[0.35, 0.65, 1.0]` and orange
+/// `[1.0, 0.55, 0.15]` entity mark palette for consumers, and `mark_colors` is app-side state
+/// rather than a `RenderSettings` row.
 #[test]
-fn the_mark_colors_are_settings() {
+fn mark_colors_constant_is_app_side_not_a_render_setting() {
     assert_eq!(MARK_COLORS, [[0.35, 0.65, 1.0], [1.0, 0.55, 0.15]]);
-    assert_eq!(
-        RenderSettings::class_of("mark_colors"),
-        Some(ApplyClass::Live)
-    );
-    for p in Profile::ALL {
-        let s = RenderSettings::profile(p);
-        assert_eq!(s.mark_colors, MARK_COLORS, "{p:?}");
-        let row = s
-            .table()
-            .into_iter()
-            .find(|(n, _, _)| *n == "mark_colors")
-            .expect("a row");
-        assert_eq!(row.2, "[[0.35, 0.65, 1.0], [1.0, 0.55, 0.15]]", "{p:?}");
-    }
+    assert_eq!(RenderSettings::class_of("mark_colors"), None);
     assert!(
-        RenderSettings::PROFILE_PICKS
+        RenderSettings::FIELDS
             .iter()
-            .all(|(n, _)| *n != "mark_colors"),
-        "no profile picks its own"
+            .all(|(n, _)| *n != "mark_colors")
     );
 }
 

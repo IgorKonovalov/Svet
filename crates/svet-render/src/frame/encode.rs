@@ -313,7 +313,7 @@ impl Frame {
             open_cam_1: 0.0,
             open_cam_0: 0.0,
             lighting2: self.state.lighting.flags2()
-                | self.state.hooks.bits2()
+                | self.hook_bits2()
                 | ((self.state.water_reflection as u32) << LIGHTING2_WATER_REFL_SHIFT),
             window_size: e.size(),
             window_min_mod: {
@@ -354,7 +354,7 @@ impl Frame {
                 [self.targets.width, self.targets.height]
             },
             lighting: self.state.lighting.flags()
-                | self.state.hooks.bits()
+                | self.hook_bits()
                 | if self.has_shadow_styles() {
                     LIGHTING_SHADOW_STYLES
                 } else {
@@ -574,7 +574,7 @@ impl Frame {
         } else {
             p.history = 0;
         }
-        if now.count > 0 || self.sky.lights_direct(!self.state.hooks.sky_rays_off) {
+        if now.count > 0 || self.sky.lights_direct(self.sky_rays_enabled()) {
             p.lighting |= LIGHTING_DIRECT;
         }
         self.state.lights.write(
@@ -884,5 +884,35 @@ impl Frame {
         .chain(bloom)
         .chain([rcas, tone]);
         self.record_passes(encoder, passes, &p, binds, timer);
+    }
+
+    #[cfg(feature = "test-support")]
+    fn hook_bits(&self) -> u32 {
+        self.state.hooks.bits()
+    }
+
+    #[cfg(not(feature = "test-support"))]
+    fn hook_bits(&self) -> u32 {
+        0
+    }
+
+    #[cfg(feature = "test-support")]
+    fn hook_bits2(&self) -> u32 {
+        self.state.hooks.bits2()
+    }
+
+    #[cfg(not(feature = "test-support"))]
+    fn hook_bits2(&self) -> u32 {
+        0
+    }
+
+    #[cfg(feature = "test-support")]
+    fn sky_rays_enabled(&self) -> bool {
+        !self.state.hooks.sky_rays_off
+    }
+
+    #[cfg(not(feature = "test-support"))]
+    fn sky_rays_enabled(&self) -> bool {
+        true
     }
 }
