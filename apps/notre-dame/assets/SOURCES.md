@@ -23,20 +23,29 @@ tracery (`src/tracery.rs`).
 
 ## Bespoke `.vox` Sculptures and Furnishings (`assets/prefabs/*.vox`)
 
-All `13` compact MagicaVoxel `.vox` assets (`< 2.2 MiB` combined, `< 5 MiB` budget) are
+All `19` compact MagicaVoxel `.vox` assets (`< 2.7 MiB` combined, `< 5 MiB` budget) are
 clean-room voxel reconstructions authored from pre-1929 public-domain measured elevations and
-historical iconography (Viollet-le-Duc & Lassus, *Monographie de Notre-Dame de Paris*,
+documented historical iconography (Viollet-le-Duc & Lassus, *Monographie de Notre-Dame de Paris*,
 1853–1856; Adolphe-Victor Geoffroy-Dechaume's 1859 *flèche* apostles and chimera sculptures;
-Aristide Cavaillé-Coll's 1868 Grand Organ case; Nicolas Coustou's 1723 high altar *Pietà*):
+Viollet-le-Duc's 1868 carved-oak Lacordaire pulpit and *couronnes de lumières* chandeliers;
+Aristide Cavaillé-Coll's 1868 Grand Organ case; 14th-century *Vierge du Pilier*; Nicolas
+Coustou's 1723 *Pietà* & Saint Denis; Guillaume Coustou's Louis XIII and Antoine Coysevox's
+Louis XIV, 1715; Louis Rochet's 1878 equestrian Charlemagne; and clean-room geometric masses for
+the Crossing Altar and sanctuary cross):
 
 - `portal_tympanum_central.vox`, `portal_tympanum_side.vox` — West Portal Gothic tympana (`3` placements)
 - `king_statue_a.vox`, `king_statue_b.vox` — `28` *Galerie des Rois* statues (`2` shared `Arc<Prefab>`s)
 - `apostle_statue.vox`, `evangelist_symbol.vox` — `16` verdigris-copper *flèche* apostles and evangelists (`2` shared `Arc<Prefab>`s)
-- `chimera_stryx.vox`, `chimera_gargoyle.vox` — `12` *Galerie des Chimères* statues (`2` shared `Arc<Prefab>`s)
-- `cavaille_coll_organ.vox` — Cavaillé-Coll Grand Organ & loft (`1` placement)
+- `chimera_stryx.vox`, `chimera_gargoyle.vox` — `14` *Galerie des Chimères* statues (`2` shared `Arc<Prefab>`s)
+- `cavaille_coll_organ.vox` — Cavaillé-Coll Grand Organ (`1` placement atop the vaulted Organ Tribune Loft)
 - `choir_stall.vox` — `10` carved oak *Stalles du Chœur* modules (`1` shared `Arc<Prefab>`)
-- `high_altar_pieta.vox` — High Altar, candlesticks & marble *Pietà* (`1` placement)
-- `chandelier.vox`, `votive_stand.vox` — `12` candlelit Nave/Choir chandeliers & `6` sanctuary votive candle racks (`2` shared `Arc<Prefab>`s)
+- `high_altar_pieta.vox` — High Altar, candlesticks, Carrara marble *Pietà* & gilded sanctuary cross (`1` placement)
+- `royal_statue.vox` — Kneeling Louis XIII & Louis XIV (*Vœu de Louis XIII*) flanking the *Pietà* (`1` shared `Arc<Prefab>`, `2` placements)
+- `chandelier.vox`, `votive_stand.vox` — `24` side-arcade gilded-bronze *couronnes de lumières* chandeliers (`14` Nave + `10` Choir) & `6` sanctuary votive candle racks (`2` shared `Arc<Prefab>`s)
+- `lacordaire_pulpit.vox` — Carved-oak Lacordaire Pulpit & *abat-voix* sounding-board canopy on the South Nave pier (`1` placement)
+- `touret_crossing_altar.vox` — Sculpted dark-bronze Crossing Altar atop the stepped Crossing Sanctuary platform (`1` placement)
+- `vierge_du_pilier.vox`, `st_denis_statue.vox` — SE-pier *Vierge du Pilier* and SW-pier Saint Denis (`2` placements)
+- `charlemagne_statue.vox` — Bronze Charlemagne equestrian monument on the South Parvis pedestal (`1` placement)
 
 ## License
 

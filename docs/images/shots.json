@@ -239,8 +239,36 @@
       "still_at": 299,
       "tolerance": 0.04,
       "cap_bytes": 300000,
-      "shows": "Notre-Dame de Paris at 5 cm voxel scale: 12.9 m stained-glass West Rose bar tracery, twin glazed lancets, Grande Galerie colonnade, Chimera Gallery and unequal 69 m West Towers (Cathedrals)",
-      "note": "refreshed for v0.104.0 (RTX 3080 Laptop, 2026-12-30): zero graybox Parvis perimeter blocks; tight upward West Front framing (--eye -340,-20,360,3,38 at 16:45, frame 299); tolerance 0.04 cell share at C 8, L 4"
+      "shows": "Notre-Dame de Paris at 5 cm voxel scale: coursed Lutetian ashlar, 9.6 m dielectric stained-glass West Rose, twin glazed lancets, closed tower Grande Galerie colonnades, Chimera Gallery and 4-order belfry louvers on unequal 69 m West Towers (Cathedrals)",
+      "note": "refreshed for v0.105.0 (RTX 3080 Laptop, 2026-12-31): Plans 0222-0224 closed Grande Galerie tower arcades, 9.6 m dielectric West Rose and 4-order belfry louvers (--eye -340,-20,360,3,38 at 16:45, frame 299); tolerance 0.04 cell share at C 8, L 4"
+    },
+    "notre-dame-nave": {
+      "kind": "still",
+      "file": "notre-dame-nave.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--source", "notre-dame", "--shot", "nave", "--time", "14:00", "--lamp", "off", "--render", "1920x1080", "--frames", "300"],
+      "still_at": 299,
+      "tolerance": 0.04,
+      "cap_bytes": 300000,
+      "shows": "Notre-Dame de Paris 5 cm interior nave looking east: open black-and-white marble checkerboard floor, side-arcade chandeliers, Lacordaire pulpit, 3-shaft colonnettes, tribune garde-corps and pale-blonde 33 m sexpartite vaults with gilded bosses (Cathedrals)",
+      "note": "refreshed for v0.105.0 (RTX 3080 Laptop, 2026-12-31): unfrozen live --shot nave at 14:00 (--lamp off, frame 299); tolerance 0.04 cell share at C 8, L 4"
+    },
+    "fungal-grove": {
+      "kind": "still",
+      "file": "fungal-grove.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "outdoor", "--trees", "forest", "--woods", "biomes", "--time", "07:00", "--lamp", "off", "--eye", "2336,3152,602,-10,15", "--render", "1920x1080", "--frames", "400"],
+      "still_at": 399,
+      "tolerance": 0.05,
+      "cap_bytes": 300000,
+      "shows": "Towering procedural giant mushrooms backlit by low 07:00 golden dawn light, volumetric clouds and morning mist in a rare fungal grove biome (Outdoors)",
+      "note": "refreshed for v0.105.0 (RTX 3080 Laptop, 2026-12-31): unfrozen live Hero Curtain base shot (--eye 2336,3152,602,-10,15 at 07:00, --settle-far, frame 399) paired with site/public/showcase/fungal-grove-{normals,steps}.webp; tolerance 0.05 cell share at C 8, L 4"
     },
     "take-ruins-canyon": {
       "kind": "take",
@@ -328,8 +356,6 @@
     "nepal-tarn.webp": "v0.103.0 owner-captured Khumbu Himalayas Dingboche tarn & Ama Dablam still (01-nepal-dingboche-tarn-amadablam.png, cropped 26 px top/bottom to 1600x900, Plan 0210 Phase 1)",
     "nepal-night.webp": "v0.103.0 owner-captured moonlit Khumbu Himalayas night cirrus still (02-nepal-khumbu-moonlit-night.png, cropped 26 px top/bottom to 1600x900, Plan 0210 Phase 1)",
     "atoll-lagoon.webp": "v0.103.0 owner-captured tropical coral lagoon & Seychelles karst still (05-atoll-lagoon-cumulus-karst.png, cropped clean of HUD chrome to 1600x900, Plan 0210 Phase 1)",
-    "fungal-grove.webp": "v0.103.0 owner-captured giant fungal grove & 3D froxel god-rays still (03-flora-fungal-grove-godrays-low.png, cropped clean of HUD chrome to 1600x900, Plan 0210 Phase 1)",
-    "notre-dame-nave.webp": "v0.103.0 owner-captured 5 cm Notre-Dame nave clerestory god-rays still (12-notre-dame-clerestory-shafts.png, cropped clean of HUD chrome to 1600x900, Plan 0210 Phase 1)",
     "castle-collapse.webp": "v0.103.0 owner-captured breached Gothic castle spire rigid-body collapse still (14-castle-spire-rigid-body-collapse.png, cropped clean of HUD chrome to 1600x900, Plan 0210 Phase 1)",
     "light/hall-settled-8192-frames.png": "a closed light write-up's figure; the mechanism it shows is gone",
     "light/hall-diff-64-vs-8192-x8.png": "a closed light write-up's figure; the mechanism it shows is gone",

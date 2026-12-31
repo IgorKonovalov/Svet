@@ -9,20 +9,28 @@ use crate::setup::{
     default_workers, eye_camera, eye_voxel, far_config, materials, start_streaming, world_table,
 };
 use std::sync::Arc;
-use svet_render::{Camera, Light, NightTint, Profile};
+use svet_render::{Camera, Frame, Light, NightTint, Profile};
 use svet_world::{
     MaterialTable, StreamConfig, Streamer, VoxelCoord, World, persist::PersistConfig,
     stream::Residency,
 };
 
-/// Soft warm-ivory / parchment candlelight linear chromaticity shared by Notre-Dame's analytic
-/// chandelier clusters, paired with Lutetian limestone's warm albedo (`~[0.72, 0.66, 0.54]`) so
-/// `22:00` night auto-exposure renders natural warm sandstone/cream without yellow saturation.
-const CHANDELIER_COLOR: [f32; 3] = [1.0, 0.76, 0.52];
+/// `2050 K` golden-amber linear chromaticity (`G/R = 0.54`, `B/R = 0.17`) shared by
+/// Notre-Dame's side-arcade and sanctuary chandelier clusters (`Plan 0224 Phase 3`).
+pub const CHANDELIER_COLOR: [f32; 3] = [1.0, 0.54, 0.17];
 
 /// Soft Lutetian-limestone-warmed bounced skylight chromaticity for Notre-Dame's `8` daytime
-/// clerestory/vault fill lights (`Light::ON | Light::BOUNCE`, no hard point shadows).
-const DAY_BOUNCE_COLOR: [f32; 3] = [1.0, 0.92, 0.78];
+/// clerestory/vault fill lights (`Light::ON | Light::SHADOWS | Light::BOUNCE`).
+const DAY_BOUNCE_COLOR: [f32; 3] = [1.0, 0.93, 0.80];
+
+/// Default `5 cm` probe spacing on `--source notre-dame` (`32` voxels = `1.60 m`, matching the
+/// `1.60 m` metric grid of `10 cm` scenes across the `32^3` = `51.2 m` `ProbeVolume`, `+0 B` VRAM).
+pub const DEFAULT_PROBE_SPACING: u32 = 32;
+
+/// Default `5 cm` `ProbeVolume` bounce reach on `--source notre-dame` (`480.0` voxels = `24.0 m`
+/// inside the `25.6 m` half-extent of the `32^3` volume so floor, side-arcade and mid-height
+/// bounce lights reach both the `z = 0` marble floor and `33 m` `z = 660` sexpartite vaults).
+pub const DEFAULT_LAMP_REACH: f32 = 480.0;
 
 /// Smoothstep helper over `[edge0, edge1]`.
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
@@ -50,28 +58,29 @@ pub fn chandelier_lights() -> [Light; 8] {
             + ::notre_dame::plan::NAVE_BAY_LEN / 2) as f32
             + 0.5
     };
-    let choir_pt = |bay: i32| {
+    let choir_pt = |bay: i32, side: f32| {
         let x = ::notre_dame::plan::CHOIR_START_X
             + bay * ::notre_dame::plan::CHOIR_BAY_LEN
             + ::notre_dame::plan::CHOIR_BAY_LEN / 2;
-        let y = ::notre_dame::centerline_y(x);
-        [x as f32 + 0.5, y as f32 + 0.5, 144.5]
+        let y = ::notre_dame::centerline_y(x) as f32 + side * 134.0;
+        [x as f32 + 0.5, y + 0.5, 126.5]
     };
     [
-        // 4 Nave chandelier clusters (bays 0, 2, 4, 6; reach 20.0 m = 400 vox).
-        candle([nave_x(0), 0.5, 152.5], 16_000.0, 0.064),
-        candle([nave_x(2), 0.5, 152.5], 16_000.0, 0.064),
-        candle([nave_x(4), 0.5, 152.5], 16_000.0, 0.064),
-        candle([nave_x(6), 0.5, 152.5], 16_000.0, 0.064),
+        // 4 Nave side-arcade chandelier clusters (bays 0, 2, 4, 6 directly beneath Plan 0223's
+        // z = 134 North/South side-arcade chandeliers at y = +-134; reach 20.0 m = 400 vox).
+        candle([nave_x(0), 134.5, 126.5], 16_000.0, 0.064),
+        candle([nave_x(2), -134.5, 126.5], 16_000.0, 0.064),
+        candle([nave_x(4), 134.5, 126.5], 16_000.0, 0.064),
+        candle([nave_x(6), -134.5, 126.5], 16_000.0, 0.064),
         // Crossing sanctuary cluster (reach 23.5 m = 470 vox).
         candle(
             [::notre_dame::plan::CROSSING_MID_X as f32 + 0.5, 0.5, 184.5],
             22_000.0,
             0.057,
         ),
-        // 2 Choir chandelier clusters (bays 1, 3; reach 20.0 m).
-        candle(choir_pt(1), 16_000.0, 0.053),
-        candle(choir_pt(3), 16_000.0, 0.053),
+        // 2 Choir side-arcade chandelier clusters (bays 1, 3 above z = 88 Choir Screen; reach 20.0 m).
+        candle(choir_pt(1, 1.0), 16_000.0, 0.053),
+        candle(choir_pt(3, -1.0), 16_000.0, 0.053),
         // High Altar & Carrara marble Pieta sanctuary accent (reach 15.8 m).
         candle(
             [2096.5, ::notre_dame::APSE_CY as f32 + 0.5, 108.5],
@@ -81,9 +90,50 @@ pub fn chandelier_lights() -> [Light; 8] {
     ]
 }
 
-/// Purkinje [`NightTint`] threshold tuned for Notre-Dame at night (`sun_z <= 0`): moonlit
-/// exterior stone (`y_scene ~0.005..0.012`) keeps its cool silver-blue scotopic shift while
-/// candlelit interior masonry (`y_scene >= 0.03`) stays pure warm `~1850 K` beeswax amber.
+/// Zero-knob `sun_z`-driven `(interior_uplight, exterior_flood)` emission multipliers for
+/// `nd-uplight-amber` and `nd-facade-flood` (`Plan 0224 Phase 3`).
+pub fn architectural_emission_scales(sun_z: f32) -> (f32, f32) {
+    // Interior pier-capital & tribune-sill 2050 K uplights: 0.45 warm architectural accent in
+    // daytime visitor hours (Photo 08), ramping smoothly to 1.0 golden-amber wash at dusk/night (Photo 06).
+    let night_w = smoothstep(0.06, -0.08, sun_z);
+    let interior_uplight = 0.45 + 0.55 * night_w;
+    // Exterior Parisian 2200 K facade/buttress/fleche floodlights: 0.0 in daylight, 1.0 at dusk/night.
+    let exterior_flood = smoothstep(0.03, -0.06, sun_z);
+    (interior_uplight, exterior_flood)
+}
+
+/// Resolves `(uplight_amber, facade_flood)` row ids in `table` without heap allocations.
+pub fn architectural_light_rows(
+    table: &MaterialTable,
+) -> Option<(svet_world::MaterialId, svet_world::MaterialId)> {
+    let (mut uplight, mut flood) = (None, None);
+    for i in 1..table.len() {
+        let id = i as svet_world::MaterialId;
+        if let Some(m) = table.get(id) {
+            if m.name == "nd-uplight-amber" {
+                uplight = Some(id);
+            } else if m.name == "nd-facade-flood" {
+                flood = Some(id);
+            }
+        }
+    }
+    uplight.zip(flood)
+}
+
+/// Applies Notre-Dame's per-frame `sun_z`-driven `nd-uplight-amber` and `nd-facade-flood`
+/// emission scales onto `frame` (`Plan 0224 Phase 3`).
+pub fn apply_architectural_emission_scales(frame: &mut Frame, table: &MaterialTable, sun_z: f32) {
+    if let Some((uplight_id, flood_id)) = architectural_light_rows(table) {
+        let (int_scale, ext_scale) = architectural_emission_scales(sun_z);
+        frame.set_emission_scale(uplight_id, int_scale);
+        frame.set_emission_scale(flood_id, ext_scale);
+    }
+}
+
+/// Purkinje [`NightTint`] threshold tuned for Notre-Dame at night (`sun_z <= 0`): unlit
+/// moonlit exterior stone (`y_scene ~0.0005..0.0015`) keeps its cool silver-blue scotopic shift
+/// while `2050 K` uplighted interior masonry and `2200 K` floodlit West Facade (`y_scene >= 0.006`)
+/// stay pure warm golden amber.
 pub fn night_tint(sun_z: f32) -> Option<NightTint> {
     if sun_z > 0.0 {
         return None;
@@ -92,21 +142,21 @@ pub fn night_tint(sun_z: f32) -> Option<NightTint> {
     let base = NightTint::default();
     Some(NightTint {
         strength: base.strength * night_w,
-        full_below: 0.006,
-        none_above: 0.025,
+        full_below: 0.001,
+        none_above: 0.006,
         ..base
     })
 }
 
-/// Complete `16`-slot (`<= MAX_LIGHTS`) Notre-Dame interior light rig: `8` `~1850 K` beeswax
+/// Complete `16`-slot (`<= MAX_LIGHTS`) Notre-Dame interior light rig: `8` `2050 K` golden-amber
 /// chandelier clusters plus `8` daytime interior bounced-skylight fill lights
-/// (`Light::ON | Light::BOUNCE`, `SHADOWS` off) scaled smoothly by `smoothstep(-0.02, 0.25,
+/// (`Light::ON | Light::SHADOWS | Light::BOUNCE`) scaled smoothly by `smoothstep(-0.02, 0.25,
 /// sun_z)` so daytime limestone vaults, arcade piers and side-aisle arches read clearly while
-/// fading cleanly to `0.0` at `22:00` night (`Plan 0179 Phase 5`).
+/// fading cleanly to `0.0` at `22:00` night (`Plan 0179 Phase 5`, `Plan 0224 Phases 2–3`).
 pub fn interior_lights(sun_z: f32) -> [Light; 16] {
     let day_w = smoothstep(-0.02, 0.25, sun_z);
     let bounce_flags = if day_w > 0.0 {
-        Light::ON | Light::BOUNCE
+        Light::ON | Light::SHADOWS | Light::BOUNCE
     } else {
         0
     };
@@ -121,32 +171,30 @@ pub fn interior_lights(sun_z: f32) -> [Light; 16] {
             + ::notre_dame::plan::NAVE_BAY_LEN / 2) as f32
             + 0.5
     };
-    let choir_pt = |bay: i32| {
+    let choir_pt = |bay: i32, side: f32| {
         let x = ::notre_dame::plan::CHOIR_START_X
             + bay * ::notre_dame::plan::CHOIR_BAY_LEN
             + ::notre_dame::plan::CHOIR_BAY_LEN / 2;
-        let y = ::notre_dame::centerline_y(x);
-        // Offset `2.0 m` (`40` voxels) off the centerline inside the `12 m` Choir clear span
-        // so the bounce light sits in open air clear of central chandelier chains.
-        [x as f32 + 0.5, y as f32 + 40.5, 210.5]
+        let y = ::notre_dame::centerline_y(x) as f32 + side * 36.0;
+        [x as f32 + 0.5, y + 0.5, 330.5]
     };
     let crossing_x = ::notre_dame::plan::CROSSING_MID_X as f32 + 0.5;
     let c = chandelier_lights();
     let b = [
-        // 3 Nave mid-height bounce fills (bays 1, 3, 5, `2 m` off centerline clear of chandelier
-        // chains and just below the `z = 224` side-aisle vault crowns so both aisle undersides
-        // and the `33 m` upper vaults catch sky bounce; reach `40.0 m = 800` voxels).
-        vault_fill([nave_x(1), 40.5, 210.5], 64_000.0, 13.5),
-        vault_fill([nave_x(3), -40.5, 210.5], 64_000.0, 13.5),
-        vault_fill([nave_x(5), 40.5, 210.5], 64_000.0, 13.5),
+        // 3 Nave clerestory-height shadowed bounce fills (`z = 360.5` = `18.0 m`, within
+        // `480`-voxel `lamp_reach` of both the `z = 0` marble floor and `z = 660` sexpartite
+        // vault crowns across Bays 0..7).
+        vault_fill([nave_x(1), 36.5, 360.5], 64_000.0, 14.5),
+        vault_fill([nave_x(4), -36.5, 360.5], 64_000.0, 14.5),
+        vault_fill([nave_x(6), 36.5, 360.5], 64_000.0, 14.5),
         // Crossing high-vault fill (offset off central chandelier chain).
-        vault_fill([crossing_x, -40.5, 240.5], 64_000.0, 15.0),
+        vault_fill([crossing_x, -36.5, 340.5], 64_000.0, 16.0),
         // South & North Transept rose-window bounce fills.
-        vault_fill([crossing_x, -320.5, 210.5], 64_000.0, 12.5),
-        vault_fill([crossing_x, 320.5, 210.5], 64_000.0, 12.5),
-        // 2 Choir bounce fills (bays 0, 2, clear of chandelier bays 1, 3).
-        vault_fill(choir_pt(0), 64_000.0, 12.5),
-        vault_fill(choir_pt(2), 64_000.0, 12.5),
+        vault_fill([crossing_x, -320.5, 330.5], 64_000.0, 13.5),
+        vault_fill([crossing_x, 320.5, 330.5], 64_000.0, 13.5),
+        // 2 Choir bounce fills (bays 0, 2, clear of side-arcade chandeliers).
+        vault_fill(choir_pt(0, 1.0), 64_000.0, 13.5),
+        vault_fill(choir_pt(2, -1.0), 64_000.0, 13.5),
     ];
     [
         c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], b[0], b[1], b[2], b[3], b[4], b[5], b[6],
@@ -180,6 +228,16 @@ pub const fn default_residency(profile: Profile) -> Residency {
     match profile {
         Profile::Portable => RESIDENCY_PORTABLE,
         Profile::Floor | Profile::Performance | Profile::High | Profile::Rich => RESIDENCY_FULL,
+    }
+}
+
+/// Profile-aware `5 cm` `light_radius` (chunks) on `--source notre-dame` when `--light-radius`
+/// is unset (`24` chunks = `76.8 m` on `Floor`+, reaching the West Facade from `--shot parvis`
+/// and the `33 m` Nave vaults from `--shot nave`; `12` chunks = `38.4 m` on `Portable`).
+pub const fn default_light_radius(profile: Profile) -> i32 {
+    match profile {
+        Profile::Portable => 12,
+        Profile::Floor | Profile::Performance | Profile::High | Profile::Rich => 24,
     }
 }
 
@@ -253,12 +311,11 @@ mod tests {
         assert!(day.len() <= svet_render::MAX_LIGHTS);
         let src = ::notre_dame::NotreDameSource::standalone(1);
         for (i, l) in day.iter().enumerate() {
-            let expected_flags = if i < 8 {
-                Light::ON | Light::SHADOWS | Light::BOUNCE
-            } else {
-                Light::ON | Light::BOUNCE
-            };
-            assert_eq!(l.flags, expected_flags, "interior light {i} flags");
+            assert_eq!(
+                l.flags,
+                Light::ON | Light::SHADOWS | Light::BOUNCE,
+                "interior light {i} flags"
+            );
             let v = l.pos.map(|c| c.floor() as i32);
             assert_eq!(
                 src.material(v),

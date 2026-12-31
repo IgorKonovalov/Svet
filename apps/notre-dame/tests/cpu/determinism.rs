@@ -81,6 +81,23 @@ fn hash_world_store_and_clips(world: &World) -> (u64, u64) {
 fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
     let src = NotreDameSource::standalone(1);
     let table = materials();
+    assert!(
+        table.len() <= 238,
+        "Plan 0224 budget requires <= 238 total rows <= 256 (got {})",
+        table.len()
+    );
+    let total_vox_bytes: usize = notre_dame::RAW_PREFAB_ASSETS
+        .iter()
+        .map(|(_, b)| b.len())
+        .sum();
+    assert!(
+        total_vox_bytes < 5 * 1024 * 1024,
+        "committed .vox bytes ({total_vox_bytes}) must stay < 5 MiB"
+    );
+    assert!(
+        src.sculpture_manifest().library.total_ram_bytes() < 16 * 1024 * 1024,
+        "runtime Prefab RAM must stay < 16 MiB"
+    );
 
     // 1. Direct `World::generate_with_threads` (`1` vs `4` threads) + `generate_clip` (`1..=3`)
     // across West Rose, Nave sexpartite vaults, flying buttresses and Petit Bras Seine water.
@@ -106,12 +123,9 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
         "1-thread vs 4-thread clip L1..3 hash mismatch"
     );
     assert_eq!(
-        near_1, 0xd8be_740f_9cce_03db,
-        "pinned near chunk hash drifted"
-    );
-    assert_eq!(
-        clip_1, 0xac66_f4a7_879d_fc5c,
-        "pinned clip L1..3 hash drifted"
+        (near_1, clip_1),
+        (0x9877_d1e7_5953_e564, 0x27f3_2aa6_a8a2_ac9b),
+        "pinned near/clip L1..3 hash drifted: near={near_1:#018x}, clip={clip_1:#018x}"
     );
 
     // 2. Live multi-worker `Streamer` (`workers: 1` vs `workers: 4`) streaming near `5 cm` chunks
@@ -211,16 +225,74 @@ fn one_thread_and_four_thread_carpentry_roof_and_fleche_hashes_match_and_pin() {
         "1-thread vs 4-thread fleche clip L1..3 hash mismatch"
     );
     assert_eq!(
-        attic_1, 0x8236_7dc5_391e_a350,
-        "pinned carpentry/roof hash drifted"
+        (attic_1, fl_near_1, fl_clip_1),
+        (
+            0xd084_a4d0_d636_0258,
+            0xc631_5947_67f8_8ece,
+            0xb6b4_b3ab_1b2b_11a4
+        ),
+        "pinned super hash drifted: attic={attic_1:#018x}, fl_near={fl_near_1:#018x}, fl_clip={fl_clip_1:#018x}"
+    );
+}
+
+/// Plan 0223 Phase 3 Done-when:
+/// `1`-thread vs `4`-thread deterministic generation and canonical hash pin across the
+/// South-pier Lacordaire Pulpit + side-arcade chandeliers, stepped Crossing Sanctuary +
+/// Touret bronze altar + *Vierge du Pilier* / St. Denis, and 14th-century polychrome Choir
+/// Screen + kneeling Louis XIII & Louis XIV + High Altar *Pietà* & gilded cross.
+#[test]
+fn one_thread_and_four_thread_sanctuary_pulpit_and_choir_screen_hashes_match_and_pin() {
+    let src = NotreDameSource::standalone(1);
+    let table = materials();
+
+    let pulpit_ext = ChunkExtent::new([13, -3, -1], [15, 3, 3]);
+    let crossing_ext = ChunkExtent::new([20, -3, -1], [25, 3, 2]);
+    let choir_apse_ext = ChunkExtent::new([25, -2, -1], [35, 3, 3]);
+
+    let build = |threads: usize| -> (u64, u64, u64, u64) {
+        let w_pulpit =
+            World::generate_with_threads(pulpit_ext, &src, &table, threads).with_voxel_size(0.05);
+        let (pulpit_h, _) = hash_world_store_and_clips(&w_pulpit);
+
+        let w_cross =
+            World::generate_with_threads(crossing_ext, &src, &table, threads).with_voxel_size(0.05);
+        let (cross_h, _) = hash_world_store_and_clips(&w_cross);
+
+        let w_choir = World::generate_with_threads(choir_apse_ext, &src, &table, threads)
+            .with_voxel_size(0.05);
+        w_choir.generate_clip(
+            1,
+            ChunkExtent::new([10, -2, -1], [18, 2, 2]),
+            MipRule::AnySolid,
+            &src,
+            threads,
+        );
+        w_choir.generate_clip(
+            2,
+            ChunkExtent::new([5, -1, -1], [9, 1, 1]),
+            MipRule::AnySolid,
+            &src,
+            threads,
+        );
+        let (choir_h, choir_clip_h) = hash_world_store_and_clips(&w_choir);
+        (pulpit_h, cross_h, choir_h, choir_clip_h)
+    };
+
+    let h1 = build(1);
+    let h4 = build(4);
+    assert_eq!(
+        h1, h4,
+        "1-thread vs 4-thread pulpit/crossing/choir hash mismatch: 1T={h1:#x?}, 4T={h4:#x?}"
     );
     assert_eq!(
-        fl_near_1, 0x4f96_7ff0_013c_059a,
-        "pinned fleche near hash drifted"
-    );
-    assert_eq!(
-        fl_clip_1, 0x4f0a_9fd9_38af_9af6,
-        "pinned fleche clip L1..3 hash drifted"
+        h1,
+        (
+            0x2e5f_8486_328b_b523,
+            0x9695_b75f_ceb2_9bf4,
+            0x50ad_751c_1841_3b85,
+            0x6a08_5821_f0a5_aaf6,
+        ),
+        "pinned pulpit/crossing/choir hash drifted: {h1:#018x?}"
     );
 }
 

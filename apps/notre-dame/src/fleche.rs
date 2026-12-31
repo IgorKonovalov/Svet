@@ -200,6 +200,9 @@ fn lantern_tier_at(ax: i32, ay: i32, z: i32, tier: LanternTier, rows: &Rows) -> 
     // Solid floor deck and upper cornice ring of the lantern tier:
     if z < z_base + 8 || z >= z_top - 8 {
         if od <= radius + 2 {
+            if z_top == 1156 && z == 1155 && (32..=33).contains(&od) && (ax <= 1 || ay <= 1) {
+                return Some(rows.facade_flood);
+            }
             return Some(if z >= z_top - 5 || od >= radius {
                 rows.lead_crest
             } else {
@@ -245,6 +248,37 @@ fn lantern_tier_at(ax: i32, ay: i32, z: i32, tier: LanternTier, rows: &Rows) -> 
     })
 }
 
+fn fleche_coarse_at(ax: i32, ay: i32, z: i32, pad: i32, rows: &Rows) -> Option<MaterialId> {
+    if z < FLECHE_BASE_Z - pad {
+        return None;
+    }
+    let z_clamped = z.clamp(FLECHE_BASE_Z, FLECHE_TOP_Z);
+    let od = oct_dist(ax, ay);
+    let r_base = fleche_outer_radius(z_clamped);
+    // Ensure thin upper needle & rooster remain at least `pad + 1` voxels wide so every
+    // coarse cell along the central spire column `(1416/e, 0/e, cz)` is solid & connected:
+    let r_eff = (r_base + pad).max(pad + 1);
+    // Also preserve the four diagonal apostle buttress ridges on the pedestal:
+    let on_diag_ridge = z_clamped < 968
+        && (ax - ay).abs() <= 7 + pad
+        && od <= 70 - ((z_clamped - FLECHE_BASE_Z) * 24) / 102 + pad;
+    if od <= r_eff || on_diag_ridge {
+        return Some(if z_clamped >= 1856 {
+            rows.gilt
+        } else if z_clamped >= 1838
+            || (1148..=1208).contains(&z_clamped)
+            || (1312..=1364).contains(&z_clamped)
+        {
+            rows.lead_crest
+        } else if on_oct_rib(ax, ay, 3 + pad) || on_diag_ridge {
+            rows.lead_batten
+        } else {
+            rows.lead_plate
+        });
+    }
+    None
+}
+
 /// Evaluates Viollet-le-Duc's 1859 `96.0 m` (`z = 1,920`) crossing *fleche* at `(x, y, z)`,
 /// including analytical `coarse_chunk` spire preservation across clip levels `1..3` (`pad > 0`).
 pub fn fleche_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<MaterialId> {
@@ -263,34 +297,7 @@ pub fn fleche_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Materi
     // from crossing roof (`z = 866`) to gilded rooster apex (`z = 1,920`), guaranteeing zero
     // detached floating mip islands across all clip levels.
     if pad > 0 {
-        if z < FLECHE_BASE_Z - pad {
-            return None;
-        }
-        let z_clamped = z.clamp(FLECHE_BASE_Z, FLECHE_TOP_Z);
-        let od = oct_dist(ax, ay);
-        let r_base = fleche_outer_radius(z_clamped);
-        // Ensure thin upper needle & rooster remain at least `pad + 1` voxels wide so every
-        // coarse cell along the central spire column `(1416/e, 0/e, cz)` is solid & connected:
-        let r_eff = (r_base + pad).max(pad + 1);
-        // Also preserve the four diagonal apostle buttress ridges on the pedestal:
-        let on_diag_ridge = z_clamped < 968
-            && (ax - ay).abs() <= 7 + pad
-            && od <= 70 - ((z_clamped - FLECHE_BASE_Z) * 24) / 102 + pad;
-        if od <= r_eff || on_diag_ridge {
-            return Some(if z_clamped >= 1856 {
-                rows.gilt
-            } else if z_clamped >= 1838
-                || (1148..=1208).contains(&z_clamped)
-                || (1312..=1364).contains(&z_clamped)
-            {
-                rows.lead_crest
-            } else if on_oct_rib(ax, ay, 3 + pad) || on_diag_ridge {
-                rows.lead_batten
-            } else {
-                rows.lead_plate
-            });
-        }
-        return None;
+        return fleche_coarse_at(ax, ay, z, pad, rows);
     }
 
     // 2. Exact `5 cm` crossing radial oak stool (`z in [676, 866)`):
@@ -315,6 +322,9 @@ pub fn fleche_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Materi
             });
         }
         if od <= r {
+            if z == 975 && (43..=44).contains(&od) && (ax <= 1 || ay <= 1) {
+                return Some(rows.facade_flood);
+            }
             if z >= 968 {
                 return Some(rows.lead_crest);
             }
@@ -442,15 +452,23 @@ pub fn apostle_placements(lib: &PrefabLibrary) -> Vec<(Arc<Prefab>, VoxelCoord, 
         (1, -1, rot_270()),
     ];
     // Three ascending Apostle tiers per diagonal ridge, seated solidly into the lead ridge.
+    // On the SE ridge `(sx, sy) = (1, -1)`, the top Apostle (`d = 34, z = 938`, Saint Thomas
+    // bearing Viollet-le-Duc's features) turns `180 deg` inward (`rot_90` vs outward `rot_270`)
+    // to admire the spire (`Plan 0222 Phase 2`).
     let apostle_steps = [(34, 938), (41, 914), (48, 890)];
     for (sx, sy, rot) in quads {
         for (d, z) in apostle_steps {
             let cx = CROSSING_MID_X + sx * d;
             let cy = sy * d;
+            let apostle_rot = if (sx, sy) == (1, -1) && z == 938 {
+                rot_90()
+            } else {
+                rot
+            };
             out.push((
                 Arc::clone(&lib.apostle),
                 VoxelCoord([cx - 8, cy - 8, z]),
-                rot,
+                apostle_rot,
             ));
         }
         // Winged Evangelist tetramorph symbol at the foot of each diagonal ridge (`d = 50, z = 866`).

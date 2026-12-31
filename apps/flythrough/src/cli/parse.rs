@@ -134,15 +134,28 @@ fn parse_args_with_layers(
     let pre_cli_residency = given.residency;
     let pre_cli_water_foam = given.water_foam;
     let pre_cli_far_field = given.far_field;
+    let file_probe_spacing = layers.edits[Layer::File as usize].contains_key("probe_spacing");
+    let file_lamp_reach = layers.edits[Layer::File as usize].contains_key("lighting.lamp_reach");
+    let cli_probe_spacing = args
+        .argv
+        .iter()
+        .any(|a| a == "--probe-spacing" || a.starts_with("--probe-spacing="));
 
     let mut p = Parsing { args, given };
     table().parse_into(argv, &mut p)?;
     settle(&mut p.args, &p.given)?;
+    if file_probe_spacing && !cli_probe_spacing {
+        p.args.light.probe_spacing = pre_cli_args.light.probe_spacing;
+    }
+    if file_lamp_reach {
+        p.args.extra.lamp_reach = pre_cli_args.extra.lamp_reach;
+    }
 
     // Record CLI flag overrides relative to the pre-CLI (profile + file) baseline so flags win
     // over file edits even when a flag resets a setting back to the profile's default, without
     // fabricating phantom `[flag]` edits on leaves that have no CLI flag.
     let mut base = pre_cli_args;
+    base.argv.clear();
     base.headless = p.args.headless;
     base.mode = p.args.mode;
     base.shot = p.args.shot;
@@ -160,6 +173,12 @@ fn parse_args_with_layers(
         pre_cli_residency,
         pre_cli_water_foam,
     );
+    if file_probe_spacing {
+        base.light.probe_spacing = p.args.light.probe_spacing;
+    }
+    if file_lamp_reach {
+        base.extra.lamp_reach = p.args.extra.lamp_reach;
+    }
     base.far_draw = pre_cli_far_field.unwrap_or_else(|| {
         svet_render::RenderSettings::profile(effective_profile)
             .build
@@ -483,6 +502,8 @@ impl Args {
         self.light.lamp = Some(self.light.lamp.unwrap_or(false));
         self.light.radius = Some(self.light.radius.unwrap_or(if mode.is_showcase() {
             SHOWCASE_LIGHT_RADIUS
+        } else if mode.is_notre_dame() {
+            crate::notre_dame::default_light_radius(self.profile)
         } else {
             svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS
         }));
@@ -492,6 +513,16 @@ impl Args {
         }
         if mode.is_notre_dame() && !residency_given {
             self.residency = crate::notre_dame::default_residency(self.profile);
+        }
+        if mode.is_notre_dame() {
+            let cli_probe_spacing = self
+                .argv
+                .iter()
+                .any(|a| a == "--probe-spacing" || a.starts_with("--probe-spacing="));
+            if !cli_probe_spacing {
+                self.light.probe_spacing = crate::notre_dame::DEFAULT_PROBE_SPACING;
+            }
+            self.extra.lamp_reach = crate::notre_dame::DEFAULT_LAMP_REACH;
         }
         if mode.is_specimens() && !residency_given {
             self.residency = crate::specimens::STUDIO_RESIDENCY;

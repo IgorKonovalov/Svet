@@ -37,6 +37,8 @@ export const MAX_GUIDE_ROUTE_SCRIPT_BYTES = 8 * 1024;
 export const SHOWCASE_CAP_BYTES = 220_000;
 const EXACT_SEMVER = /^\d+\.\d+\.\d+$/;
 const REQUIRED_SHOWCASE_PLATES = [
+  "fungal-grove-steps",
+  "fungal-grove-normals",
   "mountains-lake-steps",
   "mountains-lake-normals",
   "castle-portal-steps",

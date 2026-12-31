@@ -372,23 +372,38 @@ fn store_summary_sky(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
 // queued for the chunk (its summary not SKY_STALE); else, where the face holds the no-record value
 // (`no_record_holds`: the face in the open or where no sky ray is drawn,
 // `drawn` false, mirror.wgsl's `sky_ray_drawn`) that value (`no_record_value`) where the chunk's
-// summary is not stale; 0 in
-// y for none (the light pass casts the sky ray), and under the `black` and `parent` modes.
-// shade.wgsl's `sky_chained` is the same test.
+// summary is not stale; 0 in y for none (the light pass casts the sky ray), and under the
+// `black` and `parent` modes. Roofed enclosed interior faces (`!above_column`, Plan 0224 Phase 1)
+// clamp fallback sky visibility to 0 while keeping y = 1 (`shade.wgsl::sky_chained` parity) so
+// exterior roof summaries never band unbaked or summary-only interior gallery walls.
 fn store_sky_fallback(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, n: vec3<f32>, drawn: bool) -> vec2<f32> {
     let mode = store_mode();
     if (mode == 0u || mode == MISSING_PARENT) {
         return vec2<f32>(0.0);
     }
     let c = v >> vec3<u32>(6u);
-    let own = store_summary_sky(head, c, face);
-    if (own.y > 0.0) {
-        return own;
+    var out = store_summary_sky(head, c, face);
+    if (out.y == 0.0 && no_record_holds(p, n, drawn) && !summary_stale(head, c)) {
+        out = vec2<f32>(no_record_value(head, c, face, p, n).x, 1.0);
     }
-    if (no_record_holds(p, n, drawn) && !summary_stale(head, c)) {
-        return vec2<f32>(no_record_value(head, c, face, p, n).x, 1.0);
+    if (out.y > 0.0 && out.x > 0.0) {
+        let q = p + n * (f32(COLUMN_CELL) + 0.5);
+        if (!above_column(q)) {
+            var enclosed = false;
+            if (n.z >= 0.5) {
+                enclosed = !above_column(q + vec3<f32>(48.0, 0.0, 0.0))
+                    && !above_column(q - vec3<f32>(48.0, 0.0, 0.0))
+                    && !above_column(q + vec3<f32>(0.0, 48.0, 0.0))
+                    && !above_column(q - vec3<f32>(0.0, 48.0, 0.0));
+            } else {
+                enclosed = !above_column(q + n * 16.0);
+            }
+            if (enclosed) {
+                out.x = 0.0;
+            }
+        }
     }
-    return own;
+    return out;
 }
 
 // `sky_open_irradiance_in` and `sky_open_by_normal_in` (sky.wgsl) over this pass's `sky_e`.
@@ -398,6 +413,119 @@ fn sky_open_irradiance(dir: u32) -> vec3<f32> {
 
 fn sky_open_by_normal(n: vec3<f32>) -> vec3<f32> {
     return sky_open_by_normal_in(sky_e, n);
+}
+
+// Lateral glazed `bake::Store` sky bounce (`SKY_TINT_BAKED != 0u`, ADR-0131, Plan 0224 Phase 2)
+// coupled into downward-facing interior Gothic vaults (`n.z < 0`, where `light.wgsl::sky_ray`
+// culls `d.z <= 0` to `0.0`). Accumulates stained-glass-transmitted faces (`raw_tint != 0x3FFu`)
+// across a C0-continuous trilinear tent over nearby `64^3` chunk summaries (`STORE_SUMMARY_AT`),
+// returning `ok = false` on all unglazed scenes (`SKY_TINT_BAKED == 0u`) so they stay bit-identical.
+struct GlazedVaultSky {
+    irrad: vec3<f32>,
+    vis_rgb: vec3<f32>,
+    ok: bool,
+};
+
+fn store_table_peek(head: StoreHead, c: vec3<i32>) -> u32 {
+    let w = c - head.origin;
+    if (any(w < vec3<i32>(0)) || any(w >= head.size)) {
+        return 0u;
+    }
+    return store[STORE_TABLE + u32(w.x + head.size.x * (w.y + head.size.y * w.z))];
+}
+
+fn glazed_record_face(
+    fade: StoreFade,
+    rec: u32,
+    tail: u32,
+    t0: u32,
+    t1: u32,
+    f: u32,
+    cw: f32,
+) -> vec4<f32> {
+    if (((tail >> (16u + f)) & 1u) == 0u) {
+        return vec4<f32>(0.0);
+    }
+    let tw = select(t0, t1, f >= 3u);
+    let shift = (f % 3u) * 10u;
+    let raw = (tw >> shift) & 0x3FFu;
+    if (raw == 0u || raw == 0x3FFu) {
+        return vec4<f32>(0.0);
+    }
+    let sb = store_byte(fade, rec, f);
+    if (sb <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(sb * store_sky_tint(fade, rec, f) * cw, cw);
+}
+
+fn store_glazed_vault_bounce(head: StoreHead, v: vec3<i32>) -> GlazedVaultSky {
+    let pf = (vec3<f32>(v) + 0.5) * (1.0 / 64.0);
+    let px = pf.x - 0.5;
+    let py = pf.y - 2.5;
+    let pz = pf.z - 2.5;
+    let bx = i32(floor(px));
+    let by = i32(floor(py));
+    let bz = i32(floor(pz));
+    let tx = px - f32(bx);
+    let ty = py - f32(by);
+    let tz = pz - f32(bz);
+
+    var irrad_sum = vec3<f32>(0.0);
+    var vis_sum = vec3<f32>(0.0);
+    var w_sum = 0.0;
+    for (var k = 0; k < 36; k++) {
+        let ix = k % 2;
+        let iy = (k / 2) % 6;
+        let iz = k / 12;
+        let wx = select(1.0 - tx, tx, ix == 1);
+        var wy = 1.0;
+        if (iy == 0) {
+            wy = 1.0 - ty;
+        } else if (iy == 5) {
+            wy = ty;
+        }
+        var wz = 1.0;
+        if (iz == 0) {
+            wz = 1.0 - tz;
+        } else if (iz == 2) {
+            wz = tz;
+        }
+        let cw = wx * wy * wz;
+        if (cw <= 1e-4) {
+            continue;
+        }
+        let cc = vec3<i32>(bx + ix, by + iy, bz + iz);
+        let word = store_table_peek(head, cc) & ~TABLE_COARSE;
+        let block = word & TABLE_FIRST;
+        if (block == 0u) {
+            continue;
+        }
+        let rec = block + STORE_SUMMARY_AT;
+        let t1 = store[rec + TINT_WORD + 1u];
+        if ((store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u || (t1 & SKY_TINT_BAKED) == 0u) {
+            continue;
+        }
+        let t0 = store[rec + TINT_WORD];
+        let tail = store[rec + 6u];
+        let fade = store_fade(word);
+        let f0 = glazed_record_face(fade, rec, tail, t0, t1, 0u, cw);
+        let f1 = glazed_record_face(fade, rec, tail, t0, t1, 1u, cw);
+        let f2 = glazed_record_face(fade, rec, tail, t0, t1, 2u, cw);
+        let f3 = glazed_record_face(fade, rec, tail, t0, t1, 3u, cw);
+        let f5 = glazed_record_face(fade, rec, tail, t0, t1, 5u, cw);
+        irrad_sum += f0.xyz * sky_open_irradiance(0u)
+            + f1.xyz * sky_open_irradiance(1u)
+            + f2.xyz * sky_open_irradiance(2u)
+            + f3.xyz * sky_open_irradiance(3u)
+            + f5.xyz * sky_open_irradiance(5u);
+        vis_sum += f0.xyz + f1.xyz + f2.xyz + f3.xyz + f5.xyz;
+        w_sum += f0.w + f1.w + f2.w + f3.w + f5.w;
+    }
+    if (w_sum > 0.0) {
+        return GlazedVaultSky(irrad_sum / w_sum, vis_sum / w_sum, true);
+    }
+    return GlazedVaultSky(vec3<f32>(0.0), vec3<f32>(0.0), false);
 }
 
 // A cube face's baked sky term (ADR-0070, ADR-0131) at hit `rec` of voxel `v`, face `face`
@@ -436,6 +564,32 @@ fn sky_baked_term(
         }
         if (weight > 0.0) {
             term = sum / weight;
+        }
+    }
+    // Downward-facing glazed Gothic vault skylight bounce (Plan 0224 Phase 2): because
+    // `sky_ray` horizon-culls `d.z <= 0` and `sky_open_irradiance(4u) == 0`, couple lateral
+    // glazed (`SKY_TINT_BAKED != 0u`) clerestory/rose skylight and sunlit floor/reveal stone
+    // bounce into the `-z` (`n.z < 0`) lobe so `33 m` limestone vaults glow in daytime while
+    // unglazed caves, overhangs and castles (`SKY_TINT_BAKED == 0u`) stay bit-identical.
+    if (n.z < -0.02) {
+        let gv = store_glazed_vault_bounce(head, v);
+        if (gv.ok) {
+            let down_w = n.z * n.z;
+            // Upward light reaching `-z` ceiling vaults has bounced across the enclosed high
+            // Lutetian-limestone and marble vessel (`albedo ~ [0.80, 0.75, 0.62]`), compensating
+            // for `STORE_SUMMARY_AT` dilution across non-window bricks in the `64^3` chunk and
+            // warming Rayleigh sky blue into luminous pale creamy blonde (Photos 03, 08).
+            let stone_bounce = vec3<f32>(3.10, 2.76, 1.98);
+            let irrad_mean = (gv.irrad.x + gv.irrad.y + gv.irrad.z) * (1.0 / 3.0);
+            let warm_sky = mix(gv.irrad, vec3<f32>(irrad_mean), 0.45) * stone_bounce;
+            term += down_w * warm_sky;
+            if ((sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.02) {
+                let sun_elev = smoothstep(0.02, 0.18, sky.key_dir.z);
+                let sun_i = sky.key_e * transmittance(sky_altitude(rec.p), sky.key_dir.z);
+                let vis_mean = (gv.vis_rgb.x + gv.vis_rgb.y + gv.vis_rgb.z) * (1.0 / 3.0);
+                let bounce_vis = mix(gv.vis_rgb, vec3<f32>(vis_mean), 0.55);
+                term += down_w * bounce_vis * sun_elev * 0.24 * sun_i * stone_bounce;
+            }
         }
     }
     // Warm sunlit reveal/floor bounce on sheltered interior walls (`vis < 0.35`) when the sun is

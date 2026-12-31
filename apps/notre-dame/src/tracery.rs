@@ -1,15 +1,27 @@
 //! Parametric integer stone bar tracery and `TRANSLUCENT` stained-glass glazing for the
-//! `12.9 m` (`258`-voxel diameter) West, North and South Rayonnant Rose Windows and high
-//! Clerestory double-lancet + oculus windows (`ADR-0132`, `Plan 0177 Phase 3`, `Plan 0179 Phase 1`).
+//! historical `9.60 m` (`192`-voxel diameter) West Rose Window, the `13.10 m` (`262`-voxel
+//! diameter) North and South Rayonnant Transept Rose Windows, and high Clerestory
+//! double-lancet + oculus windows (`ADR-0132`, `Plan 0177`, `Plan 0179`, `Plan 0222 Phase 1`).
 
 use crate::Rows;
 use crate::glass::{LANCET_GRID_H, LANCET_GRID_W, RoseKind, lancet_glass_at, rose_glass_at};
 use svet_world::{AIR, MaterialId};
 
-/// Radius of the three grand Rose Window circular apertures (`129` voxels -> `258`-voxel = `12.90 m` diameter).
-pub const ROSE_RADIUS: i32 = 129;
+/// Historical clear aperture radius of the c. 1225 West Rose Window (`96` voxels -> `192`-voxel = `9.60 m` diameter).
+pub const WEST_ROSE_RADIUS: i32 = 96;
+/// Historical clear aperture radius of Jean de Chelles / Pierre de Montreuil's North & South Transept Roses (`131` voxels -> `262`-voxel = `13.10 m` diameter).
+pub const TRANSEPT_ROSE_RADIUS: i32 = 131;
 /// Center elevation `z` above the `z = 0` nave floor of the West, North and South Roses (`24.50 m`).
 pub const ROSE_CENTER_Z: i32 = 490;
+
+/// Clear circular aperture radius in `5 cm` voxels for `kind`.
+#[inline]
+pub const fn rose_radius(kind: RoseKind) -> i32 {
+    match kind {
+        RoseKind::West => WEST_ROSE_RADIUS,
+        RoseKind::North | RoseKind::South => TRANSEPT_ROSE_RADIUS,
+    }
+}
 
 /// Six Q14 (`16,384`) line normals at `30`-degree steps (`12` primary radiating rose spokes).
 const PRIMARY_SPOKE_NORMALS_Q14: [[i32; 2]; 6] = [
@@ -32,15 +44,11 @@ const SECONDARY_SPOKE_NORMALS_Q14: [[i32; 2]; 6] = [
     [4240, -15826],
 ];
 
-/// Evaluates circular Rayonnant bar tracery and `TRANSLUCENT` stained glass at local
-/// wall-plane offset `(du, dv)` around a Rose Window center and wall depth `depth`
-/// (`0..wall_thickness`).
-///
-/// Returns:
-/// - `None` outside the outer stone hood-mold (`r >= ROSE_RADIUS + 10 + pad`), leaving surrounding wall ashlar;
-/// - `Some(rows.trim)` on the circular hood-mold (`ROSE_RADIUS <= r < ROSE_RADIUS + 10 + pad`) and interior stone mullions/rings;
-/// - `Some(glass | lead_came)` on the central `2`-voxel (`10 cm` = `1.0 dm`) glazed plane inside open rose petals;
-/// - `Some(AIR)` across the splayed embrasure outside the glass and stone bar tracery.
+/// Evaluates circular Rayonnant bar tracery, concentric stepped outer hood moldings, and
+/// `TRANSLUCENT` stained glass at local wall-plane offset `(du, dv)` around a Rose Window
+/// center (`(-0.5, ROSE_CENTER_Z - 0.5)` in half-voxels so horizontal and vertical diameters
+/// span exact `2 * rose_radius(kind)` integer voxels: `192` on West, `262` on North/South)
+/// and wall depth `depth` (`0..wall_thickness`).
 pub fn rose_tracery_at(
     kind: RoseKind,
     du: i32,
@@ -50,38 +58,70 @@ pub fn rose_tracery_at(
     pad: i32,
     rows: &Rows,
 ) -> Option<MaterialId> {
-    let r2 = du * du + dv * dv;
-    let outer = ROSE_RADIUS + 10 + pad;
-    if r2 >= outer * outer {
+    let radius = rose_radius(kind);
+    let two_u = 2 * du + 1;
+    let two_v = 2 * dv + 1;
+    let two_r2 = two_u * two_u + two_v * two_v;
+
+    // West Rose sits inside 3 concentric stepped archivolt hood moldings (`28` voxels = `1.40 m`
+    // wide on the outer West Front `depth < 15`), while Transept Roses carry a `12`-voxel hood-mold.
+    let hood_w = match kind {
+        RoseKind::West => {
+            if depth < 5 {
+                28
+            } else if depth < 10 {
+                20
+            } else if depth < 15 {
+                13
+            } else {
+                10
+            }
+        }
+        RoseKind::North | RoseKind::South => 12,
+    };
+    let two_outer = 2 * (radius + hood_w + pad);
+    if two_r2 >= two_outer * two_outer {
         return None;
     }
-    let inner_r = (ROSE_RADIUS - pad).max(64);
-    if r2 >= inner_r * inner_r {
+
+    let two_inner = 2 * (radius - pad).max(48);
+    if two_r2 >= two_inner * two_inner {
+        if pad == 0 && matches!(kind, RoseKind::West) && depth < 14 {
+            let r_vox = ((two_r2 as u32).isqrt() as i32) / 2;
+            let ring_off = r_vox - radius;
+            // Stepped archivolt hollow grooves carry dark sheltered soffit patina on the upper arch.
+            if (ring_off == 7 || ring_off == 15 || ring_off == 23) && dv > -24 {
+                return Some(rows.soffit_patina);
+            }
+        }
         return Some(rows.trim);
     }
 
     // Outside the central stone tracery plane (`depth` near middle of wall), keep the full
-    // `258`-voxel circular embrasure open so oblique sun rays enter cleanly.
+    // `2 * radius` circular embrasure open (`AIR`) so oblique sun rays enter cleanly.
     let mid = wall_thickness / 2;
     let bar_half_depth = 5 + pad;
     if (depth - mid).abs() > bar_half_depth {
         return Some(AIR);
     }
 
-    let r = (r2 as u32).isqrt() as i32;
+    let r = ((two_r2 as u32).isqrt() as i32) / 2;
     let bar_w = 2 + pad;
     let on_glass_plane =
         depth == mid || depth == mid + 1 || (pad > 0 && (depth - mid).abs() <= pad);
 
-    // Central carved ring (`11..=16`), inner arcade ring (`50..=55`), and outer trefoil ring (`90..=95`).
-    if (11..=15 + pad).contains(&r)
-        || (50 - pad..=54 + pad).contains(&r)
-        || (90 - pad..=94 + pad).contains(&r)
+    let (oc_hi, ring1, ring2, sec_start) = match kind {
+        RoseKind::West => (8, 37, 67, 39),
+        RoseKind::North | RoseKind::South => (11, 50, 91, 52),
+    };
+
+    if (oc_hi..=oc_hi + 3 + pad).contains(&r)
+        || (ring1 - pad..=ring1 + 3 + pad).contains(&r)
+        || (ring2 - pad..=ring2 + 3 + pad).contains(&r)
     {
         return Some(rows.trim);
     }
-    // Glazed central oculus (`r < 11`).
-    if r < 11 {
+    if r < oc_hi {
         return Some(if on_glass_plane {
             rose_glass_at(kind, du, dv, rows)
         } else {
@@ -89,18 +129,18 @@ pub fn rose_tracery_at(
         });
     }
 
-    // 12 primary radiating stone spokes (`r in 15..129`).
+    // 12 primary radiating stone spokes.
     for [nx, ny] in PRIMARY_SPOKE_NORMALS_Q14 {
-        let perp = ((du * nx + dv * ny).abs()) >> 14;
+        let perp = ((two_u * nx + two_v * ny).abs()) >> 15;
         if perp <= bar_w {
             return Some(rows.trim);
         }
     }
 
-    // 12 secondary outer spokes (`r in 54..129`) creating 24 outer Rayonnant petals.
-    if r >= 52 {
+    // 12 secondary outer spokes creating 24 outer Rayonnant petals.
+    if r >= sec_start {
         for [nx, ny] in SECONDARY_SPOKE_NORMALS_Q14 {
-            let perp = ((du * nx + dv * ny).abs()) >> 14;
+            let perp = ((two_u * nx + two_v * ny).abs()) >> 15;
             if perp <= bar_w {
                 return Some(rows.trim);
             }
@@ -115,12 +155,8 @@ pub fn rose_tracery_at(
 }
 
 /// Evaluates high Clerestory double-lancet + circular rose oculus bar tracery and
-/// `TRANSLUCENT` stained glass inside a bay of half-width `win_half` (`36` in Nave,
+/// `TRANSLUCENT` stained glass inside a bay of half-width `win_half` (`38` in Nave,
 /// `28` in Choir) across `z in [444, 598)`.
-///
-/// Returns `Some(glass | lead_came)` on the `2`-voxel (`10 cm`) central glazing plane,
-/// `Some(AIR)` in splayed embrasures, `Some(rows.trim)` on mullions, archivolts and
-/// oculus rings, and `None` in solid clerestory wall ashlar outside the window frame.
 pub fn clerestory_window_at(
     u_signed: i32,
     z: i32,
@@ -165,7 +201,7 @@ pub fn clerestory_window_at(
     let r_out = 22 + pad;
     if r2_oc < r_in * r_in {
         return Some(if on_glass_plane {
-            rose_glass_at(RoseKind::West, u_signed * 6, dz_oc * 6, rows)
+            rose_glass_at(RoseKind::West, u_signed * 5, dz_oc * 5, rows)
         } else {
             AIR
         });

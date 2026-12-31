@@ -12,6 +12,7 @@
     reason = "an application of the engine, not a library a consumer builds on"
 )]
 
+pub mod ashlar;
 pub mod bays;
 pub mod buttresses;
 pub mod carpentry;
@@ -21,14 +22,20 @@ pub mod fleche;
 pub mod furnishings;
 pub mod glass;
 pub mod island;
+pub mod landmarks;
 pub mod piers;
 pub mod plan;
 pub mod roof;
+pub mod sacristy;
+pub mod sanctuary;
 pub mod sculptures;
 pub mod shots;
+pub mod towers;
 pub mod tracery;
+pub mod tribunes;
 pub mod vaults;
 
+pub use ashlar::{ROW_NAMES, Rows};
 pub use chapels::{CHAPEL_COUNT, ChapelGroup, ChapelSpec, chapels};
 pub use glass::{GLASS_ROW_COUNT, RoseKind, RosePlate};
 pub use island::{
@@ -40,6 +47,7 @@ pub use plan::{
     APSE_CX, APSE_CY, BAYS, BaySpec, BayZone, INTERIOR_LENGTH_VOXELS, NAVE_CLEAR_SPAN,
     NORTH_TOWER_WIDTH, SOUTH_TOWER_WIDTH, centerline_y,
 };
+pub use sanctuary::nave_marble_floor_at;
 pub use sculptures::{PrefabLibrary, RAW_PREFAB_ASSETS, SculptureManifest};
 pub use shots::{SHOT_NAMES, Shot, shot};
 
@@ -64,45 +72,6 @@ pub const TOP_SPAN: i32 = 1920;
 /// Built-in `.rig` material definitions for Notre-Dame and Ile de la Cite.
 pub const MATERIALS: &str = include_str!("../assets/materials.txt");
 
-/// Canonical named non-glass row names in [`MATERIALS`] order (`192` contiguous
-/// `nd-glass-000`..`nd-glass-191` `TRANSLUCENT` stained-glass rows sit between `nd-lead-came`
-/// and the Phase 2 sculpture/furnishing rows).
-pub const ROW_NAMES: [&str; 33] = [
-    "nd-ashlar",
-    "nd-trim",
-    "nd-plinth",
-    "nd-cobble",
-    "nd-quay",
-    "nd-slate",
-    "nd-park",
-    "nd-water",
-    "nd-oak-beam",
-    "nd-oak-timber",
-    "nd-oak-plank",
-    "nd-lead-plate",
-    "nd-lead-batten",
-    "nd-lead-crest",
-    "nd-gilt",
-    "nd-lead-came",
-    "nd-verdigris",
-    "nd-verdigris-dark",
-    "nd-bronze",
-    "nd-organ-pipe",
-    "nd-choir-oak",
-    "nd-marble",
-    "nd-wax",
-    "nd-candle-flame",
-    "nd-velvet",
-    "nd-bark",
-    "nd-bark-dark",
-    "nd-leaf-1",
-    "nd-leaf-2",
-    "nd-leaf-3",
-    "nd-willow-1",
-    "nd-willow-2",
-    "nd-willow-3",
-];
-
 /// Parses [`MATERIALS`] into a [`MaterialFile`].
 pub fn material_file() -> MaterialFile {
     MaterialFile::parse(MATERIALS).unwrap_or_else(|e| panic!("notre-dame materials: {e}"))
@@ -111,111 +80,6 @@ pub fn material_file() -> MaterialFile {
 /// Builds a standalone [`MaterialTable`] containing `AIR` followed by every row in [`MATERIALS`].
 pub fn materials() -> MaterialTable {
     material_file().table()
-}
-
-/// Resolved [`MaterialId`] handles for [`NotreDameSource`] inside a [`MaterialTable`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rows {
-    pub ashlar: MaterialId,
-    pub trim: MaterialId,
-    pub plinth: MaterialId,
-    pub cobble: MaterialId,
-    pub quay: MaterialId,
-    pub slate: MaterialId,
-    pub park: MaterialId,
-    pub water: MaterialId,
-    pub oak_beam: MaterialId,
-    pub oak_timber: MaterialId,
-    pub oak_plank: MaterialId,
-    pub lead_plate: MaterialId,
-    pub lead_batten: MaterialId,
-    pub lead_crest: MaterialId,
-    pub gilt: MaterialId,
-    pub lead_came: MaterialId,
-    pub verdigris: MaterialId,
-    pub verdigris_dark: MaterialId,
-    pub bronze: MaterialId,
-    pub organ_pipe: MaterialId,
-    pub choir_oak: MaterialId,
-    pub marble: MaterialId,
-    pub wax: MaterialId,
-    pub candle_flame: MaterialId,
-    pub velvet: MaterialId,
-    pub bark: MaterialId,
-    pub bark_dark: MaterialId,
-    pub leaf_1: MaterialId,
-    pub leaf_2: MaterialId,
-    pub leaf_3: MaterialId,
-    pub willow_1: MaterialId,
-    pub willow_2: MaterialId,
-    pub willow_3: MaterialId,
-    /// First [`MaterialId`] of `192` contiguous `TRANSLUCENT` stained-glass rows (`nd-glass-000`..`nd-glass-191`).
-    pub glass_base: MaterialId,
-}
-
-impl Rows {
-    /// Returns the [`MaterialId`] for stained-glass palette index `idx` (`0..192`).
-    #[inline]
-    pub const fn glass(self, idx: u8) -> MaterialId {
-        self.glass_base + idx as MaterialId
-    }
-
-    /// Resolves every row of [`ROW_NAMES`] and all `192` contiguous `nd-glass-NNN` rows in `table`.
-    pub fn from_table(table: &MaterialTable) -> Result<Self, String> {
-        let find = |name: &str| -> Result<MaterialId, String> {
-            (1..table.len())
-                .map(|i| i as MaterialId)
-                .find(|&id| table.get(id).is_some_and(|m| m.name == name))
-                .ok_or_else(|| format!("notre-dame: missing material row `{name}`"))
-        };
-        let glass_base = find("nd-glass-000")?;
-        for idx in 1..GLASS_ROW_COUNT {
-            let expected = format!("nd-glass-{idx:03}");
-            let id = glass_base + idx as MaterialId;
-            let got = table.get(id).map(|m| m.name.as_str());
-            if got != Some(expected.as_str()) {
-                return Err(format!(
-                    "notre-dame: stained-glass rows must be contiguous (`{expected}` expected at id {id}, found {got:?})"
-                ));
-            }
-        }
-        Ok(Self {
-            ashlar: find("nd-ashlar")?,
-            trim: find("nd-trim")?,
-            plinth: find("nd-plinth")?,
-            cobble: find("nd-cobble")?,
-            quay: find("nd-quay")?,
-            slate: find("nd-slate")?,
-            park: find("nd-park")?,
-            water: find("nd-water")?,
-            oak_beam: find("nd-oak-beam")?,
-            oak_timber: find("nd-oak-timber")?,
-            oak_plank: find("nd-oak-plank")?,
-            lead_plate: find("nd-lead-plate")?,
-            lead_batten: find("nd-lead-batten")?,
-            lead_crest: find("nd-lead-crest")?,
-            gilt: find("nd-gilt")?,
-            lead_came: find("nd-lead-came")?,
-            verdigris: find("nd-verdigris")?,
-            verdigris_dark: find("nd-verdigris-dark")?,
-            bronze: find("nd-bronze")?,
-            organ_pipe: find("nd-organ-pipe")?,
-            choir_oak: find("nd-choir-oak")?,
-            marble: find("nd-marble")?,
-            wax: find("nd-wax")?,
-            candle_flame: find("nd-candle-flame")?,
-            velvet: find("nd-velvet")?,
-            bark: find("nd-bark")?,
-            bark_dark: find("nd-bark-dark")?,
-            leaf_1: find("nd-leaf-1")?,
-            leaf_2: find("nd-leaf-2")?,
-            leaf_3: find("nd-leaf-3")?,
-            willow_1: find("nd-willow-1")?,
-            willow_2: find("nd-willow-2")?,
-            willow_3: find("nd-willow-3")?,
-            glass_base,
-        })
-    }
 }
 
 /// Per-chunk brick early-out counters returned by [`NotreDameSource::chunk_with_stats`].
@@ -296,7 +160,7 @@ impl BrickColSummary {
                 s.all_water = false;
             }
             s.any_quay |= c.ground_kind == GroundKind::Quay;
-            if c.bridge_hi_z > c.bridge_lo_z || c.bldg_roof_z > c.ground_z {
+            if c.bridge_hi_z > c.bridge_lo_z || c.bldg_roof_z > c.ground_z || c.has_landmark() {
                 s.any_bridge_or_bldg = true;
             }
         }
@@ -325,7 +189,7 @@ impl FarColSummary {
             s.min_ground = s.min_ground.min(c.ground_z);
             s.max_solid = s.max_solid.max(c.max_solid_z());
             s.any_quay |= c.ground_kind == GroundKind::Quay || c.water_z > c.ground_z;
-            s.any_bridge |= c.bridge_hi_z > c.bridge_lo_z;
+            s.any_bridge |= c.bridge_hi_z > c.bridge_lo_z || c.has_landmark();
         }
         s
     }
@@ -420,7 +284,7 @@ impl NotreDameBase {
         {
             return m;
         }
-        col.coarse_at(cz, e, &self.rows)
+        col.coarse_at(vx, vy, cz, e, &self.rows)
     }
 
     fn eval_brick(
@@ -559,7 +423,7 @@ impl NotreDameBase {
             if touches_cath {
                 self.coarse_cell(col, *vx, *vy, cz0 + l[2], e)
             } else {
-                col.coarse_at(cz0 + l[2], e, &self.rows)
+                col.coarse_at(*vx, *vy, cz0 + l[2], e, &self.rows)
             }
         })
     }
@@ -569,7 +433,44 @@ const _: () = assert!(BRICK_EDGE == 8, "bricks are 8 x 8 x 8");
 
 impl WorldSource for NotreDameSource {
     fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<svet_world::MacroSurface> {
-        Some(site_column(xy[0], xy[1]).macro_surface(&self.rows))
+        let [x, y] = xy;
+        let x_hi = plan::WEST_MASSIF_END_X - 8;
+        if (plan::WEST_OUTER_X..x_hi).contains(&x) {
+            let tower_y = if (plan::SOUTH_TOWER_Y_LO..-132).contains(&y) {
+                Some((plan::SOUTH_TOWER_Y_LO, -132))
+            } else if (132..plan::NORTH_TOWER_Y_HI).contains(&y) {
+                Some((132, plan::NORTH_TOWER_Y_HI))
+            } else {
+                None
+            };
+            if let Some((y_lo, y_hi)) = tower_y {
+                let dx_we = (x - plan::WEST_OUTER_X).min((x_hi - 1) - x);
+                let dy_sn = (y - y_lo).min((y_hi - 1) - y);
+                let y_mid = (y_lo + y_hi) / 2;
+                let half_y = (y_hi - y_lo) / 2 - 20;
+                let hy_l = (half_y / 2 - 10).max(20);
+                let hx_l = (x_hi / 2 - 20) / 2 - 10;
+                let in_we_louver = dx_we < facade::BELFRY_SPLAY_DEPTH
+                    && dy_sn >= 24
+                    && ((y - y_mid).abs() - half_y / 2).abs() < hy_l - 4;
+                let in_sn_louver = dy_sn < facade::BELFRY_SPLAY_DEPTH
+                    && dx_we >= 24
+                    && ((x - x_hi / 2).abs() - (x_hi / 2 - 20) / 2).abs() < hx_l - 4;
+                if in_we_louver || in_sn_louver {
+                    return Some(svet_world::MacroSurface {
+                        solid_z: 1296,
+                        material: self.rows.slate,
+                        liquid: None,
+                    });
+                }
+                return Some(svet_world::MacroSurface {
+                    solid_z: plan::TOWER_TOP_Z,
+                    material: self.rows.ashlar,
+                    liquid: None,
+                });
+            }
+        }
+        Some(site_column(x, y).macro_surface(x, y, &self.rows))
     }
 
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
@@ -785,9 +686,9 @@ mod tests {
         assert_eq!(src.material([-600, 0, PARVIS_Z - 1]), rows.ashlar);
         assert_eq!(src.material([-600, 40, PARVIS_Z]), AIR);
 
-        // Cathedral interior checker floor at `z = -1` and open nave air at `z = 0`.
+        // Cathedral interior black-and-white marble checkerboard floor at `z = -1` and open nave air at `z = 0`.
         let nave_floor = src.material([400, 0, -1]);
-        assert!(nave_floor == rows.ashlar || nave_floor == rows.trim);
+        assert!(nave_floor == rows.marble || nave_floor == rows.marble_black);
         assert_eq!(src.material([400, 0, 0]), AIR);
 
         // Petit Bras (south Seine arm) and Grand Bras (north Seine arm) hold optical liquid water.

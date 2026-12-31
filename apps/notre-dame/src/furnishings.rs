@@ -1,7 +1,10 @@
 //! Interior liturgical furnishings for Notre-Dame de Paris stamped from shared `.vox`
-//! prefabs: Cavaillé-Coll Grand Organ, `10` carved oak *Stalles du Chœur* (choir stalls),
-//! High Altar & Nicolas Coustou's marble *Pietà*, `12` suspended candlelit chandeliers, and
-//! `6` wrought-bronze votive candle stands (`ADR-0132`, `Plan 0179 Phase 2`).
+//! prefabs: Cavaillé-Coll Grand Organ atop the vaulted Organ Tribune Loft, `10` carved oak
+//! *Stalles du Chœur* (choir stalls), High Altar, Nicolas Coustou's marble *Pietà*, gilded
+//! sanctuary cross, kneeling Louis XIII & Louis XIV, `24` side-arcade gilded-bronze
+//! chandeliers, carved-oak Lacordaire pulpit, Jean Touret's bronze Crossing Altar,
+//! SE-pier *Vierge du Pilier* & SW-pier St. Denis, and `6` wrought-bronze votive stands
+//! (`ADR-0132`, `Plan 0223 Phase 2`).
 
 use std::sync::Arc;
 
@@ -11,20 +14,23 @@ use crate::plan::{
 use crate::sculptures::{PrefabLibrary, rot_180};
 use svet_world::{Prefab, Rot, VoxelCoord};
 
-/// Tuple of categorized liturgical furnishing placement vectors.
-pub type FurnishingGroups = (
-    Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
-    Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
-    Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
-    Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
-    Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
-);
+/// Categorized liturgical furnishing placement vectors.
+pub struct FurnishingGroups {
+    pub organ: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub choir_stalls: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub high_altar: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub chandeliers: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub votives: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub pulpit: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub crossing_altar: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub pillar_statues: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+}
 
-/// Builds shared `(Arc<Prefab>, VoxelCoord, Rot)` placements for the Cavaillé-Coll organ,
-/// `10` choir stalls, high altar *Pietà*, `12` candlelit chandeliers and `6` votive stands.
+/// Builds shared `(Arc<Prefab>, VoxelCoord, Rot)` placements for Notre-Dame's interior
+/// liturgical furnishings and Crossing/Sanctuary sculptures.
 pub fn furnishing_placements(lib: &PrefabLibrary) -> FurnishingGroups {
-    // 1. Cavaillé-Coll Grand Organ (`x in [44, 116)`, `y in [-112, +112)`, `z in [196, 396)`):
-    // rests above the ground portals (`z < 196` open) and dips below the `12.9 m` West Rose.
+    // 1. Cavaillé-Coll Grand Organ (`x in [44, 116)`, `y in [-112, +112)`, `z in [196, 396)`),
+    // resting directly atop the vaulted limestone-and-oak Organ Tribune Loft (`z = 132..196`).
     let organ = vec![(
         Arc::clone(&lib.organ),
         VoxelCoord([44, -112, 196]),
@@ -38,13 +44,11 @@ pub fn furnishing_placements(lib: &PrefabLibrary) -> FurnishingGroups {
         let x_mid = CHOIR_START_X + bay * CHOIR_BAY_LEN + CHOIR_BAY_LEN / 2;
         let cy = centerline_y(x_mid);
         let x0 = x_mid - 48;
-        // North Choir row facing South (`-y`):
         choir_stalls.push((
             Arc::clone(&lib.choir_stall),
             VoxelCoord([x0, cy + 84, 0]),
             Rot::IDENTITY,
         ));
-        // South Choir row facing North (`+y`), rotated 180 deg around `+z`:
         choir_stalls.push((
             Arc::clone(&lib.choir_stall),
             VoxelCoord([x0, cy - 116, 0]),
@@ -52,37 +56,87 @@ pub fn furnishing_placements(lib: &PrefabLibrary) -> FurnishingGroups {
         ));
     }
 
-    // 3. High Altar & Nicolas Coustou's white Carrara marble *Pietà* at the Apse chord
-    // (`x in [2136, 2208)`, centered on `y = APSE_CY = 34`, `z in [0, 92)`).
-    let high_altar = vec![(
-        Arc::clone(&lib.high_altar_pieta),
-        VoxelCoord([2136, APSE_CY - 56, 0]),
-        Rot::IDENTITY,
-    )];
+    // 3. High Altar, Nicolas Coustou's white Carrara marble *Pietà* & gilded sanctuary cross
+    // (`x in [2136, 2208)`, `y in [-22, +90)`, `z in [0, 134)`), flanked symmetrically by
+    // kneeling Louis XIV (`y in [-48, -24)`, facing North) and Louis XIII (`y in [92, 116)`,
+    // facing South) fulfilling *Le Vœu de Louis XIII*.
+    let high_altar = vec![
+        (
+            Arc::clone(&lib.high_altar_pieta),
+            VoxelCoord([2136, APSE_CY - 56, 0]),
+            Rot::IDENTITY,
+        ),
+        (
+            Arc::clone(&lib.royal_statue),
+            VoxelCoord([2142, APSE_CY - 82, 0]),
+            Rot::IDENTITY,
+        ),
+        (
+            Arc::clone(&lib.royal_statue),
+            VoxelCoord([2142, APSE_CY + 58, 0]),
+            rot_180(),
+        ),
+    ];
 
-    // 4. `12` suspended Gothic bronze & gilt candlelit chandeliers (`7` Nave + `5` Choir bays,
-    // hung mid-bay at `z = 160` / `z = 152` well clear of piers and walking paths).
-    let mut chandeliers = Vec::with_capacity(12);
+    // 4. `24` multi-tier gilded-bronze *couronnes de lumières* chandeliers (`14` Nave = `7` bays
+    // x North/South + `10` Choir = `5` bays x North/South), suspended on vertical bronze rods
+    // from the pointed side-arcade crowns (`z = 134..224`, `|two_dy| in [249, 287] subset
+    // [248, 288]`), leaving the central `12 m` Nave and Choir vista 100 % unobstructed.
+    let mut chandeliers = Vec::with_capacity(24);
     for bay in 0..7 {
         let x_mid = NAVE_START_X + bay * NAVE_BAY_LEN + NAVE_BAY_LEN / 2;
-        chandeliers.push((
-            Arc::clone(&lib.chandelier),
-            VoxelCoord([x_mid - 19, -19, 160]),
-            Rot::IDENTITY,
-        ));
+        for y0 in [125, -143] {
+            chandeliers.push((
+                Arc::clone(&lib.chandelier),
+                VoxelCoord([x_mid - 9, y0, 134]),
+                Rot::IDENTITY,
+            ));
+        }
     }
     for bay in 0..5 {
         let x_mid = CHOIR_START_X + bay * CHOIR_BAY_LEN + CHOIR_BAY_LEN / 2;
         let cy = centerline_y(x_mid);
-        chandeliers.push((
-            Arc::clone(&lib.chandelier),
-            VoxelCoord([x_mid - 19, cy - 19, 152]),
-            Rot::IDENTITY,
-        ));
+        for y0 in [cy + 125, cy - 143] {
+            chandeliers.push((
+                Arc::clone(&lib.chandelier),
+                VoxelCoord([x_mid - 9, y0, 134]),
+                Rot::IDENTITY,
+            ));
+        }
     }
 
-    // 5. `6` wrought-bronze sanctuary and choir votive candle stands (`z = 0..28`, flanking
-    // the Choir entrance and High Altar approaches without obstructing the central aisle).
+    // 5. Viollet-le-Duc's dark carved-oak Lacordaire Pulpit (`chaire`) with hexagonal preacher
+    // drum and *abat-voix* sounding-board canopy against the South Nave Pier (`x = 856`).
+    let pulpit = vec![(
+        Arc::clone(&lib.pulpit),
+        VoxelCoord([858, -152, 0]),
+        Rot::IDENTITY,
+    )];
+
+    // 6. Jean Touret's 1989 sculpted dark-bronze Crossing Altar (`autel de la croisée`) resting
+    // atop the 3-step (`z = 18`) white-and-black marble Crossing Sanctuary platform.
+    let crossing_altar = vec![(
+        Arc::clone(&lib.crossing_altar),
+        VoxelCoord([1436, -28, 18]),
+        Rot::IDENTITY,
+    )];
+
+    // 7. SE-pier 14th-century *Vierge du Pilier* (`[1524, -126, 0]`) and SW-pier St. Denis
+    // (`[1292, -126, 0]`) flanking the Crossing Sanctuary approaches.
+    let pillar_statues = vec![
+        (
+            Arc::clone(&lib.vierge_du_pilier),
+            VoxelCoord([1524, -126, 0]),
+            Rot::IDENTITY,
+        ),
+        (
+            Arc::clone(&lib.st_denis),
+            VoxelCoord([1292, -126, 0]),
+            Rot::IDENTITY,
+        ),
+    ];
+
+    // 8. `6` wrought-bronze sanctuary and choir votive candle stands (`z = 0..28`).
     let votives = vec![
         (
             Arc::clone(&lib.votive_stand),
@@ -116,5 +170,14 @@ pub fn furnishing_placements(lib: &PrefabLibrary) -> FurnishingGroups {
         ),
     ];
 
-    (organ, choir_stalls, high_altar, chandeliers, votives)
+    FurnishingGroups {
+        organ,
+        choir_stalls,
+        high_altar,
+        chandeliers,
+        votives,
+        pulpit,
+        crossing_altar,
+        pillar_statues,
+    }
 }

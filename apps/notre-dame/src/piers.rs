@@ -8,6 +8,7 @@ use crate::plan::{
     INTER_ARCADE_A_HI, MAIN_ARCADE_A_HI, MAIN_ARCADE_A_LO, OUTER_AISLE_A_HI, PIER_XS, WEST_INNER_X,
     WEST_MASSIF_END_X,
 };
+use crate::tribunes::{ELEVATION_WALL_A_LO, engaged_colonnettes_at};
 use svet_world::{AIR, MaterialId};
 
 /// Six monocylindrical Apse hemicycle piers (`(two_x, two_y)` in half-voxels at `two_r = 268`,
@@ -73,15 +74,23 @@ pub fn pier_column_at(
         }
         return None;
     }
-    // Smooth circular Lutetian limestone drum (`z in 22..152`).
+    // Smooth circular Lutetian limestone drum (`z in 22..152`), dressed in pale creamy-blonde
+    // pierre de Lutece on its exposed cylindrical skin while keeping buried core `rows.ashlar`.
     if z < 152 {
         let r = r_shaft_two + p2;
-        if dx * dx + dy * dy <= r * r {
+        let d2 = dx * dx + dy * dy;
+        if d2 <= r * r {
+            let core_r = (r_shaft_two - 3).max(1);
+            if pad == 0 && d2 > core_r * core_r {
+                return Some(rows.ashlar_pale);
+            }
             return Some(rows.ashlar);
         }
         return None;
     }
-    // Carved flaring Gothic foliate bell capital (`z in 152..168`) + square abacus (`168..176`).
+    // Carved flaring Gothic foliate bell capital (`z in 152..168`) + square abacus (`168..176`),
+    // with shielded `2050 K` `nd-uplight-amber` pucks recessed behind the front abacus lip
+    // (`z == 175`) firing upward along the engaged colonnette channels (`Plan 0224 Phase 3`).
     if z < 168 {
         let flare = ((z - 152) * (r_box_two - r_shaft_two)) / 16;
         let r = r_shaft_two + flare + p2;
@@ -89,6 +98,14 @@ pub fn pier_column_at(
             return Some(rows.trim);
         }
         return None;
+    }
+    if pad == 0
+        && r_shaft_two == 24
+        && z == ARCADE_SPRING_Z - 1
+        && (6..=9).contains(&dx)
+        && (22..=25).contains(&dy)
+    {
+        return Some(rows.uplight_amber);
     }
     Some(rows.trim)
 }
@@ -138,6 +155,14 @@ pub fn straight_piers_and_aisles_at(
     let sign = if tdy >= 0 { 1 } else { -1 };
     let p2 = 2 * pad;
 
+    // Continuous 3-shaft engaged colonnettes (`z in [176, 236)`) rising from every pier capital
+    // abacus across the `a in [240, 246)` relief zone ahead of the spandrel wall.
+    if z >= ARCADE_SPRING_Z
+        && let Some(m) = engaged_colonnettes_at(x, a, z, pad, rows)
+    {
+        return Some(m);
+    }
+
     // Four clustered Crossing Piers at `x = 1,276` and `x = 1,556`, `two_dy = ±268`, keeping
     // `a >= 240` so the `240`-voxel (`12.00 m`) clear Nave/Choir span stays unbroken.
     for cx in [CROSSING_START_X, CROSSING_END_X] {
@@ -146,6 +171,13 @@ pub fn straight_piers_and_aisles_at(
             if z < 20 {
                 return Some(rows.plinth);
             }
+            if pad == 0
+                && z == ARCADE_SPRING_Z - 1
+                && (3..=4).contains(&dx)
+                && (242..246).contains(&a)
+            {
+                return Some(rows.uplight_amber);
+            }
             if (152..176).contains(&z) || dx >= 13 || a < MAIN_ARCADE_A_LO + 4 {
                 return Some(rows.trim);
             }
@@ -153,7 +185,7 @@ pub fn straight_piers_and_aisles_at(
         }
     }
 
-    // Main arcade pier & pointed arch zone (`240 <= a < 296`).
+    // Main arcade pier & 3-order stepped pointed archivolt zone (`240 <= a < 296`).
     if a >= MAIN_ARCADE_A_LO - p2 && a < MAIN_ARCADE_A_HI + p2 {
         for &px in &PIER_XS {
             if (x - px).abs() <= 16 + pad
@@ -167,9 +199,39 @@ pub fn straight_piers_and_aisles_at(
             let mid = (x_lo + x_hi) / 2;
             let u = (x - mid).abs();
             let half_clear = ((x_hi - x_lo) / 2 - 13).max(16);
-            let arch_z = pointed_arcade_z(u, half_clear, ARCADE_SPRING_Z, ARCADE_CROWN_Z) - pad;
+            let base_arch_z =
+                pointed_arcade_z(u, half_clear, ARCADE_SPRING_Z, ARCADE_CROWN_Z) - pad;
+            // Relief zone (`240 <= a < 246`): projecting outer hood-mold arch label + gallery
+            // floor stringcourse at `a >= 244`, recessed `AIR` elsewhere so the 3 engaged
+            // colonnettes stand proud across `z = 176..486`.
+            if a < ELEVATION_WALL_A_LO - p2 {
+                if a >= MAIN_ARCADE_A_LO + 4 - p2 {
+                    let hood_z = base_arch_z + 10;
+                    if (hood_z..hood_z + 5).contains(&z) || z >= GROUND_STORY_TOP_Z - 4 {
+                        return Some(rows.trim);
+                    }
+                }
+                return Some(AIR);
+            }
+            // Three concentric stepped Gothic archivolt orders across `a in [246, 296)`:
+            if (CHOIR_START_X..CHOIR_END_X).contains(&x)
+                && let Some(m) = crate::sanctuary::choir_screen_at(x, a, z, pad, rows)
+            {
+                return Some(m);
+            }
+            let order_step = if (258..278).contains(&a) {
+                0
+            } else if (250..286).contains(&a) {
+                5
+            } else {
+                10
+            };
+            let arch_z = base_arch_z + order_step;
             if z >= arch_z {
-                if z < arch_z + 8 || z >= GROUND_STORY_TOP_Z - 4 {
+                if pad == 0 && order_step > 0 && z == arch_z + 5 {
+                    return Some(rows.soffit_patina);
+                }
+                if z < arch_z + 6 || z >= GROUND_STORY_TOP_Z - 4 {
                     return Some(rows.trim);
                 }
                 return Some(rows.ashlar);

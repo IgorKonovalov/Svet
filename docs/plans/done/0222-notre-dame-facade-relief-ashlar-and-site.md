@@ -1,6 +1,6 @@
 # 0222: Notre-Dame facade relief, ashlar and site
 
-> **Status:** approved 2026-12-30
+> **Status:** in-progress
 > **Created:** 2026-12-30
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0141
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-We upgrade `apps/notre-dame`'s exterior masonry and Île de la Cité context to pre-April-2019 architectural fidelity ([`2026-12-30-notre-dame-pre-fire-audit.md`](../reviews/2026-12-30-notre-dame-pre-fire-audit.md) Gaps 1, 3–12, Reference Photos `01`, `02`, `04`, `05`): add deterministic `5 cm` running-bond Lutetian limestone ashlar coursing and sheltered soffit patina, close the gaping black tower voids at *Grande Galerie* level with twin trefoil-cusped double-lancet open colonnades and continuous quatrefoil balustrades, size the West Rose to its historical `9.60 m` diameter (`13.10 m` Transept Roses) behind the *Balustrade of the Virgin* and overarching tower blind-arches, deepen belfry louvers to `4`-order stepped colonnette splays with corner *tourelle* caps, carve the Nave/Transept roof-gable quatrefoil oculi + apex statues, turn Saint Thomas `180 deg` back toward Viollet-le-Duc's *flèche*, and build the pre-2019 Neo-Gothic Sacristy, Square Jean-XXIII parterre hedges + *Fontaine de la Vierge*, *Mémorial* prow + Ste-Geneviève pylon, Parvis Charlemagne monument and Haussmannian balcony/mansard facades (`+0` knobs).
+We upgrade `apps/notre-dame`'s exterior masonry and Île de la Cité context to pre-April-2019 architectural fidelity ([`2026-12-30-notre-dame-pre-fire-audit.md`](../../reviews/2026-12-30-notre-dame-pre-fire-audit.md) Gaps 1, 3–12, Reference Photos `01`, `02`, `04`, `05`): add deterministic `5 cm` running-bond Lutetian limestone ashlar coursing and sheltered soffit patina, close the gaping black tower voids at *Grande Galerie* level with twin trefoil-cusped double-lancet open colonnades and continuous quatrefoil balustrades, size the West Rose to its historical `9.60 m` diameter (`13.10 m` Transept Roses) behind the *Balustrade of the Virgin* and overarching tower blind-arches, deepen belfry louvers to `4`-order stepped colonnette splays with corner *tourelle* caps, carve the Nave/Transept roof-gable quatrefoil oculi + apex statues, turn Saint Thomas `180 deg` back toward Viollet-le-Duc's *flèche*, and build the pre-2019 Neo-Gothic Sacristy, Square Jean-XXIII parterre hedges + *Fontaine de la Vierge*, *Mémorial* prow + Ste-Geneviève pylon, Parvis Charlemagne monument and Haussmannian balcony/mansard facades (`+0` knobs).
 
 ## Context & decision
 
-Compared against Reference Photos `01`, `02`, `04` and `05`, `docs/images/notre-dame.webp` currently exposes four exterior defects in `apps/notre-dame` ([ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): (1) uniform `nd-ashlar` walls lack `30–35 cm` (`6–7`-voxel) Lutetian stone courses and sheltered soffit soot patina; (2) `facade.rs:466-500` omits the West Front wall across both towers in `z = 652..896`, leaving giant empty black holes exposing the rectangular North Tower stair box; (3) `tracery.rs:10` uses `12.90 m` for the `9.60 m` West Rose while omitting overarching side blind-arches, spandrel roundels, *Balustrade of the Virgin*, Virgin portal gable, `4`-order `36`-voxel belfry archivolts, corner *tourelles*, gable quatrefoil oculi and St. Thomas's inward *flèche* pose; and (4) `island.rs` omits Viollet-le-Duc's 1850 south-choir Sacristy, Square Jean-XXIII boxwood parterres / *Fontaine de la Vierge* / autumn horse-chestnuts, the *Mémorial* prow + Ste-Geneviève pylon, Parvis *Point Zéro* / Charlemagne statue, and Haussmannian wrought-iron balconies, mansard dormers and chimney pots.
+Compared against Reference Photos `01`, `02`, `04` and `05`, `docs/images/notre-dame.webp` currently exposes four exterior defects in `apps/notre-dame` ([ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): (1) uniform `nd-ashlar` walls lack `30–35 cm` (`6–7`-voxel) Lutetian stone courses and sheltered soffit soot patina; (2) `facade.rs:466-500` omits the West Front wall across both towers in `z = 652..896`, leaving giant empty black holes exposing the rectangular North Tower stair box; (3) `tracery.rs:10` uses `12.90 m` for the `9.60 m` West Rose while omitting overarching side blind-arches, spandrel roundels, *Balustrade of the Virgin*, Virgin portal gable, `4`-order `36`-voxel belfry archivolts, corner *tourelles*, gable quatrefoil oculi and St. Thomas's inward *flèche* pose; and (4) `island.rs` omits Viollet-le-Duc's 1850 south-choir Sacristy, Square Jean-XXIII boxwood parterres / *Fontaine de la Vierge* / autumn horse-chestnuts, the *Mémorial* prow + Ste-Geneviève pylon, Parvis *Point Zéro* / Charlemagne statue, and Haussmannian wrought-iron balconies, mansard dormers and chimney pots.
 
 We implement all exterior and site upgrades in pure `5 cm` integer pull evaluation (`0` floats, `0` wall clock) inside `apps/notre-dame`, restricting per-block ashlar coursing to outer `2`-voxel masonry skins so buried wall cores preserve `> 85 %` `Brick::Uniform` early-outs, and appending `8` material rows at the end of `assets/materials.txt` (`226 -> 234 <= 256` rows). Rejected: runtime float triplanar stone shaders in `svet-render` (adds WGSL ALU on every scene when `5 cm` voxels natively resolve `30 cm` courses and `5 cm` mortar beds); mega-prefab `.vox` exports for the Sacristy or Haussmann blocks (violates `ADR-0132`'s `< 5 MiB` repo budget).
 
@@ -102,18 +102,22 @@ pub fn ashlar_skin_at(x: i32, y: i32, z: i32, skin_d: i32, sheltered: bool, rows
 
 | phase | owner | state |
 |---|---|---|
-| 1: Coursed Lutetian ashlar, `9.6 m` West Rose, tower *Grande Galerie* colonnades and `4`-order belfries | dev | not started |
-| 2: Gable quatrefoil oculi, ridge statues, St. Thomas *flèche* turn, buttress tabernacles and gargoyles | dev | not started |
-| 3: Pre-2019 Neo-Gothic Sacristy, Square Jean-XXIII parterres, Île-de-la-Cité prow, Parvis and Haussmann facades | dev | not started |
-| 4: Owner exterior and site architectural check | human | not started |
+| 1: Coursed Lutetian ashlar, `9.6 m` West Rose, tower *Grande Galerie* colonnades and `4`-order belfries | dev | done (deviations: split `src/ashlar.rs` & `src/towers.rs` to keep all `src/*.rs` `<= 925` lines; added `TOURELLE_TOP_Z` in `src/plan.rs`; stepped `tests/cpu/walk.rs` through trumeau door leaves) |
+| 2: Gable quatrefoil oculi, ridge statues, St. Thomas *flèche* turn, buttress tabernacles and gargoyles | dev | done (deviations: updated `src/plan.rs`, `src/bays.rs` and `src/towers.rs` z-bands/envelope & chimera pedestals for exact chunk/point parity) |
+| 3: Pre-2019 Neo-Gothic Sacristy, Square Jean-XXIII parterres, Île-de-la-Cité prow, Parvis and Haussmann facades | dev | done (deviations: split `src/sacristy.rs` & `src/landmarks.rs` to keep all `src/*.rs` `<= 900` lines; extended `CATHEDRAL_MIN[1]` in `src/plan.rs` & checked `tests/cpu/sculptures.rs` `<= 234` rows) |
+| 4: Owner exterior and site architectural check | human | done (2026-12-31, `live/session1.sh` signed off) |
 
 ### Notes
 
+- Phase 1: Extracted `apps/notre-dame/src/ashlar.rs` (`ROW_NAMES`, `Rows`, `ashlar_skin_at`) and `apps/notre-dame/src/towers.rs` (stairwell, `4`-order `36`-voxel belfry splays, corner *tourelles*, re-exported from `lib.rs`/`facade.rs`) so every `src/*.rs` file stays `<= 925` lines (`lib.rs` `1,019 -> 878`, `facade.rs` `765`, `bays.rs` `874`); defined `TOURELLE_TOP_Z = 1422` in `src/plan.rs`; updated `tests/cpu/walk.rs` to walk through the `>= 44`-voxel portal door leaves flanking the new central trumeau piers.
+- Phase 2: Updated `CATHEDRAL_MAX` in `src/plan.rs`, `cathedral_z_bands_for_xy_box` in `src/bays.rs`, and `chimera_pedestal_at` in `src/towers.rs` alongside `roof.rs`, `fleche.rs`, `buttresses.rs`, `chapels.rs`, `facade.rs`, `sculptures.rs`, and `shots.rs` (`colonnade`, `chimera-roof`) so `40`-voxel buttress gargoyles, gable-apex statues, *Porte Rouge* and North Tower gallery pedestals preserve exact `chunk == src.material(p)` parity.
+- Phase 3: Extracted `apps/notre-dame/src/sacristy.rs` (`585` lines: 1850 south-choir Neo-Gothic Sacristy) and `apps/notre-dame/src/landmarks.rs` (`840` lines: Square Jean-XXIII `nd-boxwood` parterres, *Fontaine de la Vierge*, `nd-autumn-1..2` horse-chestnuts, *Mémorial* prow slit, *Pont de la Tournelle* `15 m` Ste-Geneviève pylon, Parvis *Point Zéro* / *Crypte* / Charlemagne pedestal, and Haussmann balcony/dormer/chimney helpers) so every `apps/notre-dame/src/*.rs` file stays `<= 900` lines; extended `CATHEDRAL_MIN[1]` to `-880` in `src/plan.rs` and added `charlemagne_statue.vox` (`118,832 B`) + `--shot east-apse`.
+
 ### Close triggers
 
-- **Public API changed:** new `notre_dame::SHOT_NAMES` entries (`colonnade`, `chimera-roof`, `east-apse`) and 8 appended material rows in `notre_dame::ROW_NAMES` / `Rows`
-- **Budget readings:** `masonry.rs` `600`-chunk `Brick::Uniform` early-out `%` (`> 85 %`), total `.vox` bytes (`< 5 MiB`) and runtime `Prefab` RAM (`< 16 MiB`) in `docs/plans/logs/0222.md`
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** new `notre_dame::SHOT_NAMES` entries (`colonnade`, `chimera-roof`, `east-apse`), 8 appended material rows in `notre_dame::ROW_NAMES` / `Rows`, new `notre_dame::{ashlar, towers, sacristy, landmarks}` submodules, and `charlemagne_statue.vox` in `RAW_PREFAB_ASSETS` / `PrefabLibrary` / `SculptureManifest` (`+0` `flythrough` or engine knobs)
+- **Budget readings:** `masonry.rs` `600`-chunk `Brick::Uniform` early-out `86.56 %` (`265,942 / 307,200 > 85.00 %`), `234` standalone material rows (`<= 234 <= 256`), `2,315,060 B` (`2.21 MiB < 5.00 MiB`) committed `.vox` bytes, and `393,452 B` (`0.38 MiB < 16.00 MiB`) runtime `Prefab` RAM in `docs/plans/logs/0222.md`
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `bee68eb00` (`live/tip-gate.log`)
+- **Outstanding `human` phases:** none (Phase 4 signed off 2026-12-31 via combined `live/session1.sh`)
 
 ## Followups

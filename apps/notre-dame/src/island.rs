@@ -1,8 +1,17 @@
-//! Integer landform, Seine river channels, quay walls, four historic bridges and Parisian
-//! Left/Right Bank massing across the `4.2 km` (`+-42,000`-voxel) Ile de la Cite / Paris
-//! basin (`5 cm` voxels, `20` voxels = `1.00 m`, zero floating point; Plan 0177, Plan 0201).
+//! Integer landform, Seine river channels, quay walls, six historic bridges, Ile de la Cite
+//! civic/garden landmarks and Parisian Haussmannian courtyard massing across the `4.2 km`
+//! (`+-42,000`-voxel) Paris basin (`5 cm` voxels, `20` voxels = `1.00 m`, zero floating point;
+//! Plan 0177, Plan 0201, Plan 0222 Phase 3).
+
+pub use crate::landmarks::park_and_quay_tree_placements;
 
 use crate::Rows;
+use crate::landmarks::{
+    MEMORIAL_PROW_X, boxwood_hedge_top_z, charlemagne_pedestal_at, charlemagne_pedestal_top_z,
+    crypte_rail_at, crypte_stairs_column, fontaine_vierge_at, fontaine_vierge_top_z,
+    haussmann_material_at, memorial_prow_column, memorial_slit_at, pack_haussmann_column,
+    parvis_inlay_at, ste_genevieve_pylon_at, ste_genevieve_pylon_top_z,
+};
 use svet_world::{AIR, MaterialId};
 
 /// First air voxel above the paved Parvis and island street datum (`-0.30 m` below nave `z = 0`).
@@ -17,9 +26,8 @@ pub const SEINE_WATER_Z: i32 = -110;
 pub const SEINE_BED_MIN_Z: i32 = -210;
 /// Deep subsurface ceiling below which all site bricks are solid uniform foundation stone.
 pub const SUBSURFACE_UNIFORM_Z: i32 = -232;
-/// Highest voxel reached by Parisian bank Mansard roofs (`+28.0 m`); cathedral masonry
-/// extends higher in Phases 2 and 3.
-pub const BANK_MAX_Z: i32 = 560;
+/// Highest voxel reached by Parisian bank Mansard roofs and chimney pots (`+28.4 m`).
+pub const BANK_MAX_Z: i32 = 568;
 
 /// Width of the Petit Bras (southern Seine branch between Ile de la Cite and the Left Bank): `40 m`.
 pub const PETIT_BRAS_WIDTH: i32 = 800;
@@ -36,11 +44,21 @@ pub enum GroundKind {
     Park = 3,
 }
 
+/// Site landmark overlay evaluated inside [`SiteColumn`] (`Plan 0222 Phase 3`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum LandmarkKind {
+    None = 0,
+    Boxwood = 1,
+    Fountain = 2,
+    MemorialSlit = 3,
+    SteGenevieve = 4,
+    ParvisInlay = 5,
+    CrypteRail = 6,
+    CharlemagnePedestal = 7,
+}
+
 /// Precomputed vertical intervals for a single `(x, y)` column of the Ile de la Cite site.
-///
-/// Precomputing `64 x 64 = 4,096` `SiteColumn`s once per `64^3` chunk or coarse clip chunk
-/// turns 3D terrain, river, bridge-arch and Parisian facade evaluation into O(1) per-voxel
-/// comparisons and unlocks `Brick::Uniform` early-outs on air, water and bedrock bricks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SiteColumn {
     /// Solid earth, quay or riverbed ceiling (`z < ground_z` is solid).
@@ -49,17 +67,21 @@ pub struct SiteColumn {
     pub water_z: i32,
     /// Surface dressing over the top courses of `ground_z`.
     pub ground_kind: GroundKind,
+    /// Civic/garden landmark kind on this column (`LandmarkKind::None` on ordinary columns).
+    pub landmark: LandmarkKind,
+    /// Highest solid `z + 1` of [`Self::landmark`] (`i32::MIN` when inactive or flush).
+    pub landmark_hi_z: i32,
     /// Bridge masonry span `[bridge_lo_z, bridge_hi_z)` over the river (`0..0` when absent).
     pub bridge_lo_z: i32,
     pub bridge_hi_z: i32,
     /// Whether this bridge column sits on the raised stone parapet rather than the roadway.
     pub bridge_parapet: bool,
-    /// Parisian courtyard block cornice (`bldg_wall_z`) and Mansard ridge (`bldg_roof_z`);
+    /// Parisian courtyard block cornice (`bldg_wall_z`) and Mansard/chimney top (`bldg_roof_z`);
     /// both `i32::MIN` outside building footprints.
     pub bldg_wall_z: i32,
     pub bldg_roof_z: i32,
-    /// Packed building facade flags (`bit 0`: recessed window bay, `bit 1`: courtyard wall).
-    pub bldg_flags: u8,
+    /// Packed Haussmannian facade, balcony, dormer and chimney flags (`pack_haussmann_column`).
+    pub bldg_flags: u16,
 }
 
 impl SiteColumn {
@@ -74,6 +96,8 @@ impl SiteColumn {
             ground_z,
             water_z,
             ground_kind,
+            landmark: LandmarkKind::None,
+            landmark_hi_z: i32::MIN,
             bridge_lo_z: bridge.0,
             bridge_hi_z: bridge.1,
             bridge_parapet: bridge.2,
@@ -84,11 +108,23 @@ impl SiteColumn {
     }
 
     #[inline]
-    const fn with_building(mut self, bldg: (i32, i32, u8)) -> Self {
+    const fn with_building(mut self, bldg: (i32, i32, u16)) -> Self {
         self.bldg_wall_z = bldg.0;
         self.bldg_roof_z = bldg.1;
         self.bldg_flags = bldg.2;
         self
+    }
+
+    #[inline]
+    const fn with_landmark(mut self, kind: LandmarkKind, hi_z: i32) -> Self {
+        self.landmark = kind;
+        self.landmark_hi_z = hi_z;
+        self
+    }
+
+    #[inline]
+    pub const fn has_landmark(&self) -> bool {
+        !matches!(self.landmark, LandmarkKind::None)
     }
 
     /// Highest non-air voxel `z` in this site column (inclusive).
@@ -104,17 +140,32 @@ impl SiteColumn {
         if self.bldg_roof_z > self.ground_z {
             hi = hi.max(self.bldg_roof_z - 1);
         }
+        if self.landmark_hi_z > self.ground_z {
+            hi = hi.max(self.landmark_hi_z - 1);
+        }
         hi
     }
 
     /// Pure integer single-column macro surface for `WorldSource::macro_surface` (`ADR-0142`).
     #[inline]
-    pub fn macro_surface(&self, rows: &Rows) -> svet_world::MacroSurface {
+    pub fn macro_surface(&self, x: i32, y: i32, rows: &Rows) -> svet_world::MacroSurface {
+        if self.landmark_hi_z > self.ground_z {
+            let top = self.landmark_hi_z - 1;
+            if let Some(material) = self.landmark_at(x, y, top, rows)
+                && material != AIR
+            {
+                return svet_world::MacroSurface {
+                    solid_z: top,
+                    material,
+                    liquid: None,
+                };
+            }
+        }
         if self.bldg_roof_z > self.ground_z {
             let top = self.bldg_roof_z - 1;
             return svet_world::MacroSurface {
                 solid_z: top,
-                material: self.building_material(top, rows),
+                material: haussmann_material_at(self, x, y, top, false, rows),
                 liquid: None,
             };
         }
@@ -132,7 +183,9 @@ impl SiteColumn {
             };
         }
         let solid_z = self.ground_z - 1;
-        let material = self.ground_material(solid_z, rows);
+        let material = self
+            .landmark_at(x, y, solid_z, rows)
+            .unwrap_or_else(|| self.ground_material(solid_z, rows));
         let liquid = (self.water_z > self.ground_z).then(|| (self.water_z - 1, rows.water));
         svet_world::MacroSurface {
             solid_z,
@@ -141,9 +194,41 @@ impl SiteColumn {
         }
     }
 
+    #[inline]
+    fn landmark_at(&self, x: i32, y: i32, z: i32, rows: &Rows) -> Option<MaterialId> {
+        match self.landmark {
+            LandmarkKind::None => None,
+            LandmarkKind::Boxwood => {
+                (z >= self.ground_z && z < self.landmark_hi_z).then_some(rows.boxwood)
+            }
+            LandmarkKind::Fountain => (z >= self.ground_z && z < self.landmark_hi_z)
+                .then(|| fontaine_vierge_at(x, y, z, self.landmark_hi_z, rows)),
+            LandmarkKind::MemorialSlit => {
+                (z < self.ground_z).then(|| memorial_slit_at(x, y, z, rows))
+            }
+            LandmarkKind::SteGenevieve => {
+                (z < self.landmark_hi_z).then(|| ste_genevieve_pylon_at(x, y, z, rows))
+            }
+            LandmarkKind::ParvisInlay => {
+                if z >= self.ground_z - 2 && z < self.ground_z {
+                    parvis_inlay_at(x, y, rows)
+                } else {
+                    None
+                }
+            }
+            LandmarkKind::CrypteRail => (z >= self.ground_z && z < self.landmark_hi_z)
+                .then(|| crypte_rail_at(x, y, z, rows)),
+            LandmarkKind::CharlemagnePedestal => (z >= self.ground_z && z < self.landmark_hi_z)
+                .then(|| charlemagne_pedestal_at(x, y, z, rows)),
+        }
+    }
+
     /// Evaluates the exact `5 cm` voxel material at `(x, y, z)`.
     #[inline]
-    pub fn material_at(&self, _x: i32, _y: i32, z: i32, rows: &Rows) -> MaterialId {
+    pub fn material_at(&self, x: i32, y: i32, z: i32, rows: &Rows) -> MaterialId {
+        if let Some(m) = self.landmark_at(x, y, z, rows) {
+            return m;
+        }
         if self.bridge_hi_z > self.bridge_lo_z && z >= self.bridge_lo_z && z < self.bridge_hi_z {
             if self.bridge_parapet {
                 return if z >= self.bridge_hi_z - 3 {
@@ -159,9 +244,24 @@ impl SiteColumn {
             };
         }
         if self.bldg_roof_z > self.ground_z && z >= self.ground_z && z < self.bldg_roof_z {
-            return self.building_material(z, rows);
+            return haussmann_material_at(self, x, y, z, false, rows);
         }
         if z < self.ground_z {
+            // Flush Parisian in-ground `2200 K` West Facade floodlight pucks (`2 x 2` voxels
+            // spaced every `64` voxels at `6.4 m` and `12.0 m` west of the facade, scaled to
+            // `0.0` in daylight via `Frame::set_emission_scale`, `Plan 0224 Phase 3`).
+            if z == PARVIS_Z - 1
+                && self.ground_z == PARVIS_Z
+                && matches!(
+                    self.ground_kind,
+                    GroundKind::Cobble | GroundKind::AshlarPodium
+                )
+                && ((-128..=-127).contains(&x) || (-240..=-239).contains(&x))
+                && (-352..=384).contains(&y)
+                && y.rem_euclid(64) < 2
+            {
+                return rows.facade_flood;
+            }
             return self.ground_material(z, rows);
         }
         if z < self.water_z {
@@ -171,13 +271,35 @@ impl SiteColumn {
     }
 
     /// Evaluates a coarse clip cell `[zl, zl + e)` at cell scale `e` (`2, 4, 8, 16, 32`) without
-    /// calling `chunk`. Thin bridge arches and parapets use interval intersection so no
-    /// bridge deck or river surface ever punctures at clip levels `1..=5`.
+    /// calling `chunk`.
     #[inline]
-    pub fn coarse_at(&self, cz: i32, e: i32, rows: &Rows) -> MaterialId {
+    pub fn coarse_at(&self, x: i32, y: i32, cz: i32, e: i32, rows: &Rows) -> MaterialId {
         let zl = cz * e;
         let zh = zl + e;
         let zc = zl + e / 2 - 1;
+        match self.landmark {
+            LandmarkKind::SteGenevieve if zc < self.landmark_hi_z => {
+                return ste_genevieve_pylon_at(x, y, zc, rows);
+            }
+            LandmarkKind::Fountain if zc >= self.ground_z && zc < self.landmark_hi_z => {
+                let m = fontaine_vierge_at(x, y, zc, self.landmark_hi_z, rows);
+                return if m == AIR && e >= 4 { rows.trim } else { m };
+            }
+            LandmarkKind::CharlemagnePedestal if zc >= self.ground_z && zc < self.landmark_hi_z => {
+                let m = charlemagne_pedestal_at(x, y, zc, rows);
+                return if m == AIR { rows.trim } else { m };
+            }
+            LandmarkKind::Boxwood if zl < self.landmark_hi_z && zh > self.ground_z && e <= 8 => {
+                return rows.boxwood;
+            }
+            LandmarkKind::CrypteRail if zl < self.landmark_hi_z && zh > self.ground_z && e <= 4 => {
+                return rows.iron;
+            }
+            LandmarkKind::MemorialSlit if zc < self.ground_z => {
+                return memorial_slit_at(x, y, zc, rows);
+            }
+            _ => {}
+        }
         if self.bridge_hi_z > self.bridge_lo_z && zl < self.bridge_hi_z && zh > self.bridge_lo_z {
             if self.bridge_parapet && zh >= self.bridge_hi_z {
                 return rows.quay;
@@ -189,9 +311,8 @@ impl SiteColumn {
             };
         }
         if self.bldg_roof_z > self.ground_z && zc >= self.ground_z && zc < self.bldg_roof_z {
-            return self.building_material(zc, rows);
+            return haussmann_material_at(self, x, y, zc, e >= 4, rows);
         }
-        // Keep the Seine water surface level across clip levels without seabed bleed-through.
         if self.water_z > self.ground_z {
             if zh <= self.ground_z {
                 return if zc < SUBSURFACE_UNIFORM_Z {
@@ -206,6 +327,12 @@ impl SiteColumn {
             return AIR;
         }
         if zc < self.ground_z {
+            if matches!(self.landmark, LandmarkKind::ParvisInlay)
+                && zc >= self.ground_z - e.max(2)
+                && let Some(m) = parvis_inlay_at(x, y, rows)
+            {
+                return m;
+            }
             return self.ground_material(zc, rows);
         }
         AIR
@@ -250,76 +377,23 @@ impl SiteColumn {
             }
         }
     }
-
-    #[inline]
-    fn building_material(&self, z: i32, rows: &Rows) -> MaterialId {
-        if z >= self.bldg_wall_z {
-            // Attic Mansard dormer/cornice trim band at the roof spring, slate above.
-            return if z < self.bldg_wall_z + 5 {
-                rows.trim
-            } else {
-                rows.slate
-            };
-        }
-        let h = z - self.ground_z;
-        // Ground-story rusticated plinth (3.8 m = 76 voxels) + cornice stringcourse.
-        if h < 72 {
-            if (14..60).contains(&h) {
-                if (self.bldg_flags & 4) != 0 {
-                    return AIR;
-                }
-                if (self.bldg_flags & 1) != 0 {
-                    return rows.slate;
-                }
-            }
-            return rows.plinth;
-        }
-        if h < 78 {
-            return rows.trim;
-        }
-        // Upper Haussmannian stories: 70 voxels (3.5 m) per story with stone balcony/stringcourse
-        // bands and 15 cm recessed dark slate-backed window embrasures.
-        let in_story = (h - 78).rem_euclid(70);
-        if in_story >= 64 || z >= self.bldg_wall_z - 8 {
-            return rows.trim;
-        }
-        if (10..54).contains(&in_story) {
-            if (self.bldg_flags & 4) != 0 {
-                return AIR;
-            }
-            if (self.bldg_flags & 1) != 0 {
-                return rows.slate;
-            }
-        }
-        if (self.bldg_flags & 2) != 0 {
-            rows.plinth
-        } else {
-            rows.ashlar
-        }
-    }
 }
 
-/// Smooth reference envelope `(y_south_ref, y_north_ref)` of Ile de la Cite's shores used
-/// to position both the island itself (`x` in `[-9_200, +4_200]`) and the Left/Right Bank
-/// quay lines across the entire `1.024 km` basin.
+/// Smooth reference envelope `(y_south_ref, y_north_ref)` of Ile de la Cite's shores.
 #[inline]
 pub fn island_envelope_y(x: i32) -> (i32, i32) {
-    // Central body around Parvis and Cathedral (`x` in `[-3200, +1800]`):
-    // south shore gently curves from `-1120` to `-940`, north shore from `+2240` to `+1780`.
     let xc = x.clamp(-3200, 1800);
-    let t = xc + 3200; // 0..=5000
+    let t = xc + 3200;
     let mut y_s = -1120 + (t * 180) / 5000;
     let mut y_n = 2240 - (t * 460) / 5000;
 
     if x > 1800 {
-        // Eastern taper toward Square Jean-XXIII prow at `x = 4200, y = 210`.
         let dx = (x - 1800).min(2400);
-        let q = (i64::from(dx) * i64::from(dx)) / 2400; // 0..=2400 quadratic ease
+        let q = (i64::from(dx) * i64::from(dx)) / 2400;
         let lin = (dx + q as i32) / 2;
         y_s = -940 + (lin * (210 - (-940))) / 2400;
         y_n = 1780 - (lin * (1780 - 210)) / 2400;
     } else if x < -3200 {
-        // Western taper toward Pont-Neuf / Square du Vert-Galant prow at `x = -9200, y = 420`.
         let dx = (-3200 - x).min(6000);
         let q = (i64::from(dx) * i64::from(dx)) / 6000;
         let lin = (dx + q as i32) / 2;
@@ -329,19 +403,19 @@ pub fn island_envelope_y(x: i32) -> (i32, i32) {
     (y_s, y_n)
 }
 
-/// Active `(y_south, y_north)` shore bounds of Ile de la Cite (`x` in `[-9_200, +4_200]`) or
-/// Ile Saint-Louis (`x` in `[+5_200, +19_200]`), or `None` in the open Seine east/west channels
-/// extending past `+-42,000` `5 cm` voxels (`+-2.1 km`, Plan 0201 Phase 3).
+/// Active `(y_south, y_north)` shore bounds of Ile de la Cite (`x` in `[-9_200, +4_184]`, ending
+/// at the blunt `48`-voxel stone prow of the *Memorial*) or Ile Saint-Louis (`[+5_200, +19_200]`).
 #[inline]
 pub fn island_y_bounds(x: i32) -> Option<(i32, i32)> {
-    if (-9200..=4200).contains(&x) {
-        let (y_s, y_n) = island_envelope_y(x);
+    if (-9200..=MEMORIAL_PROW_X).contains(&x) {
+        let (mut y_s, mut y_n) = island_envelope_y(x);
+        if x >= 4148 {
+            y_s = y_s.min(186);
+            y_n = y_n.max(234);
+        }
         return (y_n > y_s + 24).then_some((y_s, y_n));
     }
     if (5200..=19200).contains(&x) {
-        // Western prow (`5200..8800`), body (`8800..15600`), and eastern Pont de Sully prow
-        // (`15600..19200`) of Ile Saint-Louis; past `x > 19200` the Seine rejoins into one
-        // continuous channel out to `+42,000` (`+2.1 km`).
         let dx = if x <= 15600 {
             (x - 5200).min(3600)
         } else {
@@ -354,14 +428,12 @@ pub fn island_y_bounds(x: i32) -> Option<(i32, i32)> {
     None
 }
 
-/// Left Bank (Rive Gauche, southern shore) and Right Bank (Rive Droite, northern shore) quay
-/// lines at `x`.
+/// Left Bank (Rive Gauche, southern shore) and Right Bank (Rive Droite, northern shore) quay lines.
 #[inline]
 pub fn bank_quay_y(x: i32) -> (i32, i32) {
     let (env_s, env_n) = if x <= 4200 {
         island_envelope_y(x)
     } else {
-        // Smooth widening past Square Jean-XXIII along Quai de la Tournelle and Quai des Celestins.
         let dx = (x - 4200).min(5000);
         let s = -780 - (dx * 260) / 5000;
         let n = 1520 + (dx * 220) / 5000;
@@ -372,7 +444,6 @@ pub fn bank_quay_y(x: i32) -> (i32, i32) {
     (y_left, y_right)
 }
 
-/// Historic bridge specification across one arm of the Seine.
 #[derive(Clone, Copy)]
 struct BridgeSpec {
     x_center: i32,
@@ -381,12 +452,9 @@ struct BridgeSpec {
     arches: i32,
 }
 
-/// Four historic bridges framing Notre-Dame on Ile de la Cite:
-/// 1. Petit-Pont (south-west Parvis to Left Bank)
-/// 2. Pont au Double (south Parvis to Left Bank)
-/// 3. Pont d'Arcole (north Parvis / Rue d'Arcole to Right Bank / Hotel de Ville)
-/// 4. Pont de l'Archeveche (Square Jean-XXIII chevet tip to Left Bank)
-const BRIDGES: [BridgeSpec; 4] = [
+/// Five historic transverse Seine bridges framing Notre-Dame and Ile Saint-Louis:
+/// Petit-Pont, Pont au Double, Pont d'Arcole, Pont de l'Archeveche, and Pont de la Tournelle.
+const BRIDGES: [BridgeSpec; 5] = [
     BridgeSpec {
         x_center: -1760,
         half_width: 200,
@@ -411,15 +479,18 @@ const BRIDGES: [BridgeSpec; 4] = [
         north_arm: false,
         arches: 3,
     },
+    BridgeSpec {
+        x_center: 5160,
+        half_width: 150,
+        north_arm: false,
+        arches: 3,
+    },
 ];
 
-/// Evaluates whether `(x, y)` lies on one of the four Seine bridges, returning
-/// `(bridge_lo_z, bridge_hi_z, is_parapet)` and whether a bridge approach breaks the quay
-/// parapet on land.
 #[inline]
 fn bridge_at(x: i32, y: i32) -> (Option<(i32, i32, bool)>, bool) {
     let (y_left, y_right) = bank_quay_y(x);
-    let (isl_s, isl_n) = island_y_bounds(x).unwrap_or((210, 210));
+    let (isl_s, isl_n) = island_y_bounds(x).unwrap_or((330, 330));
     let mut approach_open = false;
 
     for b in BRIDGES {
@@ -432,7 +503,6 @@ fn bridge_at(x: i32, y: i32) -> (Option<(i32, i32, bool)>, bool) {
         } else {
             (y_left, isl_s)
         };
-        // Break quay parapets across the roadway width on both bridge abutments.
         if y >= y0 - 40 && y <= y1 + 40 && dx <= b.half_width - 14 {
             approach_open = true;
         }
@@ -441,7 +511,6 @@ fn bridge_at(x: i32, y: i32) -> (Option<(i32, i32, bool)>, bool) {
         }
         let span = (y1 - y0).max(1);
         let u = (y - y0).clamp(0, span);
-        // Gentle cambered roadway arch rising 26 voxels (1.30 m) at mid-channel.
         let mid = span / 2;
         let du = u - mid;
         let camber =
@@ -450,18 +519,15 @@ fn bridge_at(x: i32, y: i32) -> (Option<(i32, i32, bool)>, bool) {
         let parapet = dx >= b.half_width - 14;
         let hi_z = if parapet { road_z + 18 } else { road_z };
 
-        // Segmental masonry arch openings over the water, with solid cutwater piers between multi-arch spans.
         let arch_len = span / b.arches;
         let local_u = u.rem_euclid(arch_len.max(1));
         let arch_mid = arch_len / 2;
         let pier_half = if b.arches == 1 { 26 } else { 34 };
         if local_u < pier_half || local_u > arch_len - pier_half || y < y0 || y > y1 {
-            // Solid abutment or cutwater pier descending to riverbed.
             return (Some((SEINE_BED_MIN_Z - 8, hi_z, parapet)), approach_open);
         }
         let clear_half = (arch_mid - pier_half).max(1);
         let au = local_u - arch_mid;
-        // Parabolic intrados rising from `SEINE_WATER_Z + 18` at the springings to `road_z - 18` at crown.
         let crown_intrados = road_z - 18;
         let spring_intrados = SEINE_WATER_Z + 18;
         let rise = (crown_intrados - spring_intrados).max(8);
@@ -470,10 +536,27 @@ fn bridge_at(x: i32, y: i32) -> (Option<(i32, i32, bool)>, bool) {
                 as i32;
         return (Some((intrados, hi_z, parapet)), approach_open);
     }
+
+    // *Pont Saint-Louis* footbridge linking Ile de la Cite's NE Quai aux Fleurs (`x = 3460,
+    // y = 856`, well behind Square Jean-XXIII) to Ile Saint-Louis's NW quay (`x = 5960, y = 472`),
+    // leaving the eastern triangular prow tip (`MEMORIAL_PROW_X = 4184`) surrounded by open Seine:
+    if (3450..=5970).contains(&x) {
+        let cy = 856 - ((x - 3460) * 384) / 2500;
+        let dy = (y - cy).abs();
+        if dy <= 52 {
+            if dy <= 38 {
+                approach_open = true;
+            }
+            if (3464..=5956).contains(&x) {
+                let parapet = dy >= 42;
+                let hi_z = if parapet { PARVIS_Z + 12 } else { PARVIS_Z };
+                return (Some((PARVIS_Z - 12, hi_z, parapet)), approach_open);
+            }
+        }
+    }
     (None, approach_open)
 }
 
-/// Deterministic integer hash for per-block Parisian roofline variation.
 #[inline]
 const fn mix_block(bx: i32, by: i32) -> u32 {
     let mut h = (bx as u32).wrapping_mul(0x9E37_79B9) ^ (by as u32).wrapping_mul(0x85EB_CA6B);
@@ -483,10 +566,8 @@ const fn mix_block(bx: i32, by: i32) -> u32 {
     h
 }
 
-/// Evaluates simplified Parisian Haussmannian/medieval courtyard block massing at `(x, y, base_z)`
-/// inside bounded urban zone `[x_bounds.0..=x_bounds.1] x [y_bounds.0..=y_bounds.1]`.
-/// Clipped remnants narrower than `360` voxels (`18.0 m`) become open plaza/street so avenue and
-/// Parvis edges never leave thin free-standing facade slabs.
+/// Evaluates Parisian Haussmannian courtyard block massing at `(x, y, base_z)` inside
+/// `[x_bounds.0..=x_bounds.1] x [y_bounds.0..=y_bounds.1]`.
 #[inline]
 fn urban_block_at(
     x: i32,
@@ -494,12 +575,10 @@ fn urban_block_at(
     base_z: i32,
     x_bounds: (i32, i32),
     y_bounds: (i32, i32),
-) -> (i32, i32, u8) {
+) -> (i32, i32, u16) {
     if x < x_bounds.0 || x > x_bounds.1 || y < y_bounds.0 || y > y_bounds.1 {
         return (i32::MIN, i32::MIN, 0);
     }
-    // Regular urban block lattice: 1120 voxels (56 m) pitch in x, 1040 voxels (52 m) pitch in y,
-    // with 240-voxel (12 m) cobblestone streets between blocks.
     let pitch_x = 1120;
     let pitch_y = 1040;
     let street = 240;
@@ -511,8 +590,7 @@ fn urban_block_at(
 
     let mut x0 = (bx * pitch_x + street).max(x_bounds.0);
     let mut x1 = ((bx + 1) * pitch_x - 1).min(x_bounds.1);
-    // Keep clear avenues aligned with the bridge axes (`Petit-Pont`, `Pont au Double` / `Pont d'Arcole`, `Pont de l'Archeveche`).
-    for &avenue_x in &[-1760, -500, 3040] {
+    for &avenue_x in &[-1760, -500, 3040, 5160] {
         if (x - avenue_x).abs() <= 220 {
             return (i32::MIN, i32::MIN, 0);
         }
@@ -533,42 +611,21 @@ fn urban_block_at(
     let edge_x = wx.min(x1 - x);
     let edge_y = wy.min(y1 - y);
     let edge_d = edge_x.min(edge_y);
-
-    // Perimeter wing thickness = 240 voxels (12 m); open interior courtyard inside.
     let wing = 240;
     if edge_d >= wing {
         return (i32::MIN, i32::MIN, 0);
     }
 
     let h = mix_block(bx, by);
-    // 5 or 6 Parisian stories (360..430 voxels = 18..21.5 m cornice height above street).
     let stories = 4 + (h % 2) as i32;
     let wall_top = base_z + 78 + stories * 70;
-    // Sloped Mansard roof rising 2 voxels per 1 voxel inset up to a 92-voxel (4.6 m) zinc/slate crest.
-    let roof_inset = edge_d.min(wing - 1 - edge_d);
-    let mansard_rise = (roof_inset * 2).min(92);
-    let roof_top = wall_top + mansard_rise.max(6);
-
-    // Recessed window bays on outer street faces (`edge_d < 3` reveal air, `3..7` slate pane)
-    // and courtyard faces (`edge_d >= wing - 4`).
-    let mut flags = 0u8;
-    if edge_d >= wing - 12 {
-        flags |= 2;
-    }
     let along = if edge_x < edge_y { wy } else { wx };
-    let bay_pos = along.rem_euclid(56);
-    if edge_x >= 24 && edge_y >= 24 && (16..40).contains(&bay_pos) {
-        if edge_d < 3 {
-            flags |= 4;
-        } else if edge_d < 7 || edge_d >= wing - 4 {
-            flags |= 1;
-        }
-    }
-    (wall_top, roof_top, flags)
+    pack_haussmann_column(wall_top, wing, edge_x, edge_y, along)
 }
 
 #[inline]
 fn river_column(
+    x: i32,
     y: i32,
     y_left: i32,
     y_right: i32,
@@ -599,12 +656,16 @@ fn river_column(
     let reach = d_shore.clamp(0, 360);
     let depth = 28 + (reach * (100 - 28)) / 360;
     let bed_z = (SEINE_WATER_Z - depth).max(SEINE_BED_MIN_Z);
-    SiteColumn::flat(
+    let col = SiteColumn::flat(
         bed_z,
         SEINE_WATER_Z,
         GroundKind::Quay,
         bridge_span.unwrap_or((0, 0, false)),
-    )
+    );
+    if let Some(top_z) = ste_genevieve_pylon_top_z(x, y) {
+        return col.with_landmark(LandmarkKind::SteGenevieve, top_z);
+    }
+    col
 }
 
 #[inline]
@@ -632,7 +693,25 @@ fn island_column(
     approach_open: bool,
     bridge: (i32, i32, bool),
 ) -> SiteColumn {
-    let dist_shore = (y - ys).min(yn - y);
+    // 1. Pingusson's sunken *Memorial des Martyrs de la Deportation* court & river-level prow slit:
+    if let Some((floor_z, roofed_slit)) = memorial_prow_column(x, y) {
+        if roofed_slit {
+            return SiteColumn::flat(QUAY_PARAPET_Z, i32::MIN, GroundKind::Quay, (0, 0, false))
+                .with_landmark(LandmarkKind::MemorialSlit, QUAY_PARAPET_Z);
+        }
+        let kind = if floor_z == QUAY_PARAPET_Z {
+            GroundKind::Quay
+        } else {
+            GroundKind::AshlarPodium
+        };
+        return SiteColumn::flat(floor_z, i32::MIN, kind, (0, 0, false));
+    }
+
+    let dist_shore = (y - ys).min(yn - y).min(if x <= MEMORIAL_PROW_X {
+        MEMORIAL_PROW_X + 1 - x
+    } else {
+        i32::MAX
+    });
     if dist_shore < 14 && !approach_open {
         return SiteColumn::flat(QUAY_PARAPET_Z, i32::MIN, GroundKind::Quay, bridge);
     }
@@ -641,10 +720,22 @@ fn island_column(
             urban_block_at(x, y, PARVIS_Z, (5260, 1_000_000), (ys + 140, yn - 140)),
         );
     }
-    // Cathedral stepped ashlar forecourt podium (`x` in `[-36, 2720]`, `y` in `[-640, 660]`).
-    if (-36..=2720).contains(&x) && (-640..=660).contains(&y) {
-        let inset = (x + 36).min(2720 - x).min(y + 640).min(660 - y);
-        let step_rise = ((inset / 12) * 2).clamp(0, 6);
+
+    // 2. Cathedral & 1850 Neo-Gothic Sacristy stepped ashlar podium (`ground_z = 0` interior):
+    let in_main_podium = (-36..=2720).contains(&x) && (-640..=660).contains(&y);
+    let in_sacristy_podium = (1564..=2096).contains(&x) && (-896..=-488).contains(&y);
+    if in_main_podium || in_sacristy_podium {
+        let inset_main = if in_main_podium {
+            (x + 36).min(2720 - x).min(y + 640).min(660 - y)
+        } else {
+            0
+        };
+        let inset_sac = if in_sacristy_podium {
+            (x - 1564).min(2096 - x).min(y + 896)
+        } else {
+            0
+        };
+        let step_rise = ((inset_main.max(inset_sac) / 12) * 2).clamp(0, 6);
         return SiteColumn::flat(
             PARVIS_Z + step_rise,
             i32::MIN,
@@ -652,9 +743,18 @@ fn island_column(
             (0, 0, false),
         );
     }
-    // Square Jean-XXIII garden east and south-east of the cathedral chevet.
-    if (x > 2720 || (x > 1680 && y < -680)) && dist_shore >= 64 {
-        let on_walk = (y - 120).abs() < 40 || (x - 3200).abs() < 36 || dist_shore < 110;
+
+    // 3. Square Jean-XXIII garden east and south-east of the cathedral chevet & Sacristy:
+    if (x > 2720 || (x > 2096 && y < -600) || (x > 1240 && y < -640)) && dist_shore >= 64 {
+        if let Some(top_z) = fontaine_vierge_top_z(x, y) {
+            return SiteColumn::flat(PARVIS_Z, i32::MIN, GroundKind::Cobble, (0, 0, false))
+                .with_landmark(LandmarkKind::Fountain, top_z);
+        }
+        if let Some(top_z) = boxwood_hedge_top_z(x, y, dist_shore) {
+            return SiteColumn::flat(PARVIS_Z, i32::MIN, GroundKind::Park, (0, 0, false))
+                .with_landmark(LandmarkKind::Boxwood, top_z);
+        }
+        let on_walk = (y - 125).abs() < 36 || (x - 3280).abs() < 36 || dist_shore < 110;
         let kind = if on_walk {
             GroundKind::Cobble
         } else {
@@ -662,8 +762,21 @@ fn island_column(
         };
         return SiteColumn::flat(PARVIS_Z, i32::MIN, kind, (0, 0, false));
     }
-    // Open Parvis Notre-Dame and clear Gothic cloister / transept light court.
-    if ((-1960..=-36).contains(&x) && y <= 960) || ((-36..=2760).contains(&x) && y <= 1420) {
+
+    // 4. Open Parvis Notre-Dame, *Point Zero*, Charlemagne pedestal, *Crypte* & transept court:
+    if ((-1960..=120).contains(&x) && y <= 619) || ((121..=2760).contains(&x) && y <= 1420) {
+        if let Some(top_z) = charlemagne_pedestal_top_z(x, y) {
+            return SiteColumn::flat(PARVIS_Z, i32::MIN, GroundKind::Cobble, (0, 0, false))
+                .with_landmark(LandmarkKind::CharlemagnePedestal, top_z);
+        }
+        if let Some((floor_z, has_rail)) = crypte_stairs_column(x, y) {
+            let col = SiteColumn::flat(floor_z, i32::MIN, GroundKind::AshlarPodium, (0, 0, false));
+            return if has_rail {
+                col.with_landmark(LandmarkKind::CrypteRail, 16)
+            } else {
+                col
+            };
+        }
         let ashlar_band = (-1820..=-80).contains(&x)
             && (-560..=560).contains(&y)
             && ((x + 1820).rem_euclid(240) < 8 || y.abs() < 12 || (y.abs() - 552).abs() <= 6);
@@ -672,14 +785,21 @@ fn island_column(
         } else {
             GroundKind::Cobble
         };
-        return SiteColumn::flat(PARVIS_Z, i32::MIN, kind, bridge);
+        let col = SiteColumn::flat(PARVIS_Z, i32::MIN, kind, bridge);
+        if (-1384..=-544).contains(&x) && (-146..=128).contains(&y) {
+            return col.with_landmark(LandmarkKind::ParvisInlay, PARVIS_Z);
+        }
+        return col;
     }
+
+    // 5. Haussmannian flanks along the north Parvis (*Hotel-Dieu* / *Rue du Cloitre*, `y >= 620`)
+    // and western Ile de la Cite (`x < -1960`):
     let (x_bounds, y_bounds) = if x < -1960 {
         ((-1_000_000, -1961), (ys + 180, yn - 180))
-    } else if x < -36 {
-        ((-1960, -37), ((ys + 180).max(961), yn - 180))
+    } else if x <= 120 {
+        ((-1960, 120), ((ys + 180).max(620), yn - 180))
     } else {
-        ((-35, 2760), ((ys + 180).max(1421), yn - 180))
+        ((121, 2760), ((ys + 180).max(1421), yn - 180))
     };
     SiteColumn::flat(PARVIS_Z, i32::MIN, GroundKind::Cobble, bridge)
         .with_building(urban_block_at(x, y, PARVIS_Z, x_bounds, y_bounds))
@@ -717,7 +837,7 @@ pub fn site_column(x: i32, y: i32) -> SiteColumn {
     {
         return island_column(x, y, bounds, approach_open, bridge);
     }
-    river_column(y, y_left, y_right, isl, bridge_span)
+    river_column(x, y, y_left, y_right, isl, bridge_span)
 }
 
 /// Fast vertical conservative `(z_min_solid, z_max_solid)` envelope over any XY box
@@ -731,17 +851,25 @@ pub fn site_z_band(x_lo: i32, x_hi: i32, y_lo: i32, y_hi: i32) -> (i32, i32) {
     {
         return (SUBSURFACE_UNIFORM_Z, crate::plan::CATHEDRAL_MAX[2]);
     }
-    // Open Parvis, Petit Bras, bridges and Square Jean-XXIII outside the cathedral envelope
-    // hold zero urban buildings (`y_left_bank - 360 <= -2100`, Hotel-Dieu `y >= 961`, Ile Saint-Louis `x >= 5200`).
-    if x_lo >= -1960 && x_hi <= 5199 && y_lo >= -2090 && y_hi <= 960 {
-        return (SUBSURFACE_UNIFORM_Z, PARVIS_Z + 46);
+    // *Fontaine de la Vierge* (`(2980, 280)`, `z <= 212`) & *Ste-Genevieve* pylon (`(5020, 310)`, `z <= 196`):
+    let hits_fountain = x_hi >= 2930 && x_lo <= 3030 && y_hi >= 230 && y_lo <= 330;
+    let hits_pylon = x_hi >= 4990 && x_lo <= 5050 && y_hi >= 280 && y_lo <= 340;
+    if hits_fountain || hits_pylon {
+        return (SUBSURFACE_UNIFORM_Z, 220);
+    }
+    // Open Parvis, Petit Bras, bridges and Square Jean-XXIII outside Haussmann blocks (`y <= 619`):
+    if x_lo >= -1960 && x_hi <= 5199 && y_lo >= -2090 && y_hi <= 619 {
+        let hi = if x_hi >= -310 && x_lo <= -210 && y_hi >= -536 && y_lo <= -464 {
+            64
+        } else {
+            PARVIS_Z + 46
+        };
+        return (SUBSURFACE_UNIFORM_Z, hi);
     }
     (SUBSURFACE_UNIFORM_Z, BANK_MAX_Z)
 }
 
-/// Per-chunk-corner Seine water tint at chunk lattice corner `(gx, gy)` (`vx = gx * 64`,
-/// `vy = gy * 64`), grading shallow quay margins into deep emerald-olive mid-channel water
-/// and agreeing identically across every shared chunk corner.
+/// Per-chunk-corner Seine water tint at chunk lattice corner `(gx, gy)`.
 pub fn water_tint_corner(gx: i32, gy: i32) -> [u8; 4] {
     const SHALLOW: [i32; 4] = [174, 224, 206, 248];
     const DEEP: [i32; 4] = [48, 126, 118, 156];
@@ -754,172 +882,4 @@ pub fn water_tint_corner(gx: i32, gy: i32) -> [u8; 4] {
     let depth = (col.water_z - col.ground_z).clamp(0, 100);
     let t = (depth * 256) / 100;
     std::array::from_fn(|k| ((SHALLOW[k] * (256 - t) + DEEP[k] * t + 128) >> 8) as u8)
-}
-
-/// Grown broadleaf and weeping-willow tree placements across Square Jean-XXIII (east and
-/// south-east of the cathedral chevet) and along the Seine quays, reusing `apps/flora`
-/// recipes (`ADR-0141`, `Plan 0199`, `Plan 0179 Phase 3`) scaled to `5 cm` voxels.
-///
-/// Four unique grown [`svet_world::Prefab`] specimens (`2` broadleaf park trees + `2` Seine
-/// weeping willows) are cached per `(seed, rows)` and stamped across `28` sites using rotated
-/// shared `(Arc<Prefab>, VoxelCoord, Rot)` placements.
-pub fn park_and_quay_tree_placements(
-    seed: u64,
-    rows: &Rows,
-) -> Vec<(
-    std::sync::Arc<svet_world::Prefab>,
-    svet_world::VoxelCoord,
-    svet_world::Rot,
-)> {
-    use std::sync::{Arc, Mutex, OnceLock};
-
-    use flora::broadleaf::{BroadleafOverrides, beech_recipe, grow_broadleaf_near, willow_recipe};
-    use flora::{FloraPalette, Habit};
-    use svet_world::{Prefab, Rot, VoxelCoord};
-
-    type TreeSpec = (Arc<Prefab>, [i32; 3]);
-    type TreeCache = Vec<(u64, Rows, [TreeSpec; 4])>;
-    static CACHE: OnceLock<Mutex<TreeCache>> = OnceLock::new();
-
-    let mutex = CACHE.get_or_init(|| Mutex::new(Vec::new()));
-    let specs: [TreeSpec; 4] = {
-        let mut guard = mutex
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((_, _, cached)) = guard.iter().find(|(s, r, _)| *s == seed && r == rows) {
-            cached.clone()
-        } else {
-            let leaves = [rows.leaf_1, rows.leaf_2, rows.leaf_3];
-            let willows = [rows.willow_1, rows.willow_2, rows.willow_3];
-            let pal = FloraPalette {
-                bark: rows.bark,
-                bark_dark: rows.bark_dark,
-                bark_pale: rows.bark,
-                bark_gray: rows.bark,
-                sapwood: rows.oak_plank,
-                heartwood: rows.oak_beam,
-                beech_leaves: leaves,
-                willow_leaves: willows,
-                ..FloraPalette::test_palette()
-            };
-
-            let mut broad_r = beech_recipe(&pal);
-            broad_r.height = (200, 240); // 10-12 m Parisian park broadleaf at 5 cm
-            broad_r.radius = (62, 76);
-            broad_r.trunk_cap = (7, 9);
-            broad_r.plate_radius_xy = 10;
-            broad_r.plate_thickness_z = 4;
-
-            let mut willow_r = willow_recipe(&pal);
-            willow_r.height = (176, 208); // 8.8-10.4 m Seine weeping willow at 5 cm
-            willow_r.radius = (58, 72);
-            willow_r.trunk_cap = (6, 8);
-            willow_r.plate_radius_xy = 9;
-            willow_r.plate_thickness_z = 7;
-
-            let g0 = grow_broadleaf_near(
-                &broad_r,
-                seed ^ 0x1790_0001,
-                Habit::Natural,
-                BroadleafOverrides::default(),
-            );
-            let g1 = grow_broadleaf_near(
-                &broad_r,
-                seed ^ 0x1790_0002,
-                Habit::Natural,
-                BroadleafOverrides::default(),
-            );
-            let w0 = grow_broadleaf_near(
-                &willow_r,
-                seed ^ 0x1790_0003,
-                Habit::Natural,
-                BroadleafOverrides::default(),
-            );
-            let w1 = grow_broadleaf_near(
-                &willow_r,
-                seed ^ 0x1790_0004,
-                Habit::Natural,
-                BroadleafOverrides::default(),
-            );
-            let built: [TreeSpec; 4] = [
-                (Arc::new(g0.prefab), g0.anchor),
-                (Arc::new(g1.prefab), g1.anchor),
-                (Arc::new(w0.prefab), w0.anchor),
-                (Arc::new(w1.prefab), w1.anchor),
-            ];
-            guard.push((seed, *rows, built.clone()));
-            built
-        }
-    };
-
-    let rots = [
-        Rot::IDENTITY,
-        crate::sculptures::rot_90(),
-        crate::sculptures::rot_180(),
-        crate::sculptures::rot_270(),
-    ];
-
-    // `(x, y, spec_idx 0..4)` planted across Square Jean-XXIII (`GroundKind::Park`) and
-    // along the Seine quays (clear of bridges, cathedral chevet and `--shot quai` / `--path`).
-    let sites: &[(i32, i32, usize)] = &[
-        // Square Jean-XXIII broadleaf grove east of the cathedral chevet (`x in 2860..3920`)
-        (2920, 420, 0),
-        (2940, -180, 1),
-        (3080, 620, 1),
-        (3120, 260, 0),
-        (3140, -140, 0),
-        (3340, 480, 1),
-        (3360, 260, 0),
-        (3380, -120, 1),
-        (3560, 380, 0),
-        (3580, -20, 1),
-        (3740, 280, 0),
-        (3760, 40, 1),
-        // South-east chevet lawn (`x in 1960..2700`, `y in -860..-740`)
-        (2060, -790, 0),
-        (2360, -790, 1),
-        (2640, -770, 0),
-        // Eastern Square Jean-XXIII prow weeping willows overlooking the Seine confluence
-        (3880, 240, 2),
-        (3940, 160, 3),
-        (3660, -220, 2),
-        (3480, 680, 3),
-        // Left Bank Quai de Montebello & Quai de la Tournelle riverside willows & plane trees
-        // (east and west of `--shot quai`'s `[-680, -1820]` sightline, clear of bridges)
-        (-1360, -1880, 2),
-        (-1080, -1870, 0),
-        (-120, -1840, 3),
-        (320, -1830, 2),
-        (760, -1820, 1),
-        (1240, -1810, 3),
-        (1720, -1810, 2),
-        (2280, -1810, 0),
-        (3560, -1820, 3),
-    ];
-
-    let mut out = Vec::with_capacity(sites.len());
-    for (idx, &(wx, wy, spec_i)) in sites.iter().enumerate() {
-        let col = site_column(wx, wy);
-        let rot = rots[idx % 4];
-        let (ref prefab, anchor) = specs[spec_i];
-        let sz = prefab.size();
-        // Rotate local anchor inside the prefab's `[0..sz]` box so trunk meets `(wx, wy, ground_z)`.
-        let ra = rot.apply(anchor);
-        let mut rmin = [0i32; 3];
-        for c0 in [0, sz[0] as i32 - 1] {
-            for c1 in [0, sz[1] as i32 - 1] {
-                let p = rot.apply([c0, c1, 0]);
-                rmin[0] = rmin[0].min(p[0]);
-                rmin[1] = rmin[1].min(p[1]);
-            }
-        }
-        let anchor_rot = [ra[0] - rmin[0], ra[1] - rmin[1], anchor[2]];
-        let origin = VoxelCoord([
-            wx - anchor_rot[0],
-            wy - anchor_rot[1],
-            col.ground_z - anchor_rot[2],
-        ]);
-        out.push((Arc::clone(prefab), origin, rot));
-    }
-    out
 }

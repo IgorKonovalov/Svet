@@ -17,6 +17,9 @@ use svet_render::{
 };
 use svet_world::{ChunkExtent, VoxelCoord, World, lod::MipRule};
 
+#[path = "gpu_notre_dame/optics.rs"]
+mod optics;
+
 /// Compact `160 x 90` render target so lavapipe renders all cathedral viewpoints `< 9 s`.
 const OUT_W: u32 = 160;
 const OUT_H: u32 = 90;
@@ -249,7 +252,8 @@ fn verify_forest_dormer_shafts(
         level_z: (notre_dame::SEINE_WATER_Z + 1) as f32,
         ..flythrough::hud::Media::default()
     };
-    frame.set_sky(Some(media.on(clock.sky(notre_dame::PARVIS_Z as f32))));
+    let afternoon_sky = media.on(clock.sky(notre_dame::PARVIS_Z as f32));
+    frame.set_sky(Some(afternoon_sky));
     frame.set_dt(1.0 / 60.0);
 
     support::bake_around(&mut gpu, frame, &world, forest.eye, 0, 8);
@@ -355,7 +359,8 @@ fn verify_west_towers_settled_bake_headroom(
         level_z: (notre_dame::SEINE_WATER_Z + 1) as f32,
         ..flythrough::hud::Media::default()
     };
-    frame.set_sky(Some(media.on(clock.sky(notre_dame::PARVIS_Z as f32))));
+    let afternoon_sky = media.on(clock.sky(notre_dame::PARVIS_Z as f32));
+    frame.set_sky(Some(afternoon_sky));
     frame.set_dt(1.0 / 60.0);
 
     let bake_cfg = BakeSettings {
@@ -480,6 +485,8 @@ fn verify_west_towers_settled_bake_headroom(
         black_stone_hits, 0,
         "settled west-towers view had {black_stone_hits}/{outer_stone_hits} pitch-black unlit stone tower pixels (mean_luma={mean_stone_luma:.1})"
     );
+    drop(gpu);
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
 }
 
 /// Phase 1 (`Plan 0179`, `ADR-0131`): verifies noon south sun through `south-rose` projects
@@ -581,8 +588,10 @@ fn south_rose_rgb_projection_and_north_rose_cobalt_bleed() {
             let hi = iy * iw as usize + ix;
             let found = (floor_info[hi][3] & 1) != 0;
             let p = floor_pos[hi];
+            // Include both the `z = 0` South Transept marble floor and the `z = 6..18` stepped
+            // Crossing Sanctuary marble platform (`Plan 0223 Phase 2`), below the `z = 36..40` altar mensa.
             if found
-                && p[2].abs() <= 2.5
+                && (-2.5..=19.5).contains(&p[2])
                 && (1284.0..1548.0).contains(&p[0])
                 && (-180.0..120.0).contains(&p[1])
             {
@@ -871,6 +880,14 @@ fn notre_dame_render_settings() -> svet_render::RenderSettings {
         s.build.residency.r_lod, 34,
         "notre-dame default r_lod must be 34"
     );
+    assert_eq!(
+        s.probe_spacing, 32,
+        "notre-dame default probe_spacing must be 32 (1.60 m at 5 cm)"
+    );
+    assert_eq!(
+        s.lighting.lamp_reach, 480.0,
+        "notre-dame default lamp_reach must be 480.0 (24.0 m at 5 cm)"
+    );
     let Exposure::Auto(auto) = s.lighting.exposure else {
         panic!("notre-dame starts under auto exposure");
     };
@@ -944,7 +961,8 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
         level_z: (notre_dame::SEINE_WATER_Z + 1) as f32,
         ..flythrough::hud::Media::default()
     };
-    frame.set_sky(Some(media.on(clock.sky(notre_dame::PARVIS_Z as f32))));
+    let afternoon_sky = media.on(clock.sky(notre_dame::PARVIS_Z as f32));
+    frame.set_sky(Some(afternoon_sky));
     frame.set_dt(1.0 / 60.0);
 
     let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
@@ -964,8 +982,17 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
         "parvis shot failed to render sunlit West Front masonry (luma={parvis_luma:.1}, stone_px={parvis_warm_stone})"
     );
 
+    optics::verify_west_glass_optics_and_gallery_debanding(
+        &device, &queue, &mut frame, &mut gpu, &world, &s,
+    );
+
     // 2. Render `nave` interior: verify bright daylight entering open bar-tracery apertures
     // AND illuminated interior limestone masonry under the sealed `33 m` vault roof.
+    frame.set_lights(&flythrough::notre_dame::interior_lights(
+        afternoon_sky.sun.direction[2],
+    ));
+    frame.reset_history();
+    frame.reset_exposure();
     support::bake_around(&mut gpu, &mut frame, &world, nave.eye, 0, 8);
 
     let nave_clerestory_cam =
@@ -1010,7 +1037,40 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     );
 
     // 3. Render `--shot forest` inside the lead-roofed attic under slant afternoon sun.
+    frame.set_lights(&[]);
     drop(gpu);
     drop(world);
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
     verify_forest_dormer_shafts(&device, &queue, &mut frame, &s, &source);
+}
+
+/// Plan 0224 Phase 2 Done-when: at `--time 14:00` (`--shot nave`, headlamp off), settled `33 m`
+/// sexpartite vault web pixels (`z > 560`) render warm creamy-blonde limestone
+/// (`mean_luma >= 0.28 * lower_pier_mean_luma` and `mean_luma > 28.0 / 255.0`), `0`
+/// `interior_lights` sit inside solid voxels, and `--source notre-dame` defaults report
+/// `probe_spacing == 32` and `lamp_reach == 480.0` without affecting `10 cm` scenes.
+#[test]
+fn daytime_14_00_nave_illuminates_pale_blonde_33m_sexpartite_vaults() {
+    let s = notre_dame_render_settings();
+    optics::verify_daytime_14_00_nave_vault_bounce(&s);
+}
+
+/// Plan 0224 Phase 3 Done-when (a) & (b) interior: `2050 K` golden-amber linear chromaticity on
+/// `CHANDELIER_COLOR`, `nd-candle-flame` and `nd-uplight-amber`, and at `--time 20:30` and
+/// `22:00` (`--lamp off`) settled `--shot nave` illuminates engaged colonnette shafts
+/// (`z in 240..480`) and `33 m` sexpartite vaults (`z > 560`) with golden-amber light.
+#[test]
+fn evening_20_30_and_22_00_nave_uplights_warm_colonnettes_and_33m_vaults() {
+    let s = notre_dame_render_settings();
+    optics::verify_evening_nave_2050k_uplights(&s);
+}
+
+/// Plan 0224 Phase 3 Done-when (b) exterior & (c): at `--time 12:00` noon
+/// `Frame::emission_scale(rows.facade_flood) == 0.0`, while at `--time 20:30` and `22:00`
+/// (`--lamp off`) settled `--shot parvis` illuminates West Facade masonry with `2200 K`
+/// Parisian floodlights.
+#[test]
+fn evening_20_30_and_22_00_parvis_floodlights_and_noon_scale_zero() {
+    let s = notre_dame_render_settings();
+    optics::verify_evening_parvis_floodlights_and_noon_zero(&s);
 }

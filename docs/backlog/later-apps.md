@@ -1,6 +1,6 @@
 # Backlog: Later apps
 
-Editor sculpting tools, asset pipelines, public site / standalone WebGPU showcase and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (the `5 cm` Notre-Dame flagship showcase shipped in [Plans 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), with pre-2019 detail & lighting follow-ups in open [Plans 0222](../plans/0222-notre-dame-facade-relief-ashlar-and-site.md)–[0224](../plans/0224-notre-dame-glass-optics-day-bounce-and-uplights.md)). Unscheduled text-compiler (`ADR-0072`) entries live in [`../backlog-archive.md`](../backlog-archive.md).
+Editor sculpting tools, asset pipelines, public site / standalone WebGPU showcase and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (the `5 cm` Notre-Dame flagship showcase shipped in [Plans 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), with pre-2019 detail & lighting follow-ups in open [Plans 0222](../plans/done/0222-notre-dame-facade-relief-ashlar-and-site.md)–[0224](../plans/done/0224-notre-dame-glass-optics-day-bounce-and-uplights.md)). Unscheduled text-compiler (`ADR-0072`) entries live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Editor sculpting: material belt, integer-SDF/noise brushes, surface-paint and op-log undo (owner, 2026-12-01, updated 2026-12-19)
 

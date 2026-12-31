@@ -2,10 +2,10 @@
 # in the .rig line grammar. `notre_dame::Rows` binds rows by name so a host scene can append
 # them after its own base rows without index collisions.
 
-# Warm creamy-golden Lutetian limestone ashlar (pierre de Lutece) for main walls, piers,
-# vault webs and Parisian bank facades.
+# Warm creamy-blonde Lutetian limestone ashlar (pierre de Lutece) for main walls, piers,
+# vault webs and Parisian bank facades (Plan 0224 Phase 2).
 material nd-ashlar
-  albedo 0.72 0.66 0.54
+  albedo 0.76 0.71 0.59
   roughness 0.72
   hardness 600
   density 2450
@@ -17,7 +17,7 @@ material nd-ashlar
 # Finer pale-dressed Lutetian stone for vault ribs, capitals, bar tracery, portal splays,
 # arcade moldings, pinnacles and facade cornices.
 material nd-trim
-  albedo 0.80 0.75 0.64
+  albedo 0.83 0.78 0.67
   roughness 0.64
   hardness 650
   density 2500
@@ -1173,20 +1173,27 @@ material nd-choir-oak
   albedo 0.18 0.11 0.06
   roughness 0.66
 
-# Warm white Carrara marble for Nicolas Coustou's high altar Pieta and sanctuary steps.
+# Warm white Carrara marble for Nicolas Coustou's high altar Pieta, open Nave/Crossing/aisle
+# checkerboard diamonds (damier noir et blanc) and Crossing Sanctuary steps.
 material nd-marble
-  albedo 0.88 0.85 0.80
-  roughness 0.30
+  albedo 0.88 0.86 0.82
+  roughness 0.28
+  hardness 640
+  density 2700
+  friction 168
+  restitution 10
+  compressive_strength 2900
+  tensile_strength 220
 
 # Unlit beeswax candle tapers on chandeliers, altar candlesticks and votive racks.
 material nd-wax
   albedo 0.90 0.85 0.72
   roughness 0.58
 
-# Emissive warm-ivory beeswax-candle flames illuminating the nave chandeliers, choir and high altar at night.
+# Emissive 2050 K golden-amber beeswax-candle flames illuminating the chandeliers, choir and high altar.
 material nd-candle-flame
-  albedo 1.00 0.88 0.68
-  emission 16.0 11.8 7.8
+  albedo 1.00 0.54 0.17
+  emission 18.0 9.72 3.06
 
 # Deep liturgical crimson velvet altar frontal and choir stall cushions.
 material nd-velvet
@@ -1226,3 +1233,118 @@ material nd-willow-2
 material nd-willow-3
   albedo 0.11 0.21 0.08
   roughness 0.84
+
+# Warm honey-golden Lutetian limestone ashlar course block variant (Plan 0222 Phase 1).
+material nd-ashlar-warm
+  albedo 0.76 0.68 0.53
+  roughness 0.71
+  hardness 600
+  density 2450
+  friction 184
+  restitution 8
+  compressive_strength 2600
+  tensile_strength 190
+
+# Pale creamy-blonde Lutetian limestone ashlar course block variant (Plan 0222 Phase 1, Plan 0224 Phase 2).
+material nd-ashlar-pale
+  albedo 0.82 0.77 0.65
+  roughness 0.68
+  hardness 610
+  density 2460
+  friction 182
+  restitution 8
+  compressive_strength 2650
+  tensile_strength 195
+
+# Weathered buff-grey Lutetian ashlar block and 5 cm horizontal mortar bed joint tone (Plan 0222 Phase 1).
+material nd-ashlar-weathered
+  albedo 0.63 0.58 0.48
+  roughness 0.77
+  hardness 590
+  density 2440
+  friction 186
+  restitution 8
+  compressive_strength 2550
+  tensile_strength 185
+
+# Dark grey-brown gypsum and soot weathering crust under sheltered cornices, soffits and archivolts (Plan 0222 Phase 1).
+material nd-soffit-patina
+  albedo 0.38 0.35 0.30
+  roughness 0.84
+  hardness 580
+  density 2440
+  friction 188
+  restitution 8
+  compressive_strength 2500
+  tensile_strength 180
+
+# Dark Parisian wrought iron for Haussmannian balcony rails, window balconnets, Crypte guardrails and Memorial prow bars (Plan 0222 Phase 3).
+material nd-iron
+  albedo 0.08 0.09 0.10
+  roughness 0.42
+  metallic 0.86
+  hardness 680
+  density 7850
+  friction 150
+  restitution 20
+  compressive_strength 4500
+  tensile_strength 4200
+
+# Deep manicured evergreen boxwood (buis) for Square Jean-XXIII geometric parterre hedges (Plan 0222 Phase 3).
+material nd-boxwood
+  albedo 0.11 0.24 0.08
+  roughness 0.84
+  hardness 60
+  density 720
+  friction 200
+  restitution 0
+  compressive_strength 480
+  tensile_strength 60
+
+# Warm russet-chestnut autumn foliage for Square Jean-XXIII horse-chestnut crowns and Parisian terracotta chimney pots (Plan 0222 Phase 3).
+material nd-autumn-1
+  albedo 0.42 0.19 0.07
+  roughness 0.80
+
+# Golden-ochre autumn foliage highlight for Square Jean-XXIII and South Transept horse-chestnuts (Plan 0222 Phase 3).
+material nd-autumn-2
+  albedo 0.54 0.34 0.10
+  roughness 0.78
+
+# Polished Belgian Noir de Mazy black marble for the open diagonal Nave, Crossing and
+# aisle checkerboard paving (damier noir et blanc) and sanctuary step nosings (Plan 0223 Phase 1).
+material nd-marble-black
+  albedo 0.06 0.06 0.07
+  roughness 0.24
+  hardness 650
+  density 2720
+  friction 166
+  restitution 10
+  compressive_strength 2950
+  tensile_strength 220
+
+# Medieval French royal ultramarine polychrome pigment for the gilded Crossing vault
+# medallion boss and 14th-century sculpted Choir Screen (cloture du choeur) reliefs (Plan 0223 Phase 1).
+material nd-polychrome-blue
+  albedo 0.09 0.19 0.52
+  roughness 0.52
+  hardness 620
+  density 2500
+  friction 180
+  restitution 8
+  compressive_strength 2700
+  tensile_strength 200
+
+# Shielded 2050 K golden-amber interior architectural uplight pucks recessed into pier-capital
+# collars, tribune sills behind the garde-corps, and clerestory sills (Plan 0224 Phase 3).
+material nd-uplight-amber
+  albedo 1.00 0.54 0.16
+  roughness 0.35
+  emission 300.0 162.0 48.0
+
+# Shielded 2200 K Parisian exterior architectural floodlight troughs along the West Facade,
+# flying buttresses, Sacristy and fleche; scaled to 0.0 in daylight via Frame::set_emission_scale (Plan 0224 Phase 3).
+material nd-facade-flood
+  albedo 0.74 0.69 0.58
+  roughness 0.50
+  emission 300.0 174.0 60.0

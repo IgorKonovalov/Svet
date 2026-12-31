@@ -94,11 +94,6 @@ export const CURATED_SHOTS = [
     id: "fungal-grove",
     category: "outdoors",
     title: "Giant fungal grove & golden god-rays",
-    frozen: true,
-    file: "fungal-grove.webp",
-    shows:
-      "Towering procedural giant mushrooms backlit by dense golden 3D temporal froxel sun shafts and morning mist in a rare fungal grove biome",
-    cli: "cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes --time 07:30",
   },
   {
     id: "ruins-lake",
@@ -123,12 +118,7 @@ export const CURATED_SHOTS = [
   {
     id: "notre-dame-nave",
     category: "architecture-light",
-    title: "5 cm cathedral nave clerestory shafts",
-    frozen: true,
-    file: "notre-dame-nave.webp",
-    shows:
-      "Symmetrical clerestory 3D froxel sun shafts slanting across 5 cm Notre-Dame de Paris nave piers toward the backlit West Rose",
-    cli: "cargo run --release -p flythrough -- --source notre-dame --shot nave",
+    title: "5 cm cathedral nave & pale-blonde vaults",
   },
   {
     id: "nepal-night",

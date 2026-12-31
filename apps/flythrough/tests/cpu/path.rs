@@ -520,6 +520,31 @@ fn the_notre_dame_path_flies_in_air_and_is_deterministic() {
         let t = step as f32 * 0.25;
         assert_eq!(NOTRE_DAME.sample(t), NOTRE_DAME.sample(t));
     }
+    // Plan 0223 Phase 3: 60 Hz full-frame 27-point 1.0 m (`+-10`-voxel) 3D clearance sweep
+    // proving `--path notre-dame` clears the vaulted Organ Tribune Loft, dark-oak portal
+    // tambours, all 24 side-arcade chandeliers, Lacordaire pulpit, stepped Crossing Sanctuary,
+    // Touret altar and polychrome Choir Screen with 0 solid collisions on every 60 fps frame.
+    let mut prev_eye: Option<[i32; 3]> = None;
+    for frame in 0..NOTRE_DAME.take_frames() {
+        let t = CameraPath::take_time_s(frame);
+        let eye = NOTRE_DAME.sample(t).eye.map(|v| v.floor() as i32);
+        if prev_eye == Some(eye) {
+            continue;
+        }
+        prev_eye = Some(eye);
+        for dz in [-CLEARANCE, 0, CLEARANCE] {
+            for dy in [-CLEARANCE, 0, CLEARANCE] {
+                for dx in [-CLEARANCE, 0, CLEARANCE] {
+                    let p = [eye[0] + dx, eye[1] + dy, eye[2] + dz];
+                    let mat = src.material(p);
+                    assert_eq!(
+                        mat, AIR,
+                        "--path notre-dame frame {frame} ({t:.2} s, eye={eye:?}) collided at {p:?} (mat={mat})"
+                    );
+                }
+            }
+        }
+    }
     // Grown Ile de la Cite broadleaf & willow trees stand in Square Jean-XXIII and along quays.
     let trees = notre_dame::island::park_and_quay_tree_placements(PATH_SEED, &src.rows);
     assert!(

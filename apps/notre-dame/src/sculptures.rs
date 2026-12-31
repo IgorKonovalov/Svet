@@ -1,17 +1,18 @@
-//! Bespoke in-repo `.vox` sculptures, *flèche* copper apostles, chimera gargoyles and
-//! shared `(Arc<Prefab>, VoxelCoord, Rot)` placement builder (`ADR-0132`, `Plan 0179 Phase 2`).
+//! Bespoke in-repo `.vox` sculptures, *flèche* copper apostles, chimera gargoyles,
+//! Lacordaire pulpit, Touret crossing altar, *Vierge du Pilier*, royal statues and
+//! shared `(Arc<Prefab>, VoxelCoord, Rot)` placement builder (`ADR-0132`, `Plan 0223 Phase 2`).
 //!
-//! All `13` compact `.vox` models under `assets/prefabs/` (`< 5 MiB` committed, `< 16 MiB`
-//! runtime `Prefab` RAM) are parsed once and reused across `89` world placements via
+//! All `19` compact `.vox` models under `assets/prefabs/` (`< 5 MiB` committed, `< 16 MiB`
+//! runtime `Prefab` RAM) are parsed once and reused across world placements via
 //! `svet_world::StampedSource`, sharing both `Arc<Prefab>` bricks and lazy `CLIP_LEVELS`
 //! coarse mip caches.
 
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::Rows;
-use crate::plan::{
-    CENTRAL_PORTAL_Y, CHIMERA_GALLERY_Z, NORTH_PORTAL_Y, SOUTH_PORTAL_Y, SOUTH_TOWER_Y_LO,
-};
+use crate::facade::{CHIMERA_EAST_OVERLOOK_YS, CHIMERA_PEDESTAL_TOP_Z, CHIMERA_WEST_YS};
+use crate::landmarks::{CHARLEMAGNE_PEDESTAL_CENTER, CHARLEMAGNE_PEDESTAL_TOP_Z};
+use crate::plan::{CENTRAL_PORTAL_Y, NORTH_PORTAL_Y, SOUTH_PORTAL_Y, SOUTH_TOWER_Y_LO};
 use svet_assets::{Slot, VoxFile, VoxMap, VoxModel};
 use svet_world::{Prefab, Rot, VoxelCoord};
 
@@ -30,9 +31,16 @@ const CHOIR_STALL_VOX: &[u8] = include_bytes!("../assets/prefabs/choir_stall.vox
 const HIGH_ALTAR_PIETA_VOX: &[u8] = include_bytes!("../assets/prefabs/high_altar_pieta.vox");
 const CHANDELIER_VOX: &[u8] = include_bytes!("../assets/prefabs/chandelier.vox");
 const VOTIVE_STAND_VOX: &[u8] = include_bytes!("../assets/prefabs/votive_stand.vox");
+const CHARLEMAGNE_STATUE_VOX: &[u8] = include_bytes!("../assets/prefabs/charlemagne_statue.vox");
+const LACORDAIRE_PULPIT_VOX: &[u8] = include_bytes!("../assets/prefabs/lacordaire_pulpit.vox");
+const TOURET_CROSSING_ALTAR_VOX: &[u8] =
+    include_bytes!("../assets/prefabs/touret_crossing_altar.vox");
+const VIERGE_DU_PILIER_VOX: &[u8] = include_bytes!("../assets/prefabs/vierge_du_pilier.vox");
+const ST_DENIS_STATUE_VOX: &[u8] = include_bytes!("../assets/prefabs/st_denis_statue.vox");
+const ROYAL_STATUE_VOX: &[u8] = include_bytes!("../assets/prefabs/royal_statue.vox");
 
 /// All committed `.vox` sculpture and furnishing assets for size-budget verification.
-pub const RAW_PREFAB_ASSETS: [(&str, &[u8]); 13] = [
+pub const RAW_PREFAB_ASSETS: [(&str, &[u8]); 19] = [
     ("portal_tympanum_central.vox", PORTAL_TYMPANUM_CENTRAL_VOX),
     ("portal_tympanum_side.vox", PORTAL_TYMPANUM_SIDE_VOX),
     ("king_statue_a.vox", KING_STATUE_A_VOX),
@@ -46,6 +54,12 @@ pub const RAW_PREFAB_ASSETS: [(&str, &[u8]); 13] = [
     ("high_altar_pieta.vox", HIGH_ALTAR_PIETA_VOX),
     ("chandelier.vox", CHANDELIER_VOX),
     ("votive_stand.vox", VOTIVE_STAND_VOX),
+    ("charlemagne_statue.vox", CHARLEMAGNE_STATUE_VOX),
+    ("lacordaire_pulpit.vox", LACORDAIRE_PULPIT_VOX),
+    ("touret_crossing_altar.vox", TOURET_CROSSING_ALTAR_VOX),
+    ("vierge_du_pilier.vox", VIERGE_DU_PILIER_VOX),
+    ("st_denis_statue.vox", ST_DENIS_STATUE_VOX),
+    ("royal_statue.vox", ROYAL_STATUE_VOX),
 ];
 
 /// Exact 90-degree counterclockwise rotation around `+z` (`(x, y, z) -> (-y, x, z)`).
@@ -79,11 +93,17 @@ pub struct PrefabLibrary {
     pub high_altar_pieta: Arc<Prefab>,
     pub chandelier: Arc<Prefab>,
     pub votive_stand: Arc<Prefab>,
+    pub charlemagne: Arc<Prefab>,
+    pub pulpit: Arc<Prefab>,
+    pub crossing_altar: Arc<Prefab>,
+    pub vierge_du_pilier: Arc<Prefab>,
+    pub st_denis: Arc<Prefab>,
+    pub royal_statue: Arc<Prefab>,
 }
 
 impl PrefabLibrary {
-    /// Returns all `13` unique [`Arc<Prefab>`] assets in this library.
-    pub fn unique_prefabs(&self) -> [&Arc<Prefab>; 13] {
+    /// Returns all `19` unique [`Arc<Prefab>`] assets in this library.
+    pub fn unique_prefabs(&self) -> [&Arc<Prefab>; 19] {
         [
             &self.portal_tympanum_central,
             &self.portal_tympanum_side,
@@ -98,6 +118,12 @@ impl PrefabLibrary {
             &self.high_altar_pieta,
             &self.chandelier,
             &self.votive_stand,
+            &self.charlemagne,
+            &self.pulpit,
+            &self.crossing_altar,
+            &self.vierge_du_pilier,
+            &self.st_denis,
+            &self.royal_statue,
         ]
     }
 
@@ -121,6 +147,12 @@ struct ParsedModels {
     high_altar_pieta: VoxModel,
     chandelier: VoxModel,
     votive_stand: VoxModel,
+    charlemagne: VoxModel,
+    pulpit: VoxModel,
+    crossing_altar: VoxModel,
+    vierge_du_pilier: VoxModel,
+    st_denis: VoxModel,
+    royal_statue: VoxModel,
 }
 
 fn parse_first_model(name: &str, bytes: &[u8]) -> VoxModel {
@@ -154,10 +186,16 @@ fn parsed_models() -> &'static ParsedModels {
         high_altar_pieta: parse_first_model("high_altar_pieta.vox", HIGH_ALTAR_PIETA_VOX),
         chandelier: parse_first_model("chandelier.vox", CHANDELIER_VOX),
         votive_stand: parse_first_model("votive_stand.vox", VOTIVE_STAND_VOX),
+        charlemagne: parse_first_model("charlemagne_statue.vox", CHARLEMAGNE_STATUE_VOX),
+        pulpit: parse_first_model("lacordaire_pulpit.vox", LACORDAIRE_PULPIT_VOX),
+        crossing_altar: parse_first_model("touret_crossing_altar.vox", TOURET_CROSSING_ALTAR_VOX),
+        vierge_du_pilier: parse_first_model("vierge_du_pilier.vox", VIERGE_DU_PILIER_VOX),
+        st_denis: parse_first_model("st_denis_statue.vox", ST_DENIS_STATUE_VOX),
+        royal_statue: parse_first_model("royal_statue.vox", ROYAL_STATUE_VOX),
     })
 }
 
-/// Builds the canonical `.vox` palette map (`0 -> Slot::Skip`, `1..=15 -> rows.*`).
+/// Builds the canonical `.vox` palette map (`0 -> Slot::Skip`, `1..=19 -> rows.*`).
 pub fn vox_map(rows: &Rows) -> VoxMap {
     let mut map = VoxMap::new();
     map.set(0, Slot::Skip)
@@ -175,8 +213,183 @@ pub fn vox_map(rows: &Rows) -> VoxMap {
         .set(12, Slot::Material(rows.candle_flame))
         .set(13, Slot::Material(rows.velvet))
         .set(14, Slot::Material(rows.oak_timber))
-        .set(15, Slot::Material(rows.lead_batten));
+        .set(15, Slot::Material(rows.lead_batten))
+        .set(16, Slot::Material(rows.oak_plank))
+        .set(17, Slot::Material(rows.marble_black))
+        .set(18, Slot::Material(rows.polychrome_blue))
+        .set(19, Slot::Material(rows.iron));
     map
+}
+
+const FACE6: [[i32; 3]; 6] = [
+    [-1, 0, 0],
+    [1, 0, 0],
+    [0, -1, 0],
+    [0, 1, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+];
+
+fn components_6(grid: &[u8], [sx, sy, sz]: [usize; 3]) -> Vec<Vec<usize>> {
+    let mut seen = vec![false; grid.len()];
+    let mut comps = Vec::new();
+    let mut queue = std::collections::VecDeque::new();
+    let idx = |x: usize, y: usize, z: usize| x + sx * (y + sy * z);
+    for z in 0..sz {
+        for y in 0..sy {
+            for x in 0..sx {
+                let start = idx(x, y, z);
+                if grid[start] == 0 || seen[start] {
+                    continue;
+                }
+                seen[start] = true;
+                queue.push_back([x as i32, y as i32, z as i32]);
+                let mut comp = Vec::new();
+                while let Some([cx, cy, cz]) = queue.pop_front() {
+                    comp.push(idx(cx as usize, cy as usize, cz as usize));
+                    for [dx, dy, dz] in FACE6 {
+                        let (nx, ny, nz) = (cx + dx, cy + dy, cz + dz);
+                        if nx >= 0
+                            && ny >= 0
+                            && nz >= 0
+                            && (nx as usize) < sx
+                            && (ny as usize) < sy
+                            && (nz as usize) < sz
+                        {
+                            let ni = idx(nx as usize, ny as usize, nz as usize);
+                            if grid[ni] != 0 && !seen[ni] {
+                                seen[ni] = true;
+                                queue.push_back([nx, ny, nz]);
+                            }
+                        }
+                    }
+                }
+                comps.push(comp);
+            }
+        }
+    }
+    comps.sort_by_key(|c| std::cmp::Reverse(c.len()));
+    comps
+}
+
+/// Ensures close-up chimera sculptures (`chimera_stryx`, `chimera_gargoyle`) form a single
+/// 6-face-connected stone mass with `0` isolated, corner-only, edge-only, or 1-voxel burrs.
+fn sanitize_chimera_6_connected(model: &VoxModel) -> VoxModel {
+    let [sx, sy, sz] = model.size.map(|v| v as usize);
+    let mut grid = vec![0u8; sx * sy * sz];
+    let idx = |x: usize, y: usize, z: usize| x + sx * (y + sy * z);
+    let coords = |i: usize| -> [i32; 3] {
+        [
+            (i % sx) as i32,
+            ((i / sx) % sy) as i32,
+            (i / (sx * sy)) as i32,
+        ]
+    };
+    for &[x, y, z, c] in &model.voxels {
+        if (x as usize) < sx && (y as usize) < sy && (z as usize) < sz && c != 0 {
+            grid[idx(x as usize, y as usize, z as usize)] = c;
+        }
+    }
+
+    for _ in 0..8 {
+        let comps = components_6(&grid, [sx, sy, sz]);
+        if comps.len() <= 1 {
+            break;
+        }
+        let main = &comps[0];
+        for comp in &comps[1..] {
+            if comp.len() <= 3 {
+                for &i in comp {
+                    grid[i] = 0;
+                }
+                continue;
+            }
+            let mut best: Option<(i32, [i32; 3], [i32; 3], u8)> = None;
+            for &ui in comp {
+                let u = coords(ui);
+                for &wi in main {
+                    let w = coords(wi);
+                    let dist = (u[0] - w[0]).abs() + (u[1] - w[1]).abs() + (u[2] - w[2]).abs();
+                    if dist <= 3 && best.is_none_or(|b| dist < b.0) {
+                        best = Some((dist, u, w, grid[ui]));
+                    }
+                }
+            }
+            if let Some((_, mut cur, goal, color)) = best {
+                for axis in 0..3 {
+                    while cur[axis] != goal[axis] {
+                        cur[axis] += (goal[axis] - cur[axis]).signum();
+                        let bi = idx(cur[0] as usize, cur[1] as usize, cur[2] as usize);
+                        if grid[bi] == 0 {
+                            grid[bi] = color;
+                        }
+                    }
+                }
+            } else {
+                for &i in comp {
+                    grid[i] = 0;
+                }
+            }
+        }
+    }
+
+    loop {
+        let mut pruned = false;
+        for z in 0..sz {
+            for y in 0..sy {
+                for x in 0..sx {
+                    let i = idx(x, y, z);
+                    if grid[i] == 0 {
+                        continue;
+                    }
+                    let mut deg = 0u8;
+                    for [dx, dy, dz] in FACE6 {
+                        let (nx, ny, nz) = (x as i32 + dx, y as i32 + dy, z as i32 + dz);
+                        if nx >= 0
+                            && ny >= 0
+                            && nz >= 0
+                            && (nx as usize) < sx
+                            && (ny as usize) < sy
+                            && (nz as usize) < sz
+                            && grid[idx(nx as usize, ny as usize, nz as usize)] != 0
+                        {
+                            deg += 1;
+                        }
+                    }
+                    if deg < 2 {
+                        grid[i] = 0;
+                        pruned = true;
+                    }
+                }
+            }
+        }
+        if !pruned {
+            break;
+        }
+    }
+
+    let comps = components_6(&grid, [sx, sy, sz]);
+    for comp in comps.iter().skip(1) {
+        for &i in comp {
+            grid[i] = 0;
+        }
+    }
+
+    let mut voxels = Vec::with_capacity(model.voxels.len());
+    for z in 0..sz {
+        for y in 0..sy {
+            for x in 0..sx {
+                let c = grid[idx(x, y, z)];
+                if c != 0 {
+                    voxels.push([x as u8, y as u8, z as u8, c]);
+                }
+            }
+        }
+    }
+    VoxModel {
+        size: model.size,
+        voxels,
+    }
 }
 
 fn build_library_uncached(rows: &Rows) -> Arc<PrefabLibrary> {
@@ -188,6 +401,8 @@ fn build_library_uncached(rows: &Rows) -> Arc<PrefabLibrary> {
                 .unwrap_or_else(|e| panic!("notre-dame prefab `{name}` map: {e}")),
         )
     };
+    let clean_stryx = sanitize_chimera_6_connected(&m.chimera_stryx);
+    let clean_gargoyle = sanitize_chimera_6_connected(&m.chimera_gargoyle);
     Arc::new(PrefabLibrary {
         portal_tympanum_central: conv("portal_tympanum_central", &m.portal_tympanum_central),
         portal_tympanum_side: conv("portal_tympanum_side", &m.portal_tympanum_side),
@@ -195,13 +410,19 @@ fn build_library_uncached(rows: &Rows) -> Arc<PrefabLibrary> {
         king_b: conv("king_statue_b", &m.king_b),
         apostle: conv("apostle_statue", &m.apostle),
         evangelist: conv("evangelist_symbol", &m.evangelist),
-        chimera_stryx: conv("chimera_stryx", &m.chimera_stryx),
-        chimera_gargoyle: conv("chimera_gargoyle", &m.chimera_gargoyle),
+        chimera_stryx: conv("chimera_stryx", &clean_stryx),
+        chimera_gargoyle: conv("chimera_gargoyle", &clean_gargoyle),
         organ: conv("cavaille_coll_organ", &m.organ),
         choir_stall: conv("choir_stall", &m.choir_stall),
         high_altar_pieta: conv("high_altar_pieta", &m.high_altar_pieta),
         chandelier: conv("chandelier", &m.chandelier),
         votive_stand: conv("votive_stand", &m.votive_stand),
+        charlemagne: conv("charlemagne_statue", &m.charlemagne),
+        pulpit: conv("lacordaire_pulpit", &m.pulpit),
+        crossing_altar: conv("touret_crossing_altar", &m.crossing_altar),
+        vierge_du_pilier: conv("vierge_du_pilier", &m.vierge_du_pilier),
+        st_denis: conv("st_denis_statue", &m.st_denis),
+        royal_statue: conv("royal_statue", &m.royal_statue),
     })
 }
 
@@ -234,6 +455,10 @@ pub struct SculptureManifest {
     pub high_altar: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
     pub chandeliers: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
     pub votives: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub pulpit: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub crossing_altar: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub pillar_statues: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub charlemagne: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
 }
 
 impl SculptureManifest {
@@ -248,7 +473,11 @@ impl SculptureManifest {
                 + self.choir_stalls.len()
                 + self.high_altar.len()
                 + self.chandeliers.len()
-                + self.votives.len(),
+                + self.votives.len()
+                + self.pulpit.len()
+                + self.crossing_altar.len()
+                + self.pillar_statues.len()
+                + self.charlemagne.len(),
         );
         out.extend(self.portal_tympana.iter().cloned());
         out.extend(self.gallery_of_kings.iter().cloned());
@@ -259,6 +488,10 @@ impl SculptureManifest {
         out.extend(self.high_altar.iter().cloned());
         out.extend(self.chandeliers.iter().cloned());
         out.extend(self.votives.iter().cloned());
+        out.extend(self.pulpit.iter().cloned());
+        out.extend(self.crossing_altar.iter().cloned());
+        out.extend(self.pillar_statues.iter().cloned());
+        out.extend(self.charlemagne.iter().cloned());
         out
     }
 }
@@ -302,33 +535,49 @@ pub fn manifest(rows: &Rows) -> SculptureManifest {
     // 3. `16` verdigris-copper *fleche* apostles & evangelists along the 4 diagonal ridges.
     let fleche_apostles = crate::fleche::apostle_placements(&lib);
 
-    // 4. `12` Chimera Gallery gargoyles & Stryx perched on the western balustrade (`x < 18`,
-    // `z = 946`, leaving the `x in [18, 82)` sky-bridge walkway unobstructed).
-    let chimera_ys = [-320, -240, -160, -104, -52, 0, 52, 104, 160, 240, 310, 360];
-    let chimeras = chimera_ys
+    // 4. `14` *Galerie des Chimeres* statues perched on stepped foliate stone pedestals.
+    let mut chimeras: Vec<(Arc<Prefab>, VoxelCoord, Rot)> = CHIMERA_WEST_YS
         .into_iter()
         .enumerate()
         .map(|(i, y)| {
             if i % 2 == 0 {
                 (
                     Arc::clone(&lib.chimera_stryx),
-                    VoxelCoord([-4, y - 8, CHIMERA_GALLERY_Z + 26]),
+                    VoxelCoord([-4, y - 8, CHIMERA_PEDESTAL_TOP_Z]),
                     Rot::IDENTITY,
                 )
             } else {
                 (
                     Arc::clone(&lib.chimera_gargoyle),
-                    VoxelCoord([-8, y - 7, CHIMERA_GALLERY_Z + 26]),
+                    VoxelCoord([-8, y - 7, CHIMERA_PEDESTAL_TOP_Z]),
                     Rot::IDENTITY,
                 )
             }
         })
         .collect();
+    chimeras.push((
+        Arc::clone(&lib.chimera_stryx),
+        VoxelCoord([83, CHIMERA_EAST_OVERLOOK_YS[0] - 8, CHIMERA_PEDESTAL_TOP_Z]),
+        rot_180(),
+    ));
+    chimeras.push((
+        Arc::clone(&lib.chimera_gargoyle),
+        VoxelCoord([82, CHIMERA_EAST_OVERLOOK_YS[1] - 7, CHIMERA_PEDESTAL_TOP_Z]),
+        rot_180(),
+    ));
 
-    // 5. Liturgical furnishings (Cavaille-Coll organ, 10 choir stalls, high altar Pieta,
-    // 12 candlelit chandeliers, 6 sanctuary votive stands).
-    let (organ, choir_stalls, high_altar, chandeliers, votives) =
-        crate::furnishings::furnishing_placements(&lib);
+    // 5. Liturgical furnishings + 6. Rochet's 1878 bronze Charlemagne equestrian monument.
+    let f = crate::furnishings::furnishing_placements(&lib);
+    let charlemagne_sz = lib.charlemagne.size();
+    let charlemagne = vec![(
+        Arc::clone(&lib.charlemagne),
+        VoxelCoord([
+            CHARLEMAGNE_PEDESTAL_CENTER[0] - (charlemagne_sz[0] as i32) / 2,
+            CHARLEMAGNE_PEDESTAL_CENTER[1] - (charlemagne_sz[1] as i32) / 2,
+            CHARLEMAGNE_PEDESTAL_TOP_Z,
+        ]),
+        Rot::IDENTITY,
+    )];
 
     SculptureManifest {
         library: lib,
@@ -336,10 +585,14 @@ pub fn manifest(rows: &Rows) -> SculptureManifest {
         gallery_of_kings,
         fleche_apostles,
         chimeras,
-        organ,
-        choir_stalls,
-        high_altar,
-        chandeliers,
-        votives,
+        organ: f.organ,
+        choir_stalls: f.choir_stalls,
+        high_altar: f.high_altar,
+        chandeliers: f.chandeliers,
+        votives: f.votives,
+        pulpit: f.pulpit,
+        crossing_altar: f.crossing_altar,
+        pillar_statues: f.pillar_statues,
+        charlemagne,
     }
 }
