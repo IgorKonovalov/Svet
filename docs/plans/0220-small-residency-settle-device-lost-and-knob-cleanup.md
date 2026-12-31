@@ -106,9 +106,9 @@ Readings log: [`docs/plans/logs/0220.md`](logs/0220.md).
 
 ### Close triggers
 
-- **Public API changed:** `svet_render::{DeviceFault, DeviceHealth}` added; `RenderSettings::mark_colors` moved to app layer; `LightHooks` and `LightStoreMut::set_light_hooks` gated behind `feature = "test-support"` (with 4 expired fields removed)
-- **Budget readings:** `scripts/budgets.json` lowered (`-1` `RenderSettings` row, `-8..12` `flythrough` flags); `--residency 2,2 --settled-start` lavapipe settle wall time in `docs/plans/logs/0220.md`
-- **Tip check:** pending
+- **Public API changed:** `svet_render::{DeviceFault, DeviceHealth}` and `svet_render::debug::{try_read_buffer, try_read_rgba8}` added; `RenderSettings::mark_colors` moved to app layer; `LightHooks` and `LightStoreMut::set_light_hooks` gated behind `feature = "test-support"` (with 4 expired fields removed)
+- **Budget readings:** `scripts/budgets.json` lowered (`render settings rows` `60/72`, `-1` row; `flythrough flags` `142/153`, `-11` flags); `--residency 2,2 --settled-start` (`14.855 s` release wall, `152 ms` settle) and `--residency 3,4 --near 2 --settled-start` (`14,980 ms` frame-0 wall, `146 ms` settle) lavapipe readings in `docs/plans/logs/0220.md`
+- **Tip check:** exit 0 at `70b1f0f8c`
 - **Outstanding `human` phases:** none
 
 ## Followups
