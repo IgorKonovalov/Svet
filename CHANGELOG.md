@@ -5,6 +5,19 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [0.105.2] - 2026-12-31
+
+Patch release fixing Windows DX12 (DXC/WARP) `hit` and `froxel scatter` pipeline compilation
+(all 5/5 CI jobs green on Windows DX12, macOS Metal, and Linux lavapipe):
+
+- **Fixed (`svet-render`):** hoisted `svw_host_leaf_mat` out of `svw_march_brick`'s 3-deep DDA
+  loop (returning `hit` max loop depth to 3), merged the duplicate `kinds == 4u` vine sway
+  branch and packed `SvRawHit` from 15 fields to 6, added runtime uniform loop bounds in
+  `subvoxel_walk.wgsl` and `mirror.wgsl::subvoxel_host_voxel` to prevent DXC unrolling,
+  hoisted `arrayLength(&subvoxel_data)` once per ray, and deduplicated `froxel_scatter` call
+  sites in `froxel.wgsl` (`froxel_temporal_blend` `4 -> 1`, `froxel_filter_glass` `3 -> 1`,
+  `froxel_far_sun_vis` `2 -> 1`), all bit-identical.
+
 ## [0.105.1] - 2026-12-31
 
 Patch release fixing `hit` compute pipeline compilation on macOS Metal and Windows DX12:
