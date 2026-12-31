@@ -116,7 +116,7 @@ pub fn architectural_emission_scales(sun_z: f32) -> (f32, f32) {
 
 - **Public API changed:** 2 appended material rows (`nd-uplight-amber`, `nd-facade-flood`) in `notre_dame::ROW_NAMES` / `Rows`
 - **Budget readings:** `docs/nfr.md` §2 (`Floor` & `Rich` 1080p settled `gpu` p50 across `parvis`, `nave` `14:00`/`20:30` & `east-apse`), §3 (`r_full = 32` VRAM/RAM), §5 (`--path notre-dame` flight sync p99) and §7 (warm startup) on RTX 3080 Laptop + Ryzen 9 5900HS
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `4fa6b0fef` (`7/7` sole tests, `24/24` cheap steps, `cargo doc -D warnings`; ready for Phase 4 `human`)
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups
