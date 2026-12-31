@@ -5,6 +5,17 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [0.105.1] - 2026-12-31
+
+Patch release fixing `hit` compute pipeline compilation on macOS Metal and Windows DX12:
+
+- **Fixed (`svet-render`):** deduplicated WGSL call sites in `subvoxel_walk.wgsl`
+  (`svw_host_leaf_mat` 6-step loop and post-loop hit finalization in `svw_march`),
+  `mirror.wgsl` (`subvoxel_host_voxel` single loop), `hit.wgsl` (single `gradient27_normal`
+  call on sub-voxel hits), and `store_read.wgsl` (`store_sky_fallback` cardinal loop), cutting
+  `hit` inlined brick-pool switches from `201 -> 141` (`svw_march` `66 -> 9`) and fixing
+  `v0.105.0`'s Metal `CompilerError` and DX12 compilation OOM with bit-identical output.
+
 ## [0.105.0] - 2026-12-31
 
 Everything merged since 0.104.0, one entry for the release: measured WGSL `f16` / hot-path

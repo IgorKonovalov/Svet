@@ -37,7 +37,7 @@ default-members = [
 [workspace.package]
 # Single source of truth for the engine version. Member crates inherit it via
 # `version.workspace = true`; bumped at a release tag, with the changelog entry.
-version = "0.105.0"
+version = "0.105.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/IgorKonovalov/Svet"
@@ -115,19 +115,19 @@ toml = { version = "1.1.8", default-features = false, features = ["std", "parse"
 # Engine crates other engine crates depend on. Versions track [workspace.package].version above;
 # bump all together. Unpublished `svet-dst` carries no version so Cargo strips it from packaged
 # dev-dependencies (ADR-0145).
-svet-app = { path = "crates/svet-app", version = "0.105.0" }
-svet-assets = { path = "crates/svet-assets", version = "0.105.0" }
-svet-audio = { path = "crates/svet-audio", version = "0.105.0" }
+svet-app = { path = "crates/svet-app", version = "0.105.1" }
+svet-assets = { path = "crates/svet-assets", version = "0.105.1" }
+svet-audio = { path = "crates/svet-audio", version = "0.105.1" }
 svet-dst = { path = "crates/svet-dst" }
-svet-entity = { path = "crates/svet-entity", version = "0.105.0" }
-svet-net = { path = "crates/svet-net", version = "0.105.0" }
-svet-physics = { path = "crates/svet-physics", version = "0.105.0" }
-svet-render = { path = "crates/svet-render", version = "0.105.0" }
-svet-runtime = { path = "crates/svet-runtime", version = "0.105.0" }
-svet-sim = { path = "crates/svet-sim", version = "0.105.0" }
+svet-entity = { path = "crates/svet-entity", version = "0.105.1" }
+svet-net = { path = "crates/svet-net", version = "0.105.1" }
+svet-physics = { path = "crates/svet-physics", version = "0.105.1" }
+svet-render = { path = "crates/svet-render", version = "0.105.1" }
+svet-runtime = { path = "crates/svet-runtime", version = "0.105.1" }
+svet-sim = { path = "crates/svet-sim", version = "0.105.1" }
 # Without its default `host` feature, so a guest takes only the bindings (`guest`).
-svet-script-wasm = { path = "crates/svet-script-wasm", version = "0.105.0", default-features = false }
-svet-world = { path = "crates/svet-world", version = "0.105.0" }
+svet-script-wasm = { path = "crates/svet-script-wasm", version = "0.105.1", default-features = false }
+svet-world = { path = "crates/svet-world", version = "0.105.1" }
 # The Windows readers of the tester's system report and the fly-through's peak memory: the OS
 # version, the processor and memory facts, the registry and the process's memory counters. A
 # Windows-only dependency, at the version the lockfile already carries.

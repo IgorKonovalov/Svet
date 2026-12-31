@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "atoll"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "atoll",
  "flora",
@@ -222,7 +222,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "bench-guest"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-net",
  "svet-script-wasm",
@@ -364,7 +364,7 @@ checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
 
 [[package]]
 name = "castle"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "profiling",
  "svet-assets",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "chatty-guest"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-net",
  "svet-script-wasm",
@@ -931,7 +931,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "echo-guest"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-net",
  "svet-script-wasm",
@@ -1176,14 +1176,14 @@ dependencies = [
 
 [[package]]
 name = "flora"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-world",
 ]
 
 [[package]]
 name = "flythrough"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "atoll",
  "castle",
@@ -1223,7 +1223,7 @@ dependencies = [
 
 [[package]]
 name = "flythrough-logic"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-net",
  "svet-script-wasm",
@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "greedy-guest"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-net",
  "svet-script-wasm",
@@ -1585,7 +1585,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
 name = "hog-guest"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-net",
  "svet-script-wasm",
@@ -2147,7 +2147,7 @@ dependencies = [
 
 [[package]]
 name = "nepal"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "flora",
  "nepal",
@@ -2186,7 +2186,7 @@ dependencies = [
 
 [[package]]
 name = "notre-dame"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "flora",
  "svet-assets",
@@ -2869,7 +2869,7 @@ dependencies = [
 
 [[package]]
 name = "probe-guest"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "getrandom 0.4.3",
  "svet-net",
@@ -3124,7 +3124,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "ruins"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "flora",
  "png",
@@ -3425,7 +3425,7 @@ dependencies = [
 
 [[package]]
 name = "spin-guest"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-net",
  "svet-script-wasm",
@@ -3454,7 +3454,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "svet"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-app",
  "svet-assets",
@@ -3471,7 +3471,7 @@ dependencies = [
 
 [[package]]
 name = "svet-app"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "log",
  "pollster",
@@ -3483,7 +3483,7 @@ dependencies = [
 
 [[package]]
 name = "svet-assets"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-entity",
  "svet-world",
@@ -3491,7 +3491,7 @@ dependencies = [
 
 [[package]]
 name = "svet-audio"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "cpal",
  "criterion",
@@ -3502,7 +3502,7 @@ dependencies = [
 
 [[package]]
 name = "svet-dst"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-assets",
  "svet-audio",
@@ -3514,7 +3514,7 @@ dependencies = [
 
 [[package]]
 name = "svet-editor"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -3531,14 +3531,14 @@ dependencies = [
 
 [[package]]
 name = "svet-entity"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-world",
 ]
 
 [[package]]
 name = "svet-net"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "criterion",
  "svet-net",
@@ -3547,7 +3547,7 @@ dependencies = [
 
 [[package]]
 name = "svet-physics"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "criterion",
  "svet-audio",
@@ -3559,7 +3559,7 @@ dependencies = [
 
 [[package]]
 name = "svet-render"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "bytemuck",
  "criterion",
@@ -3579,7 +3579,7 @@ dependencies = [
 
 [[package]]
 name = "svet-runtime"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "profiling",
  "puffin",
@@ -3590,7 +3590,7 @@ dependencies = [
 
 [[package]]
 name = "svet-script-wasm"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "bytes",
  "criterion",
@@ -3605,7 +3605,7 @@ dependencies = [
 
 [[package]]
 name = "svet-sim"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "criterion",
  "svet-world",
@@ -3613,7 +3613,7 @@ dependencies = [
 
 [[package]]
 name = "svet-tester"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "crc32fast",
  "env_logger",
@@ -3627,7 +3627,7 @@ dependencies = [
 
 [[package]]
 name = "svet-world"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "criterion",
  "svet-world",
@@ -3683,7 +3683,7 @@ dependencies = [
 
 [[package]]
 name = "terrain"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "png",
  "svet-world",
@@ -3755,7 +3755,7 @@ dependencies = [
 
 [[package]]
 name = "timer-guest"
-version = "0.105.0"
+version = "0.105.1"
 dependencies = [
  "svet-net",
  "svet-script-wasm",
