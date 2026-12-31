@@ -101,6 +101,7 @@ pub fn nave_marble_floor_at(x: i32, tdy: i32, rows: &Rows) -> MaterialId {
 
 - Phase 1 extracted `apps/notre-dame/src/sanctuary.rs` and `apps/notre-dame/src/tribunes.rs` (re-exported via `bays.rs` and `lib.rs`) so every `apps/notre-dame/src/*.rs` file stays `<= 894 <= 950` lines, and bumped the `234 -> 236` material-row ceiling and `1T == 4T` determinism pin in `tests/cpu/{sculptures,determinism}.rs` so `lane.sh phase` passes cleanly per phase.
 - Phase 2 placed the Organ Tribune Loft, portal *tambours*, stepped Crossing Sanctuary platform and 14th-century Choir Screen inside `sanctuary.rs` (re-exported by `bays.rs`), and updated `tests/cpu/{walk,determinism}.rs` in Phase 2 so `scripts/lane.sh phase` stays green before Phase 3's expanded walkability, early-out and path-clearance verification.
+- Phase 3 widened the floor-elevation probe in `apps/flythrough/tests/gpu_notre_dame.rs` (`p[2].abs() <= 2.5` -> `(-2.5..=19.5).contains(&p[2])`, keeping all pixel-count and RGB ratio bars unchanged) so `south_rose_rgb_projection_and_north_rose_cobalt_bleed` reads South Rose RGB projection across the new `z = 0..18` stepped Crossing Sanctuary marble platform (`4/4` `gpu_notre_dame` tests green on lavapipe).
 
 ### Close triggers
 

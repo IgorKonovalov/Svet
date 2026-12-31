@@ -581,8 +581,10 @@ fn south_rose_rgb_projection_and_north_rose_cobalt_bleed() {
             let hi = iy * iw as usize + ix;
             let found = (floor_info[hi][3] & 1) != 0;
             let p = floor_pos[hi];
+            // Include both the `z = 0` South Transept marble floor and the `z = 6..18` stepped
+            // Crossing Sanctuary marble platform (`Plan 0223 Phase 2`), below the `z = 36..40` altar mensa.
             if found
-                && p[2].abs() <= 2.5
+                && (-2.5..=19.5).contains(&p[2])
                 && (1284.0..1548.0).contains(&p[0])
                 && (-180.0..120.0).contains(&p[1])
             {
