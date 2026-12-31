@@ -343,47 +343,34 @@ fn mirror_solid_at(v: vec3<i32>) -> bool {
 // and upward up to `12` voxels (long hanging vines beneath overhangs).
 fn subvoxel_host_voxel(p: vec3<f32>) -> vec3<i32> {
     let base = vec3<i32>(floor(p));
-    if (mirror_solid_at(base)) {
-        return base;
-    }
-    let down1 = vec3<i32>(base.x, base.y, base.z - 1);
-    if (mirror_solid_at(down1)) {
-        return down1;
-    }
-    let up1 = vec3<i32>(base.x, base.y, base.z + 1);
-    if (mirror_solid_at(up1)) {
-        return up1;
-    }
-    let xm = vec3<i32>(base.x - 1, base.y, base.z);
-    if (mirror_solid_at(xm)) {
-        return xm;
-    }
-    let xp = vec3<i32>(base.x + 1, base.y, base.z);
-    if (mirror_solid_at(xp)) {
-        return xp;
-    }
-    let ym = vec3<i32>(base.x, base.y - 1, base.z);
-    if (mirror_solid_at(ym)) {
-        return ym;
-    }
-    let yp = vec3<i32>(base.x, base.y + 1, base.z);
-    if (mirror_solid_at(yp)) {
-        return yp;
-    }
     let max_d = i32(SUBVOXEL_MAX_BLADE_VOX) + 1;
-    for (var dz = 2; dz <= max_d; dz++) {
-        let v = vec3<i32>(base.x, base.y, base.z - dz);
+    let down_end = 7 + max(max_d - 1, 0);
+    let total = down_end + 11;
+    for (var k = 0; k < total; k++) {
+        var off = vec3<i32>(0);
+        if (k == 1) {
+            off = vec3<i32>(0, 0, -1);
+        } else if (k == 2) {
+            off = vec3<i32>(0, 0, 1);
+        } else if (k == 3) {
+            off = vec3<i32>(-1, 0, 0);
+        } else if (k == 4) {
+            off = vec3<i32>(1, 0, 0);
+        } else if (k == 5) {
+            off = vec3<i32>(0, -1, 0);
+        } else if (k == 6) {
+            off = vec3<i32>(0, 1, 0);
+        } else if (k >= 7 && k < down_end) {
+            off = vec3<i32>(0, 0, -(k - 5));
+        } else if (k >= down_end) {
+            off = vec3<i32>(0, 0, k - down_end + 2);
+        }
+        let v = base + off;
         if (mirror_solid_at(v)) {
             return v;
         }
     }
-    for (var uz = 2; uz <= 12; uz++) {
-        let v = vec3<i32>(base.x, base.y, base.z + uz);
-        if (mirror_solid_at(v)) {
-            return v;
-        }
-    }
-    return down1;
+    return vec3<i32>(base.x, base.y, base.z - 1);
 }
 
 // The 26-lookup central-difference fallback used when masks/skips are disabled or a touched

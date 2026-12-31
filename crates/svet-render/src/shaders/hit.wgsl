@@ -859,23 +859,19 @@ fn main(
         }
         info = entity_info(e);
     } else if (sh.found) {
+        let is_grass = sh.variant < 12u;
+        let sv_axis = select(sh.axis, 2, is_grass);
+        let n_host = gradient27_normal(
+            Hit(true, sh.host_vox, sv_axis, sh.t, sh.host_mat),
+            select(sh.n, vec3<f32>(0.0, 0.0, 1.0), is_grass),
+        );
+        let blend = select(select(0.55, 0.30, sh.variant >= 14u), 0.80, is_grass);
+        let mixed = mix(sh.n, n_host, blend);
         var n_sv = sh.n;
-        var sv_axis = 2;
-        if (sh.variant < 12u) {
-            let n_host = gradient27_normal(
-                Hit(true, sh.host_vox, 2, sh.t, sh.host_mat),
-                vec3<f32>(0.0, 0.0, 1.0),
-            );
-            n_sv = normalize(mix(sh.n, n_host, 0.80));
-        } else {
-            sv_axis = sh.axis;
-            let n_host = gradient27_normal(
-                Hit(true, sh.host_vox, sh.axis, sh.t, sh.host_mat),
-                sh.n,
-            );
-            let blend = select(0.55, 0.30, sh.variant >= 14u);
-            let mixed = mix(sh.n, n_host, blend);
-            n_sv = select(sh.n, normalize(mixed), dot(mixed, mixed) > 1e-4);
+        if (is_grass) {
+            n_sv = normalize(mixed);
+        } else if (dot(mixed, mixed) > 1e-4) {
+            n_sv = normalize(mixed);
         }
         let flags = HIT_FOUND
             | (u32(sv_axis + 1) << HIT_AXIS_SHIFT)

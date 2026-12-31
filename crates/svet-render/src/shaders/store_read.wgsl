@@ -389,14 +389,25 @@ fn store_sky_fallback(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, n:
     if (out.y > 0.0 && out.x > 0.0) {
         let q = p + n * (f32(COLUMN_CELL) + 0.5);
         if (!above_column(q)) {
-            var enclosed = false;
-            if (n.z >= 0.5) {
-                enclosed = !above_column(q + vec3<f32>(48.0, 0.0, 0.0))
-                    && !above_column(q - vec3<f32>(48.0, 0.0, 0.0))
-                    && !above_column(q + vec3<f32>(0.0, 48.0, 0.0))
-                    && !above_column(q - vec3<f32>(0.0, 48.0, 0.0));
-            } else {
-                enclosed = !above_column(q + n * 16.0);
+            var enclosed = true;
+            let n_probes = select(1, 4, n.z >= 0.5);
+            for (var k = 0; k < n_probes; k++) {
+                var off = n * 16.0;
+                if (n.z >= 0.5) {
+                    if (k == 0) {
+                        off = vec3<f32>(48.0, 0.0, 0.0);
+                    } else if (k == 1) {
+                        off = vec3<f32>(-48.0, 0.0, 0.0);
+                    } else if (k == 2) {
+                        off = vec3<f32>(0.0, 48.0, 0.0);
+                    } else {
+                        off = vec3<f32>(0.0, -48.0, 0.0);
+                    }
+                }
+                if (above_column(q + off)) {
+                    enclosed = false;
+                    break;
+                }
             }
             if (enclosed) {
                 out.x = 0.0;
