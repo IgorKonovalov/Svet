@@ -62,6 +62,13 @@ pub fn engaged_colonnettes_at(x: i32, a: i32, z: i32, pad: i32, rows: &Rows) -> 
                     return Some(rows.trim);
                 }
             }
+            if pad == 0
+                && (z == 238 || z == 376)
+                && a >= MAIN_ARCADE_A_LO + 4
+                && (3..=4).contains(&dx.abs())
+            {
+                return Some(rows.uplight_amber);
+            }
             return Some(AIR);
         }
     }

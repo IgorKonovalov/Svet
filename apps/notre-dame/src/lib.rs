@@ -433,7 +433,44 @@ const _: () = assert!(BRICK_EDGE == 8, "bricks are 8 x 8 x 8");
 
 impl WorldSource for NotreDameSource {
     fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<svet_world::MacroSurface> {
-        Some(site_column(xy[0], xy[1]).macro_surface(xy[0], xy[1], &self.rows))
+        let [x, y] = xy;
+        let x_hi = plan::WEST_MASSIF_END_X - 8;
+        if (plan::WEST_OUTER_X..x_hi).contains(&x) {
+            let tower_y = if (plan::SOUTH_TOWER_Y_LO..-132).contains(&y) {
+                Some((plan::SOUTH_TOWER_Y_LO, -132))
+            } else if (132..plan::NORTH_TOWER_Y_HI).contains(&y) {
+                Some((132, plan::NORTH_TOWER_Y_HI))
+            } else {
+                None
+            };
+            if let Some((y_lo, y_hi)) = tower_y {
+                let dx_we = (x - plan::WEST_OUTER_X).min((x_hi - 1) - x);
+                let dy_sn = (y - y_lo).min((y_hi - 1) - y);
+                let y_mid = (y_lo + y_hi) / 2;
+                let half_y = (y_hi - y_lo) / 2 - 20;
+                let hy_l = (half_y / 2 - 10).max(20);
+                let hx_l = (x_hi / 2 - 20) / 2 - 10;
+                let in_we_louver = dx_we < facade::BELFRY_SPLAY_DEPTH
+                    && dy_sn >= 24
+                    && ((y - y_mid).abs() - half_y / 2).abs() < hy_l - 4;
+                let in_sn_louver = dy_sn < facade::BELFRY_SPLAY_DEPTH
+                    && dx_we >= 24
+                    && ((x - x_hi / 2).abs() - (x_hi / 2 - 20) / 2).abs() < hx_l - 4;
+                if in_we_louver || in_sn_louver {
+                    return Some(svet_world::MacroSurface {
+                        solid_z: 1296,
+                        material: self.rows.slate,
+                        liquid: None,
+                    });
+                }
+                return Some(svet_world::MacroSurface {
+                    solid_z: plan::TOWER_TOP_Z,
+                    material: self.rows.ashlar,
+                    liquid: None,
+                });
+            }
+        }
+        Some(site_column(x, y).macro_surface(x, y, &self.rows))
     }
 
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {

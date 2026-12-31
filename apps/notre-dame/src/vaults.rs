@@ -12,8 +12,8 @@ use crate::Rows;
 use crate::piers::{APSE_MAIN_PIERS, arcade_span_at_x};
 use crate::plan::{
     APSE_CX, APSE_CY, CHOIR_END_X, CROSSING_END_X, CROSSING_MID_X, CROSSING_START_X,
-    GROUND_STORY_TOP_Z, MAIN_ARCADE_A_HI, MAIN_ARCADE_A_LO, TRANSEPT_INNER_Y, VAULT_CROWN_Z,
-    WEST_INNER_X, WEST_MASSIF_END_X,
+    GROUND_STORY_TOP_Z, MAIN_ARCADE_A_HI, MAIN_ARCADE_A_LO, PIER_XS, TRANSEPT_INNER_Y,
+    VAULT_CROWN_Z, WEST_INNER_X, WEST_MASSIF_END_X,
 };
 use crate::tribunes::{
     apse_tribune_and_clerestory_at, engaged_colonnettes_at, straight_tribune_and_clerestory_at,
@@ -218,6 +218,77 @@ fn apse_high_vault_surface(x: i32, y: i32, two_r: i32) -> Option<(i32, bool, Bos
     ))
 }
 
+/// Shielded `2050 K` (`nd-uplight-amber`) interior architectural luminaire pucks (`2 x 2`
+/// voxels spaced `28–36` voxels behind stone lips, `pad == 0` only, `Plan 0224 Phase 3`):
+/// pier colonnette collars (`z = 238, 376, 487`), tribune sills behind the `garde-corps`
+/// (`z = 241`), and high clerestory sills (`z = 433 / 459`) washing the `33 m` vaults.
+#[inline]
+fn interior_uplight_at(
+    x: i32,
+    y: i32,
+    a: i32,
+    two_r: i32,
+    z: i32,
+    rows: &Rows,
+) -> Option<MaterialId> {
+    if z == 487 && (242..246).contains(&a) {
+        for &px in &PIER_XS {
+            if (3..=4).contains(&(x - px).abs()) {
+                return Some(rows.uplight_amber);
+            }
+        }
+    }
+    if (WEST_MASSIF_END_X..CHOIR_END_X).contains(&x)
+        && !(CROSSING_START_X..CROSSING_END_X).contains(&x)
+        && let Some((s0, s1)) = arcade_span_at_x(x)
+    {
+        let bay_len = s1 - s0;
+        let u_signed = x - (s0 + s1) / 2;
+        let is_crossing_adj = s1 == CROSSING_START_X || s0 == CROSSING_END_X;
+        let sill_z = if is_crossing_adj { 454 } else { 428 };
+        if z == 241 && (272..276).contains(&a) {
+            let on_puck = if bay_len >= 130 {
+                (-35..=-34).contains(&u_signed)
+                    || (-1..=0).contains(&u_signed)
+                    || (34..=35).contains(&u_signed)
+            } else {
+                (-20..=-19).contains(&u_signed) || (19..=20).contains(&u_signed)
+            };
+            if on_puck {
+                return Some(rows.uplight_amber);
+            }
+        }
+        if z == sill_z + 5 && (244..246).contains(&a) {
+            let on_puck = if bay_len >= 130 {
+                (-26..=-25).contains(&u_signed)
+                    || (-1..=0).contains(&u_signed)
+                    || (25..=26).contains(&u_signed)
+            } else {
+                (-16..=-15).contains(&u_signed) || (15..=16).contains(&u_signed)
+            };
+            if on_puck {
+                return Some(rows.uplight_amber);
+            }
+        }
+    }
+    if x >= APSE_CX
+        && ((z == 241 && (272..276).contains(&two_r)) || (z == 445 && (248..252).contains(&two_r)))
+        && (x + y).rem_euclid(28) < 2
+    {
+        let two_x = 2 * x;
+        let two_y = 2 * y;
+        let near_pier = APSE_MAIN_PIERS.iter().any(|p| {
+            let dx = two_x - p[0];
+            let dy = two_y - p[1];
+            dx * dx + dy * dy <= 30 * 30
+        });
+        if !near_pier {
+            return Some(rows.uplight_amber);
+        }
+    }
+    None
+}
+
 /// Evaluates 3-shaft engaged pier colonnettes, vaulted tribune galleries (`z in [236, 428)`),
 /// high clerestory walls + bar tracery (`z in [428, 676)`), and the unbroken `33.0 m` (`z = 660`)
 /// sexpartite rib vaults with gilded keystone bosses.
@@ -235,6 +306,12 @@ pub fn upper_vessel_and_vaults_at(
     }
     let a = tdy.abs();
     let p2 = 2 * pad;
+
+    if pad == 0
+        && let Some(m) = interior_uplight_at(x, y, a, two_r, z, rows)
+    {
+        return Some(m);
+    }
 
     // 1. Continuous 3-shaft engaged colonnette bundles (`z = 236..=486`) + Crossing pier backs:
     if z <= 486 + pad

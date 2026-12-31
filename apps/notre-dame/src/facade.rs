@@ -106,6 +106,9 @@ fn tower_rose_blind_arch_at(
             });
         }
         if z < 372 + pad {
+            if pad == 0 && z == 371 && (5..=6).contains(&x) && y.rem_euclid(28) < 2 {
+                return Some(rows.facade_flood);
+            }
             return Some(rows.trim);
         }
         return Some(if pad > 0 { rows.ashlar } else { AIR });
@@ -181,6 +184,14 @@ fn west_rose_story_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<M
     }
 
     if z < 364 {
+        if pad == 0
+            && z == 339
+            && (-124..124).contains(&y)
+            && (8..=9).contains(&x)
+            && y.rem_euclid(28) < 2
+        {
+            return Some(rows.facade_flood);
+        }
         if !(340..359).contains(&z) {
             if x < 8 + pad || x >= 16 - pad {
                 return Some(rows.trim);
@@ -267,6 +278,9 @@ fn tower_grande_galerie_bay_at(
         return tower_middle_chamber_at(x, y, z, pad, rows);
     }
     if z < 668 + pad {
+        if pad == 0 && z == 667 && (3..=4).contains(&x) && y.rem_euclid(28) < 2 {
+            return Some(rows.facade_flood);
+        }
         return Some(if z >= 662 || x < 8 {
             rows.trim
         } else {
@@ -389,11 +403,27 @@ fn west_upper_buttresses_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Op
     let buttresses = [(-384, -340), (-156, -132), (132, 158), (372, 416)];
     for (blo, bhi) in buttresses {
         if (blo - pad..bhi + pad).contains(&y) {
+            let b_mid = (blo + bhi) / 2;
+            let bu = (y - b_mid).abs();
+            // Projecting `x = -10..-9` buttress-cheek & top-cap `2200 K` Parisian floodlight
+            // pucks (`pad == 0`) sitting strictly in front of the `x = 0` West Facade plane so
+            // grazing upward/lateral rays illuminate portals, West Rose, Grande Galerie & towers.
+            if pad == 0 && (-10..=-9).contains(&x) {
+                if z == 915 && bu <= 1 {
+                    return Some(rows.facade_flood);
+                }
+                let on_bay_cheek = (y == blo && blo > -384) || (y == bhi - 1 && bhi < 416);
+                if on_bay_cheek
+                    && ((260..=261).contains(&z)
+                        || (440..=441).contains(&z)
+                        || (680..=681).contains(&z))
+                {
+                    return Some(rows.facade_flood);
+                }
+            }
             if (332..342).contains(&z) || (646..656).contains(&z) || z >= 910 {
                 return Some(rows.trim);
             }
-            let b_mid = (blo + bhi) / 2;
-            let bu = (y - b_mid).abs();
             if pad == 0
                 && blo.abs() < 200
                 && (368..418).contains(&z)
@@ -434,6 +464,9 @@ fn galerie_des_rois_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<
     }
     let niche = (y - SOUTH_TOWER_Y_LO).rem_euclid(28);
     let nu = (niche - 14).abs();
+    if pad == 0 && z == 241 && (3..=4).contains(&x) && (13..=14).contains(&niche) {
+        return Some(rows.facade_flood);
+    }
     if x < 12 && (242..326).contains(&z) {
         if !(3..25).contains(&niche) {
             return Some(if pad == 0 && (298..301).contains(&z) {
@@ -478,6 +511,13 @@ fn grande_galerie_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Ma
             return None;
         }
         if !(668 + pad..876 - pad).contains(&z) {
+            if pad == 0
+                && z == 667
+                && (9..=10).contains(&x)
+                && (15..=16).contains(&(y + 132).rem_euclid(33))
+            {
+                return Some(rows.facade_flood);
+            }
             return Some(rows.trim);
         }
         let col_u = (y + 132).rem_euclid(33);

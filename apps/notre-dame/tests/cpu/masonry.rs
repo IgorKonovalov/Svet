@@ -1361,3 +1361,139 @@ fn phase2_organ_loft_tambours_sanctuary_choir_screen_and_grilles_match_masked_ch
         }
     }
 }
+
+/// Plan 0224 Phase 3 QA field-test fixes (`BUG-0019`, Square Jean-XXIII tree/prow audit,
+/// and `chunk == column == halo` parity across recessed luminaire chunks).
+#[test]
+fn qa_trees_stand_on_dry_land_prow_is_open_seine_and_far_west_towers_keep_dark_belfry_louvers() {
+    use notre_dame::{
+        QUAY_PARAPET_Z, SEINE_WATER_Z,
+        island::{GroundKind, park_and_quay_tree_placements, site_column},
+        landmarks::MEMORIAL_PROW_X,
+    };
+    use svet_world::WorldSource;
+
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. QA Fix B: 100 % of park & quay trees sit on dry land (`water_z == i32::MIN`, inside
+    // the stone quay parapets across their trunk base footprint).
+    let placements = park_and_quay_tree_placements(1, &rows);
+    assert_eq!(placements.len(), 31);
+    for (idx, (prefab, origin, rot)) in placements.iter().enumerate() {
+        let sz = rot.apply_size(prefab.size());
+        let cx = origin.0[0] + sz[0] as i32 / 2;
+        let cy = origin.0[1] + sz[1] as i32 / 2;
+        for dy in [-8, 0, 8] {
+            for dx in [-8, 0, 8] {
+                let col = site_column(cx + dx, cy + dy);
+                assert_eq!(
+                    col.water_z,
+                    i32::MIN,
+                    "tree #{idx} around ({cx}, {cy}) sits in Seine river at ({}, {})",
+                    cx + dx,
+                    cy + dy
+                );
+                assert_ne!(
+                    col.ground_kind,
+                    GroundKind::Quay,
+                    "tree #{idx} around ({cx}, {cy}) sits on quay parapet at ({}, {})",
+                    cx + dx,
+                    cy + dy
+                );
+                assert!(
+                    col.ground_z < QUAY_PARAPET_Z,
+                    "tree #{idx} around ({cx}, {cy}) exceeds land datum at ({}, {})",
+                    cx + dx,
+                    cy + dy
+                );
+            }
+        }
+    }
+
+    // 2. QA Fix C: columns directly off the eastern triangular prow tip of Square Jean-XXIII
+    // (`MEMORIAL_PROW_X = 4184`) are open Seine water with zero bridge attached to the prow.
+    for x in (MEMORIAL_PROW_X + 2..=4980).step_by(32) {
+        for y in (-120..=380).step_by(24) {
+            let col = site_column(x, y);
+            assert_eq!(
+                col.water_z, SEINE_WATER_Z,
+                "column ({x}, {y}) east of Memorial prow must be open Seine water"
+            );
+            assert!(
+                col.bridge_hi_z <= col.bridge_lo_z,
+                "spurious bridge span {:?}..{:?} attached off eastern prow at ({x}, {y})",
+                col.bridge_lo_z,
+                col.bridge_hi_z
+            );
+        }
+    }
+
+    // 3. QA Fix A (`BUG-0019`): distant `FarField` clip levels `L1..=L4` (`94.4 m..742 m`,
+    // covering `--shot east-apse` at `L3` and `--shot skyline` at `L4`) preserve dark twin
+    // `rows.slate` bell-chamber louvers + recessed splays on both East and West tower faces.
+    let mut coarse = Chunk::uniform(AIR);
+    let sample_clip = |level: u8, p: [i32; 3], buf: &mut Chunk| -> u16 {
+        let e = 1i32 << level;
+        let span = CHUNK_EDGE * e;
+        let cc = p.map(|v| v.div_euclid(span));
+        let fill = src.coarse_chunk(ClipCoord::new(level, cc), MipRule::AnySolid, buf);
+        let lx = p[0].div_euclid(e).rem_euclid(CHUNK_EDGE);
+        let ly = p[1].div_euclid(e).rem_euclid(CHUNK_EDGE);
+        let lz = p[2].div_euclid(e).rem_euclid(CHUNK_EDGE);
+        match fill {
+            ClipFill::Unsupported => panic!("coarse_chunk unsupported"),
+            ClipFill::Uniform(m) => m,
+            ClipFill::Cells => {
+                let slot = brick_slot([lx / 8, ly / 8, lz / 8]);
+                let vi = ((lx % 8) + 8 * (ly % 8) + 64 * (lz % 8)) as usize;
+                buf.brick(slot).get(vi)
+            }
+        }
+    };
+    for level in 1..=4u8 {
+        for lancet_y in [-311, -205, 211, 329] {
+            // East face (`x = 288`, seen from `--shot east-apse`) and West face (`x = 0`):
+            let east_outer = sample_clip(level, [288, lancet_y, 1120], &mut coarse);
+            let east_louver = sample_clip(level, [256, lancet_y, 1120], &mut coarse);
+            let west_louver = sample_clip(level, [24, lancet_y, 1120], &mut coarse);
+            assert_eq!(
+                east_louver, rows.slate,
+                "clip L{level} East tower belfry lost dark slate louvers at y={lancet_y}"
+            );
+            assert_eq!(
+                west_louver, rows.slate,
+                "clip L{level} West tower belfry lost dark slate louvers at y={lancet_y}"
+            );
+            if level >= 2 {
+                assert_eq!(
+                    east_outer, AIR,
+                    "clip L{level} East tower belfry outer face stayed flat solid stone at y={lancet_y}"
+                );
+            } else {
+                assert_eq!(east_outer, rows.slate);
+            }
+        }
+    }
+    let ms = src.macro_surface([12, 211], 32).expect("macro_surface");
+    assert_eq!(ms.material, rows.slate);
+
+    // 4. `chunk == column == halo` parity across Phase 3 interior uplight & exterior flood chunks:
+    for coord in [
+        ChunkCoord([-2, 0, -1]),
+        ChunkCoord([-1, -3, 6]),
+        ChunkCoord([6, 1, 2]),
+        ChunkCoord([6, 1, 3]),
+        ChunkCoord([6, 1, 5]),
+        ChunkCoord([6, 1, 7]),
+        ChunkCoord([7, 2, 3]),
+        ChunkCoord([7, 1, 6]),
+        ChunkCoord([0, 0, 5]),
+        ChunkCoord([0, -4, 10]),
+        ChunkCoord([6, -9, 4]),
+        ChunkCoord([25, -14, 1]),
+        ChunkCoord([22, 0, 15]),
+    ] {
+        assert_chunk_column_halo_parity(&src, coord);
+    }
+}

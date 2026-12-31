@@ -1190,10 +1190,10 @@ material nd-wax
   albedo 0.90 0.85 0.72
   roughness 0.58
 
-# Emissive warm-ivory beeswax-candle flames illuminating the nave chandeliers, choir and high altar at night.
+# Emissive 2050 K golden-amber beeswax-candle flames illuminating the chandeliers, choir and high altar.
 material nd-candle-flame
-  albedo 1.00 0.88 0.68
-  emission 16.0 11.8 7.8
+  albedo 1.00 0.54 0.17
+  emission 18.0 9.72 3.06
 
 # Deep liturgical crimson velvet altar frontal and choir stall cushions.
 material nd-velvet
@@ -1334,3 +1334,17 @@ material nd-polychrome-blue
   restitution 8
   compressive_strength 2700
   tensile_strength 200
+
+# Shielded 2050 K golden-amber interior architectural uplight pucks recessed into pier-capital
+# collars, tribune sills behind the garde-corps, and clerestory sills (Plan 0224 Phase 3).
+material nd-uplight-amber
+  albedo 1.00 0.54 0.16
+  roughness 0.35
+  emission 300.0 162.0 48.0
+
+# Shielded 2200 K Parisian exterior architectural floodlight troughs along the West Facade,
+# flying buttresses, Sacristy and fleche; scaled to 0.0 in daylight via Frame::set_emission_scale (Plan 0224 Phase 3).
+material nd-facade-flood
+  albedo 0.74 0.69 0.58
+  roughness 0.50
+  emission 300.0 174.0 60.0

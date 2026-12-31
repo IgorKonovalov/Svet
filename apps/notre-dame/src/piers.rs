@@ -88,7 +88,9 @@ pub fn pier_column_at(
         }
         return None;
     }
-    // Carved flaring Gothic foliate bell capital (`z in 152..168`) + square abacus (`168..176`).
+    // Carved flaring Gothic foliate bell capital (`z in 152..168`) + square abacus (`168..176`),
+    // with shielded `2050 K` `nd-uplight-amber` pucks recessed behind the front abacus lip
+    // (`z == 175`) firing upward along the engaged colonnette channels (`Plan 0224 Phase 3`).
     if z < 168 {
         let flare = ((z - 152) * (r_box_two - r_shaft_two)) / 16;
         let r = r_shaft_two + flare + p2;
@@ -96,6 +98,14 @@ pub fn pier_column_at(
             return Some(rows.trim);
         }
         return None;
+    }
+    if pad == 0
+        && r_shaft_two == 24
+        && z == ARCADE_SPRING_Z - 1
+        && (6..=9).contains(&dx)
+        && (22..=25).contains(&dy)
+    {
+        return Some(rows.uplight_amber);
     }
     Some(rows.trim)
 }
@@ -160,6 +170,13 @@ pub fn straight_piers_and_aisles_at(
         if dx <= 16 + pad && a >= MAIN_ARCADE_A_LO - p2 && a < MAIN_ARCADE_A_HI + 8 + p2 {
             if z < 20 {
                 return Some(rows.plinth);
+            }
+            if pad == 0
+                && z == ARCADE_SPRING_Z - 1
+                && (3..=4).contains(&dx)
+                && (242..246).contains(&a)
+            {
+                return Some(rows.uplight_amber);
             }
             if (152..176).contains(&z) || dx >= 13 || a < MAIN_ARCADE_A_LO + 4 {
                 return Some(rows.trim);

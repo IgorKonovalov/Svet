@@ -41,11 +41,11 @@ fn vox_prefabs_under_5_mib_shared_arc_reuse_under_16_mib_ram_and_shots_in_air() 
         "total committed .vox prefab bytes ({total_vox_bytes} B) exceeded 5 MiB budget"
     );
 
-    // 2. Material table stays `<= 236` (`<= 256`, `<= MAX_MATERIALS`).
+    // 2. Material table stays `<= 238` (`<= 256`, `<= MAX_MATERIALS`).
     let table = materials();
     assert!(
-        table.len() <= 236 && table.len() <= MAX_MATERIALS,
-        "material count {} exceeds Plan 0223 236-row ceiling",
+        table.len() <= 238 && table.len() <= MAX_MATERIALS,
+        "material count {} exceeds Plan 0224 238-row ceiling",
         table.len()
     );
 
@@ -109,7 +109,7 @@ fn vox_prefabs_under_5_mib_shared_arc_reuse_under_16_mib_ram_and_shots_in_air() 
 
     let runtime_ram = m.library.total_ram_bytes();
     println!(
-        "notre-dame budgets: rows={}/236 (<=256), total_vox_bytes={total_vox_bytes} B (<5 MiB), prefab_ram={runtime_ram} B (<16 MiB)",
+        "notre-dame budgets: rows={}/238 (<=256), total_vox_bytes={total_vox_bytes} B (<5 MiB), prefab_ram={runtime_ram} B (<16 MiB)",
         table.len()
     );
     assert!(
@@ -709,6 +709,148 @@ fn assert_choir_screen_royal_statues_and_chapel_grilles(src: &NotreDameSource) {
             "chapel {} ({:?}) missing wrought-iron overdoor/side grille (iron={iron_vox})",
             c.index,
             c.group
+        );
+    }
+}
+
+fn assert_prefab_6_face_connected(name: &str, prefab: &Prefab) {
+    let [sx, sy, sz] = prefab.size().map(|v| v as usize);
+    let idx = |x: usize, y: usize, z: usize| x + sx * (y + sy * z);
+    let mut solid = vec![false; sx * sy * sz];
+    let mut total = 0usize;
+    let mut first = None;
+    for z in 0..sz {
+        for y in 0..sy {
+            for x in 0..sx {
+                if prefab
+                    .get([x as i32, y as i32, z as i32])
+                    .is_some_and(|m| m != AIR)
+                {
+                    solid[idx(x, y, z)] = true;
+                    total += 1;
+                    if first.is_none() {
+                        first = Some([x as i32, y as i32, z as i32]);
+                    }
+                }
+            }
+        }
+    }
+    let start = first.unwrap_or_else(|| panic!("{name} prefab has 0 solid voxels"));
+    let mut seen = vec![false; sx * sy * sz];
+    let mut q = std::collections::VecDeque::new();
+    seen[idx(start[0] as usize, start[1] as usize, start[2] as usize)] = true;
+    q.push_back(start);
+    let mut reached = 0usize;
+    let dirs = [
+        [-1, 0, 0],
+        [1, 0, 0],
+        [0, -1, 0],
+        [0, 1, 0],
+        [0, 0, -1],
+        [0, 0, 1],
+    ];
+    while let Some([x, y, z]) = q.pop_front() {
+        reached += 1;
+        let mut deg = 0usize;
+        for [dx, dy, dz] in dirs {
+            let (nx, ny, nz) = (x + dx, y + dy, z + dz);
+            if nx >= 0
+                && ny >= 0
+                && nz >= 0
+                && (nx as usize) < sx
+                && (ny as usize) < sy
+                && (nz as usize) < sz
+                && solid[idx(nx as usize, ny as usize, nz as usize)]
+            {
+                deg += 1;
+                let ni = idx(nx as usize, ny as usize, nz as usize);
+                if !seen[ni] {
+                    seen[ni] = true;
+                    q.push_back([nx, ny, nz]);
+                }
+            }
+        }
+        assert!(
+            deg >= 2,
+            "{name} has a 1-voxel protrusion tip (deg6={deg}) at [{x}, {y}, {z}]"
+        );
+    }
+    assert_eq!(
+        reached,
+        total,
+        "{name} has {} disconnected or corner/edge-only floating voxel(s)",
+        total - reached
+    );
+}
+
+#[test]
+fn chimera_sculptures_are_6_face_connected_and_uplights_respect_2050k_chromaticity() {
+    let table = materials();
+    assert_eq!(
+        table.len(),
+        238,
+        "standalone Notre-Dame table must hold 238 <= 256 rows"
+    );
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+    let lib = &src.sculpture_manifest().library;
+
+    // QA Fix D: 0 isolated, corner-only, edge-only or 1-voxel tips on chimera sculptures.
+    assert_prefab_6_face_connected("chimera_stryx", &lib.chimera_stryx);
+    assert_prefab_6_face_connected("chimera_gargoyle", &lib.chimera_gargoyle);
+
+    // Plan 0224 Phase 3 Done-when (a): 2050 K golden-amber linear chromaticity.
+    for (label, id) in [
+        ("nd-candle-flame", rows.candle_flame),
+        ("nd-uplight-amber", rows.uplight_amber),
+    ] {
+        let e = table.get(id).expect(label).emission;
+        let gr = e[1] / e[0];
+        let br = e[2] / e[0];
+        assert!(
+            (0.48..=0.60).contains(&gr) && (0.14..=0.22).contains(&br),
+            "{label} emission {e:?} outside 2050 K golden-amber chromaticity (G/R={gr:.3}, B/R={br:.3})"
+        );
+    }
+    let flood_e = table
+        .get(rows.facade_flood)
+        .expect("nd-facade-flood")
+        .emission;
+    assert!(
+        flood_e[0] > 40.0
+            && (0.50..=0.64).contains(&(flood_e[1] / flood_e[0]))
+            && (0.16..=0.24).contains(&(flood_e[2] / flood_e[0])),
+        "nd-facade-flood emission {flood_e:?} outside 2200 K Parisian floodlight band"
+    );
+
+    // Verify recessed interior `nd-uplight-amber` pucks and exterior `nd-facade-flood` troughs
+    // each expose an upward `+z` air face so `bake::Store` illuminates shafts, vaults & masonry.
+    for p in [
+        [440, 122, 175],
+        [440, 122, 238],
+        [440, 122, 376],
+        [440, 121, 487],
+        [506, 136, 241],
+        [506, 122, 433],
+    ] {
+        assert_eq!(src.material(p), rows.uplight_amber, "uplight at {p:?}");
+        assert_eq!(
+            src.material([p[0], p[1], p[2] + 1]),
+            AIR,
+            "uplight {p:?} buried"
+        );
+    }
+    for p in [
+        [3, notre_dame::plan::SOUTH_TOWER_Y_LO + 13, 241],
+        [8, 28, 339],
+        [1416, 43, 975],
+        [1416, 32, 1155],
+    ] {
+        assert_eq!(src.material(p), rows.facade_flood, "flood at {p:?}");
+        assert_eq!(
+            src.material([p[0], p[1], p[2] + 1]),
+            AIR,
+            "flood {p:?} buried"
         );
     }
 }

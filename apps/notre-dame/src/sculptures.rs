@@ -221,6 +221,177 @@ pub fn vox_map(rows: &Rows) -> VoxMap {
     map
 }
 
+const FACE6: [[i32; 3]; 6] = [
+    [-1, 0, 0],
+    [1, 0, 0],
+    [0, -1, 0],
+    [0, 1, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+];
+
+fn components_6(grid: &[u8], [sx, sy, sz]: [usize; 3]) -> Vec<Vec<usize>> {
+    let mut seen = vec![false; grid.len()];
+    let mut comps = Vec::new();
+    let mut queue = std::collections::VecDeque::new();
+    let idx = |x: usize, y: usize, z: usize| x + sx * (y + sy * z);
+    for z in 0..sz {
+        for y in 0..sy {
+            for x in 0..sx {
+                let start = idx(x, y, z);
+                if grid[start] == 0 || seen[start] {
+                    continue;
+                }
+                seen[start] = true;
+                queue.push_back([x as i32, y as i32, z as i32]);
+                let mut comp = Vec::new();
+                while let Some([cx, cy, cz]) = queue.pop_front() {
+                    comp.push(idx(cx as usize, cy as usize, cz as usize));
+                    for [dx, dy, dz] in FACE6 {
+                        let (nx, ny, nz) = (cx + dx, cy + dy, cz + dz);
+                        if nx >= 0
+                            && ny >= 0
+                            && nz >= 0
+                            && (nx as usize) < sx
+                            && (ny as usize) < sy
+                            && (nz as usize) < sz
+                        {
+                            let ni = idx(nx as usize, ny as usize, nz as usize);
+                            if grid[ni] != 0 && !seen[ni] {
+                                seen[ni] = true;
+                                queue.push_back([nx, ny, nz]);
+                            }
+                        }
+                    }
+                }
+                comps.push(comp);
+            }
+        }
+    }
+    comps.sort_by_key(|c| std::cmp::Reverse(c.len()));
+    comps
+}
+
+/// Ensures close-up chimera sculptures (`chimera_stryx`, `chimera_gargoyle`) form a single
+/// 6-face-connected stone mass with `0` isolated, corner-only, edge-only, or 1-voxel burrs.
+fn sanitize_chimera_6_connected(model: &VoxModel) -> VoxModel {
+    let [sx, sy, sz] = model.size.map(|v| v as usize);
+    let mut grid = vec![0u8; sx * sy * sz];
+    let idx = |x: usize, y: usize, z: usize| x + sx * (y + sy * z);
+    let coords = |i: usize| -> [i32; 3] {
+        [
+            (i % sx) as i32,
+            ((i / sx) % sy) as i32,
+            (i / (sx * sy)) as i32,
+        ]
+    };
+    for &[x, y, z, c] in &model.voxels {
+        if (x as usize) < sx && (y as usize) < sy && (z as usize) < sz && c != 0 {
+            grid[idx(x as usize, y as usize, z as usize)] = c;
+        }
+    }
+
+    for _ in 0..8 {
+        let comps = components_6(&grid, [sx, sy, sz]);
+        if comps.len() <= 1 {
+            break;
+        }
+        let main = &comps[0];
+        for comp in &comps[1..] {
+            if comp.len() <= 3 {
+                for &i in comp {
+                    grid[i] = 0;
+                }
+                continue;
+            }
+            let mut best: Option<(i32, [i32; 3], [i32; 3], u8)> = None;
+            for &ui in comp {
+                let u = coords(ui);
+                for &wi in main {
+                    let w = coords(wi);
+                    let dist = (u[0] - w[0]).abs() + (u[1] - w[1]).abs() + (u[2] - w[2]).abs();
+                    if dist <= 3 && best.is_none_or(|b| dist < b.0) {
+                        best = Some((dist, u, w, grid[ui]));
+                    }
+                }
+            }
+            if let Some((_, mut cur, goal, color)) = best {
+                for axis in 0..3 {
+                    while cur[axis] != goal[axis] {
+                        cur[axis] += (goal[axis] - cur[axis]).signum();
+                        let bi = idx(cur[0] as usize, cur[1] as usize, cur[2] as usize);
+                        if grid[bi] == 0 {
+                            grid[bi] = color;
+                        }
+                    }
+                }
+            } else {
+                for &i in comp {
+                    grid[i] = 0;
+                }
+            }
+        }
+    }
+
+    loop {
+        let mut pruned = false;
+        for z in 0..sz {
+            for y in 0..sy {
+                for x in 0..sx {
+                    let i = idx(x, y, z);
+                    if grid[i] == 0 {
+                        continue;
+                    }
+                    let mut deg = 0u8;
+                    for [dx, dy, dz] in FACE6 {
+                        let (nx, ny, nz) = (x as i32 + dx, y as i32 + dy, z as i32 + dz);
+                        if nx >= 0
+                            && ny >= 0
+                            && nz >= 0
+                            && (nx as usize) < sx
+                            && (ny as usize) < sy
+                            && (nz as usize) < sz
+                            && grid[idx(nx as usize, ny as usize, nz as usize)] != 0
+                        {
+                            deg += 1;
+                        }
+                    }
+                    if deg < 2 {
+                        grid[i] = 0;
+                        pruned = true;
+                    }
+                }
+            }
+        }
+        if !pruned {
+            break;
+        }
+    }
+
+    let comps = components_6(&grid, [sx, sy, sz]);
+    for comp in comps.iter().skip(1) {
+        for &i in comp {
+            grid[i] = 0;
+        }
+    }
+
+    let mut voxels = Vec::with_capacity(model.voxels.len());
+    for z in 0..sz {
+        for y in 0..sy {
+            for x in 0..sx {
+                let c = grid[idx(x, y, z)];
+                if c != 0 {
+                    voxels.push([x as u8, y as u8, z as u8, c]);
+                }
+            }
+        }
+    }
+    VoxModel {
+        size: model.size,
+        voxels,
+    }
+}
+
 fn build_library_uncached(rows: &Rows) -> Arc<PrefabLibrary> {
     let m = parsed_models();
     let map = vox_map(rows);
@@ -230,6 +401,8 @@ fn build_library_uncached(rows: &Rows) -> Arc<PrefabLibrary> {
                 .unwrap_or_else(|e| panic!("notre-dame prefab `{name}` map: {e}")),
         )
     };
+    let clean_stryx = sanitize_chimera_6_connected(&m.chimera_stryx);
+    let clean_gargoyle = sanitize_chimera_6_connected(&m.chimera_gargoyle);
     Arc::new(PrefabLibrary {
         portal_tympanum_central: conv("portal_tympanum_central", &m.portal_tympanum_central),
         portal_tympanum_side: conv("portal_tympanum_side", &m.portal_tympanum_side),
@@ -237,8 +410,8 @@ fn build_library_uncached(rows: &Rows) -> Arc<PrefabLibrary> {
         king_b: conv("king_statue_b", &m.king_b),
         apostle: conv("apostle_statue", &m.apostle),
         evangelist: conv("evangelist_symbol", &m.evangelist),
-        chimera_stryx: conv("chimera_stryx", &m.chimera_stryx),
-        chimera_gargoyle: conv("chimera_gargoyle", &m.chimera_gargoyle),
+        chimera_stryx: conv("chimera_stryx", &clean_stryx),
+        chimera_gargoyle: conv("chimera_gargoyle", &clean_gargoyle),
         organ: conv("cavaille_coll_organ", &m.organ),
         choir_stall: conv("choir_stall", &m.choir_stall),
         high_altar_pieta: conv("high_altar_pieta", &m.high_altar_pieta),

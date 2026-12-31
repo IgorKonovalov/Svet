@@ -1054,3 +1054,23 @@ fn daytime_14_00_nave_illuminates_pale_blonde_33m_sexpartite_vaults() {
     let s = notre_dame_render_settings();
     optics::verify_daytime_14_00_nave_vault_bounce(&s);
 }
+
+/// Plan 0224 Phase 3 Done-when (a) & (b) interior: `2050 K` golden-amber linear chromaticity on
+/// `CHANDELIER_COLOR`, `nd-candle-flame` and `nd-uplight-amber`, and at `--time 20:30` and
+/// `22:00` (`--lamp off`) settled `--shot nave` illuminates engaged colonnette shafts
+/// (`z in 240..480`) and `33 m` sexpartite vaults (`z > 560`) with golden-amber light.
+#[test]
+fn evening_20_30_and_22_00_nave_uplights_warm_colonnettes_and_33m_vaults() {
+    let s = notre_dame_render_settings();
+    optics::verify_evening_nave_2050k_uplights(&s);
+}
+
+/// Plan 0224 Phase 3 Done-when (b) exterior & (c): at `--time 12:00` noon
+/// `Frame::emission_scale(rows.facade_flood) == 0.0`, while at `--time 20:30` and `22:00`
+/// (`--lamp off`) settled `--shot parvis` illuminates West Facade masonry with `2200 K`
+/// Parisian floodlights.
+#[test]
+fn evening_20_30_and_22_00_parvis_floodlights_and_noon_scale_zero() {
+    let s = notre_dame_render_settings();
+    optics::verify_evening_parvis_floodlights_and_noon_zero(&s);
+}

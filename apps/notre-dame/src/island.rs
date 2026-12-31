@@ -247,6 +247,21 @@ impl SiteColumn {
             return haussmann_material_at(self, x, y, z, false, rows);
         }
         if z < self.ground_z {
+            // Flush Parisian in-ground `2200 K` West Facade floodlight pucks (`2 x 2` voxels
+            // spaced every `64` voxels at `6.4 m` and `12.0 m` west of the facade, scaled to
+            // `0.0` in daylight via `Frame::set_emission_scale`, `Plan 0224 Phase 3`).
+            if z == PARVIS_Z - 1
+                && self.ground_z == PARVIS_Z
+                && matches!(
+                    self.ground_kind,
+                    GroundKind::Cobble | GroundKind::AshlarPodium
+                )
+                && ((-128..=-127).contains(&x) || (-240..=-239).contains(&x))
+                && (-352..=384).contains(&y)
+                && y.rem_euclid(64) < 2
+            {
+                return rows.facade_flood;
+            }
             return self.ground_material(z, rows);
         }
         if z < self.water_z {
@@ -522,16 +537,17 @@ fn bridge_at(x: i32, y: i32) -> (Option<(i32, i32, bool)>, bool) {
         return (Some((intrados, hi_z, parapet)), approach_open);
     }
 
-    // *Pont Saint-Louis* footbridge linking Ile de la Cite's NE quay (`x = 4060, y = 410`) to
-    // Ile Saint-Louis's NW shoulder (`x = 5280, y = 240`), well north of the `(4184, 210)` prow:
-    if (4050..=5290).contains(&x) {
-        let cy = 410 - ((x - 4050) * 170) / 1240;
+    // *Pont Saint-Louis* footbridge linking Ile de la Cite's NE Quai aux Fleurs (`x = 3460,
+    // y = 856`, well behind Square Jean-XXIII) to Ile Saint-Louis's NW quay (`x = 5960, y = 472`),
+    // leaving the eastern triangular prow tip (`MEMORIAL_PROW_X = 4184`) surrounded by open Seine:
+    if (3450..=5970).contains(&x) {
+        let cy = 856 - ((x - 3460) * 384) / 2500;
         let dy = (y - cy).abs();
         if dy <= 52 {
             if dy <= 38 {
                 approach_open = true;
             }
-            if (4064..=5276).contains(&x) {
+            if (3464..=5956).contains(&x) {
                 let parapet = dy >= 42;
                 let hi_z = if parapet { PARVIS_Z + 12 } else { PARVIS_Z };
                 return (Some((PARVIS_Z - 12, hi_z, parapet)), approach_open);

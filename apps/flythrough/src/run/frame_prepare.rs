@@ -455,15 +455,25 @@ impl Run {
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
-        if self.args.mode == crate::cli::RunMode::NotreDame && self.modes.sky {
-            let sun_z = self
-                .modes
-                .clock
-                .sky(crate::outdoor::BASE_Z as f32)
-                .sun
-                .direction[2];
-            gfx.frame
-                .set_night_tint(crate::notre_dame::night_tint(sun_z));
+        if self.args.mode == crate::cli::RunMode::NotreDame {
+            let sun_z = if self.modes.sky {
+                self.modes
+                    .clock
+                    .sky(crate::outdoor::BASE_Z as f32)
+                    .sun
+                    .direction[2]
+            } else {
+                -1.0
+            };
+            if self.modes.sky {
+                gfx.frame
+                    .set_night_tint(crate::notre_dame::night_tint(sun_z));
+            }
+            crate::notre_dame::apply_architectural_emission_scales(
+                &mut gfx.frame,
+                &self.world.materials(),
+                sun_z,
+            );
         }
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);

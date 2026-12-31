@@ -175,7 +175,7 @@ fn belfry_opening_at(
     pad: i32,
     rows: &Rows,
 ) -> Option<MaterialId> {
-    if !(964..1304).contains(&z) || depth < 0 || depth >= BELFRY_WALL_T + pad {
+    if !(964..1304).contains(&z) || depth < -pad || depth >= BELFRY_WALL_T + pad {
         return None;
     }
     let lancet_gap = half_face / 2;
@@ -193,6 +193,9 @@ fn belfry_opening_at(
         return Some(rows.trim);
     }
     if pad > 0 {
+        if (2..=8).contains(&pad) && depth < pad {
+            return Some(AIR);
+        }
         return Some(rows.slate);
     }
 
@@ -468,6 +471,15 @@ pub fn upper_bell_tower_at(
         || (1314..1324).contains(&z)
         || (dx_we < 32 && dy_sn < 32 && edge_d < 6)
     {
+        if pad == 0
+            && z == 963
+            && x < 16
+            && (3..=4).contains(&dx_we)
+            && dy_sn >= 24
+            && y.rem_euclid(28) < 2
+        {
+            return Some(rows.facade_flood);
+        }
         return Some(rows.trim);
     }
     if pad == 0 {

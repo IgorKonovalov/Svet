@@ -201,6 +201,9 @@ fn sacristy_buttress_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option
         return (du <= allow + crocket && dd <= allow + 2 + crocket).then_some(rows.trim);
     }
     if z < 20 || (92..97).contains(&z) || (172..177).contains(&z) {
+        if pad == 0 && z == 95 && dd == 1 && du <= 1 {
+            return Some(rows.facade_flood);
+        }
         return Some(rows.plinth);
     }
     if z >= SOUTH_WALL_TOP_Z - 5 {

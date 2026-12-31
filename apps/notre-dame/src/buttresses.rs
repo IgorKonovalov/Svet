@@ -190,6 +190,13 @@ fn flyer_profile_at(
             return None;
         }
         if z < 24 || (254..262).contains(&z) || (414..422).contains(&z) {
+            if pad == 0
+                && thick_u <= 1
+                && ((z == 259 && (382..=383).contains(&d))
+                    || (z == 419 && (368..=369).contains(&d)))
+            {
+                return Some(rows.facade_flood);
+            }
             return Some(rows.plinth);
         }
         if (536..544).contains(&z) {

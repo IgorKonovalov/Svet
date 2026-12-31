@@ -11,7 +11,7 @@ use svet_world::{MaterialId, MaterialTable};
 /// Canonical named non-glass row names in [`crate::MATERIALS`] order (`192` contiguous
 /// `nd-glass-000`..`nd-glass-191` `TRANSLUCENT` stained-glass rows sit between `nd-lead-came`
 /// and the sculpture/furnishing rows, and Plan 0222/0223 rows append at the end).
-pub const ROW_NAMES: [&str; 43] = [
+pub const ROW_NAMES: [&str; 45] = [
     "nd-ashlar",
     "nd-trim",
     "nd-plinth",
@@ -55,6 +55,8 @@ pub const ROW_NAMES: [&str; 43] = [
     "nd-autumn-2",
     "nd-marble-black",
     "nd-polychrome-blue",
+    "nd-uplight-amber",
+    "nd-facade-flood",
 ];
 
 /// Resolved [`MaterialId`] handles for [`crate::NotreDameSource`] inside a [`MaterialTable`].
@@ -103,6 +105,8 @@ pub struct Rows {
     pub autumn_2: MaterialId,
     pub marble_black: MaterialId,
     pub polychrome_blue: MaterialId,
+    pub uplight_amber: MaterialId,
+    pub facade_flood: MaterialId,
     /// First [`MaterialId`] of `192` contiguous `TRANSLUCENT` stained-glass rows (`nd-glass-000`..`nd-glass-191`).
     pub glass_base: MaterialId,
 }
@@ -189,6 +193,8 @@ impl Rows {
             autumn_2: find("nd-autumn-2")?,
             marble_black: find("nd-marble-black")?,
             polychrome_blue: find("nd-polychrome-blue")?,
+            uplight_amber: find("nd-uplight-amber")?,
+            facade_flood: find("nd-facade-flood")?,
             glass_base,
         })
     }

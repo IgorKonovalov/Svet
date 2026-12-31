@@ -502,6 +502,8 @@ impl Args {
         self.light.lamp = Some(self.light.lamp.unwrap_or(false));
         self.light.radius = Some(self.light.radius.unwrap_or(if mode.is_showcase() {
             SHOWCASE_LIGHT_RADIUS
+        } else if mode.is_notre_dame() {
+            crate::notre_dame::default_light_radius(self.profile)
         } else {
             svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS
         }));
