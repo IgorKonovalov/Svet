@@ -277,6 +277,9 @@ pub(crate) struct Books {
     pub(crate) active_ring: Option<([i32; 3], i32)>,
     /// [`QueueRead::empty`] but for the mailbox: no job, fade, candidate, dig or due chunk.
     pub(crate) idle: bool,
+    /// Candidate pool is non-empty and every remaining candidate is border-blocked outside the
+    /// resident sphere.
+    pub(crate) pool_border_blocked: bool,
     /// Edit boxes the books hold, not yet taken by a step.
     pub(crate) boxes: bool,
     /// No dig brick, dig job or ring-3 chunk.
@@ -397,6 +400,7 @@ impl Books {
                 && q.reach.is_empty()
                 && q.partial_due.is_empty()
                 && q.provisional_due.is_empty(),
+            pool_border_blocked: q.pool_border_blocked,
             boxes: !q.boxes.is_empty(),
             digs_quiet: q.digs.is_empty() && q.dig_open.is_empty() && q.reach.is_empty(),
             blocks,

@@ -128,15 +128,26 @@ fn still_at_writes_a_png_of_the_listed_frame() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `--settled-start` on a small streamed outdoor world (`--residency 2,2`: the smallest full
-/// radius that holds the 33 near chunks the start waits for; at 1 the start never ends) at
-/// 320 x 180 on lavapipe for 2 frames: the run prints `settled: F full, L lod chunks, 0 jobs,
-/// 0 to refine, ...` before frame 0, and F is the closing stats row's `world F full + L lod
-/// chunks`. Soak: 148 s release on lavapipe (2026-11-26), 120 s of it the pre-roll's cap,
-/// whose 125 near chunks cannot bake inside a full radius of 2.
+/// `--settled-start` on a small streamed outdoor world (`--residency 2,2`, 33 full chunks in
+/// `d2 <= 4`) at 320 x 180 on lavapipe for 2 frames: converges in `< 15 s` without hitting the
+/// 120 s pre-roll cap or 30 s settle stall, prints `settled: F full, L lod chunks, 0 jobs, 0 to
+/// refine, ...` before frame 0, and `F` matches the closing `world F full + L lod chunks` row.
 #[test]
 #[ignore = "soak"]
 fn settled_start_waits_for_full_residency_and_an_idle_queue() {
+    assert_small_residency_settled_start("2,2", &[]);
+}
+
+/// Plan 0220 Phase 1: `--residency 3,4 --near 2 --settled-start` clamps the 125-chunk `(-2..=2)^3`
+/// near wait to the 117-chunk `r_full = 3` sphere, bakes near-band chunks whose reach crosses
+/// `r_full = 3` from resident chunks, and settles in `< 15 s` on lavapipe with `0 to refine`.
+#[test]
+#[ignore = "soak"]
+fn settled_start_converges_at_residency_three_four() {
+    assert_small_residency_settled_start("3,4", &["--near", "2"]);
+}
+
+fn assert_small_residency_settled_start(residency: &str, extra: &[&str]) {
     if !support::has_software_adapter() {
         return;
     }
@@ -148,24 +159,29 @@ fn settled_start_waits_for_full_residency_and_an_idle_queue() {
             "--source",
             "outdoor",
             "--residency",
-            "2,2",
+            residency,
             "--render",
             "320x180",
             "--frames",
             "2",
             "--settled-start",
         ])
+        .args(extra)
         .output()
         .expect("the fly-through runs");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert!(
+        !stdout.contains("the pre-roll did not end in 120 s"),
+        "hit 120 s pre-roll cap at --residency {residency}:\n{stdout}"
+    );
     let settled = stdout
         .lines()
         .find_map(|l| l.strip_prefix("settled: "))
         .unwrap_or_else(|| panic!("no `settled:` line in:\n{stdout}"));
     let words: Vec<&str> = settled
-        .split([' ', ','])
+        .split([' ', ',', ';'])
         .filter(|w| !w.is_empty())
         .collect();
     let count = |after: &str| -> u64 {
@@ -175,6 +191,11 @@ fn settled_start_waits_for_full_residency_and_an_idle_queue() {
             .unwrap_or_else(|| panic!("no `{after}` in `{settled}`"));
         words[i - 1].parse().expect("a count")
     };
+    let settle_ms = count("ms");
+    assert!(
+        settle_ms < 15_000,
+        "--residency {residency} settle took {settle_ms} ms (>= 15 000 ms): {settled}"
+    );
     assert_eq!(count("jobs"), 0, "{settled}");
     assert_eq!(count("to"), 0, "chunks to refine: {settled}");
     let full = count("full");
@@ -186,5 +207,5 @@ fn settled_start_waits_for_full_residency_and_an_idle_queue() {
         .0;
     assert_eq!(closing.parse::<u64>().ok(), Some(full), "{settled}");
     assert!(full > 0, "{settled}");
-    println!("{settled}");
+    println!("--residency {residency} (settle {settle_ms} ms): {settled}");
 }

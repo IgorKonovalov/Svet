@@ -1,6 +1,6 @@
 # 0220: Small-residency settle, device-lost and knob cleanup
 
-> **Status:** approved 2026-12-30
+> **Status:** in-progress
 > **Created:** 2026-12-30
 > **Milestone:** M4 / M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0055, ADR-0059, ADR-0080, ADR-0109, ADR-0143
@@ -90,13 +90,17 @@ impl DeviceHealth {
 
 ## Implementation log
 
+Readings log: [`docs/plans/logs/0220.md`](logs/0220.md).
+
 | phase | owner | state |
 |---|---|---|
-| 1: Small-residency pre-roll/settle convergence and active-ring `BakeQueue` pool sync | dev | not started |
+| 1: Small-residency pre-roll/settle convergence and active-ring `BakeQueue` pool sync | dev | done (same-crate `bake/queue/{books,open,reads,sealed,split_tests,step}.rs` touched; `bake_thread.rs` and `gpu_path.rs` needed no edits) |
 | 2: `wgpu` device-lost / uncaptured-error callbacks and fallible GPU readback recovery | dev | not started |
 | 3: `LightHooks` and `mark_colors` cuts, CLI flag pruning, Wasm guest decoupling, and `backlog.md` word gate | dev | not started |
 
 ### Notes
+
+- **Phase 1 same-crate scope notes:** `Sealed::prune_capped` (`crates/svet-render/src/bake/queue/{sealed,step}.rs`) and `QueueRead::{to_refine, pool_border_blocked}` (`crates/svet-render/src/bake/queue/{books,open,reads,split_tests}.rs`) were updated inside `svet-render` alongside `bake/queue/{mod,reach,tiers}.rs` and `bake/store.rs`; `frame/bake_thread.rs` and `apps/flythrough/tests/gpu_path.rs` needed no edits (`Books` implements `QueueRead` for the threaded queue, and existing `gpu_path::the_ruins_path_run_writes_its_report` already exercises `--path ruins` + `run.json` under debug assertions).
 
 ### Close triggers
 

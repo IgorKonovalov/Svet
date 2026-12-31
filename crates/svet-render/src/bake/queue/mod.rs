@@ -493,6 +493,9 @@ pub struct BakeQueue {
     pub(super) active_radius: Option<i32>,
     /// Optional explicit active-ring override for tests (`None` = automatic from `QueueView`).
     pub(super) active_radius_override: Option<Option<i32>>,
+    /// Whether the candidate pool is non-empty and every remaining candidate is blocked on a
+    /// chunk neither pending upload nor mirrored full (outside the residency sphere).
+    pub(super) pool_border_blocked: bool,
 }
 
 /// Whether every chunk whose box lies within `lr` chunks of `coord`'s (the candidate table's
@@ -749,6 +752,7 @@ impl BakeQueue {
             resident_full: Default::default(),
             active_radius: None,
             active_radius_override: None,
+            pool_border_blocked: false,
         }
     }
 
@@ -757,8 +761,11 @@ impl BakeQueue {
     #[cfg(any(test, feature = "test-support"))]
     pub fn override_active_bake_radius(&mut self, radius: Option<Option<i32>>) {
         self.active_radius_override = radius;
-        if let Some(r) = radius {
+        if let Some(r) = radius
+            && self.active_radius != r
+        {
             self.active_radius = r;
+            self.pool_stale = true;
         }
     }
 

@@ -50,6 +50,38 @@ pub(crate) fn first_light_line(st: &svet_render::bake::QueueStats, frame: u32) -
     )
 }
 
+/// Near chunks `PreRoll` waits for around `center`: the `(-near..=near)^3` cube clamped on
+/// streamed worlds (`r_full: Some(rf)`) to the streamer's full sphere `d2 <= rf^2` so small
+/// residencies never wait on corners the streamer keeps LOD-only or nonresident.
+pub(super) fn pre_roll_near_chunks(
+    center: ChunkCoord,
+    near: i32,
+    r_full: Option<i32>,
+) -> Vec<ChunkCoord> {
+    let near = near.max(0);
+    let r = r_full.map_or(near, |rf| near.min(rf.max(0)));
+    let r_full2 = r_full.map(|rf| {
+        let rf = i64::from(rf.max(0));
+        rf * rf
+    });
+    (-r..=r)
+        .flat_map(|z| {
+            (-r..=r).flat_map(move |y| {
+                (-r..=r).filter_map(move |x| {
+                    let d2 = i64::from(x) * i64::from(x)
+                        + i64::from(y) * i64::from(y)
+                        + i64::from(z) * i64::from(z);
+                    r_full2.is_none_or(|cap| d2 <= cap).then_some(ChunkCoord([
+                        center.0[0] + x,
+                        center.0[1] + y,
+                        center.0[2] + z,
+                    ]))
+                })
+            })
+        })
+        .collect()
+}
+
 impl Run {
     /// Starts the pre-roll: the live queue started on an empty store with the run's settings,
     /// and the near chunks around the start camera listed.
@@ -81,6 +113,8 @@ impl Run {
             .light_mut()
             .start_bake_queue(&gfx.mirror, settings, self.args.bake.slice);
         let a = &self.args.bake;
+        let r_full = self.stream.as_ref().map(|s| s.rule.r_full());
+        let full_first = r_full.map_or(a.near, |rf| a.near.min(rf.max(0)));
         let look = self.modes.look;
         let apply_look = self.args.loading.pre_roll_stepped || self.args.still.settled;
         crate::setup::apply_to(frame, |s| {
@@ -91,9 +125,9 @@ impl Run {
                 s.look = look;
             }
             let k = &mut s.bake;
-            // The full-first radius follows `--near` until the pre-roll ends.
+            // The full-first radius follows `--near` (clamped to `r_full`) until the pre-roll ends.
             (k.slice, k.coarse_samples, k.near, k.full_first) =
-                (a.slice, a.coarse, a.near, Some(a.near));
+                (a.slice, a.coarse, a.near, Some(full_first));
             (k.dig_reach, k.reach, k.tiers) = (a.dig_reach, a.reach, a.tiers);
         });
         frame.light_mut().share_bake_world(self.world.clone());
@@ -119,27 +153,14 @@ impl Run {
             .light_mut()
             .take_prepared(&std::mem::take(&mut self.queue.prepared), &self.world);
         let camera = start_camera(&self.args, self.spawn);
-        let center = ChunkCoord(
-            camera
-                .position
-                .to_array()
-                .map(|v| (v / 64.0).floor() as i32),
-        );
-        let r = self.args.bake.near;
+        let center = voxel_of(camera.position).chunk();
         let mode = self.args.pre_roll();
-        let mut near: Vec<ChunkCoord> = (-r..=r)
-            .flat_map(|z| {
-                (-r..=r).flat_map(move |y| {
-                    (-r..=r).map(move |x| {
-                        ChunkCoord([center.0[0] + x, center.0[1] + y, center.0[2] + z])
-                    })
-                })
-            })
-            .collect();
         // `--pre-roll off` holds no near chunk: the near stage is over at the first step.
-        if mode == PreRollMode::Off {
-            near.clear();
-        }
+        let near = if mode == PreRollMode::Off {
+            Vec::new()
+        } else {
+            pre_roll_near_chunks(center, self.args.bake.near, r_full)
+        };
         l.progress.enter(Startup::Near);
         l.progress.set(0, Some(near.len() as u64));
         let (box_ms, cap_ms) = pre_roll_limits(&self.args);
@@ -528,5 +549,29 @@ impl Run {
         frame
             .light_mut()
             .set_bake_queue(svet_render::bake::BakeQueue::request_census);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pre_roll_near_chunks;
+    use svet_world::ChunkCoord;
+
+    #[test]
+    fn pre_roll_near_chunks_clamps_to_streamed_r_full_sphere() {
+        let c = ChunkCoord([4, -3, 2]);
+        assert_eq!(pre_roll_near_chunks(c, 2, None).len(), 125);
+        assert_eq!(pre_roll_near_chunks(c, 2, Some(4)).len(), 125);
+        assert_eq!(pre_roll_near_chunks(c, 2, Some(3)).len(), 117);
+        assert_eq!(pre_roll_near_chunks(c, 2, Some(2)).len(), 33);
+        assert_eq!(pre_roll_near_chunks(c, 1, Some(2)).len(), 27);
+        assert_eq!(pre_roll_near_chunks(c, 1, Some(1)).len(), 7);
+        for got in pre_roll_near_chunks(c, 2, Some(2)) {
+            let d2: i32 = [0, 1, 2]
+                .into_iter()
+                .map(|k| (got.0[k] - c.0[k]).pow(2))
+                .sum();
+            assert!(d2 <= 4, "{got:?} outside r_full=2 sphere (d2={d2})");
+        }
     }
 }

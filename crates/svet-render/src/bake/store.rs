@@ -725,6 +725,7 @@ impl Store {
             if let Some((first, words)) = self.blocks.remove(c) {
                 self.block_words_sum -= words;
                 self.free_place(first, words);
+                note_change(&mut self.touched, *c);
                 note_change(&mut self.books_touched, *c);
             }
             self.free_kept(c);
