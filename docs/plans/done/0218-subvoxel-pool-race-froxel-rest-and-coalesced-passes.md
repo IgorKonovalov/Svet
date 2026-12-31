@@ -1,6 +1,6 @@
 # 0218: Subvoxel pool race, froxel rest and coalesced passes
 
-> **Status:** in-progress
+> **Status:** done 2026-12-31 (lock-free CAS sub-voxel pool pop/cursor bounds + `0..=6144` clamp and eviction pre-clear, `Frame::new` `VolumetricQuality::Off` default + 8-slot edit-box froxel decay + `still > 7.5` frozen rest strata, 2-timestamp `PassTimer` whole-frame `ComputePass` coalescing + idle `svet-editor` timer gating cutting `meadow` `frame encode` CPU `-35.3%`, and walk-free non-walking passes, 1-module `LIGHT_MODULES`, `BindCache::KEEP = 64` + `trailing_zeros()` `SunTerms`, bounded `dig_held`/`Stream` rings, and scale-matched underwater horizon taps; `+0` knobs, `+0 B` VRAM)
 > **Created:** 2026-12-30
 > **Milestone:** M4 / M7 / M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0013, ADR-0029, ADR-0055, ADR-0076, ADR-0126, ADR-0129, ADR-0133, ADR-0136, ADR-0142
@@ -12,10 +12,10 @@ We eliminate the concurrent push/pop race and permanent slot leak on `sv_buf.fre
 
 ## Context & decision
 
-The [`2026-12-30` `v0.104.0` deep audit](../reviews/2026-12-30-v0104-deep-audit.md) (§1.1–§1.2, §3.1, §5) surfaced four coupled frame-path bugs and lossless bottlenecks (`docs/nfr.md` §§2, 3, 7):
-1. **Sub-voxel pool allocator race ([ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)):** Within one `subvoxel_fill` compute dispatch, empty workgroups push freed slots via `atomicAdd(&sv_buf.free_top, 1)` while non-empty workgroups pop via `atomicSub(&sv_buf.free_top, 1)`, causing torn read-before-write duplicate slot ownership and permanent slot leaks whenever empty-stack pops drive `free_top < 0` (`subvoxel_clamp` also omits the upper `SUBVOXEL_FREE_STACK_LEN` bound).
-2. **Froxel rest drift & full-frustum dig wipes ([ADR-0076](../adrs/0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)):** `MediaState::new` defaults bare `Frame::new` to `VolumetricQuality::Medium` (`media.rs:146`), `media.rs:416` (`&& !edits_landed`) wipes the entire 3D froxel volume on any single-brick carve (breaking `gpu_outdoor::flicker`), and `froxel.wgsl:712,1172` blends `has_anim_env` drift evaluated with per-frame 8-stratum IGN depth jitter after `still > 7.5` (replacing `67.6%` of resting froxels and breaking `gpu_wobble`).
-3. **Per-pass `ComputePass` splitting ([ADR-0126](../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md)):** Passing `Some(timer)` on every frame outside `--tester` forces `Frame::record_passes_timed` (~35 individual `ComputePass`es) even in `svet-editor` with Timing HUD and `Profiler` closed, and in standalone `flythrough` with `F3` off where the glance banner only reads 1 whole-frame `gpu` ms total.
+The [`2026-12-30` `v0.104.0` deep audit](../../reviews/2026-12-30-v0104-deep-audit.md) (§1.1–§1.2, §3.1, §5) surfaced four coupled frame-path bugs and lossless bottlenecks (`docs/nfr.md` §§2, 3, 7):
+1. **Sub-voxel pool allocator race ([ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)):** Within one `subvoxel_fill` compute dispatch, empty workgroups push freed slots via `atomicAdd(&sv_buf.free_top, 1)` while non-empty workgroups pop via `atomicSub(&sv_buf.free_top, 1)`, causing torn read-before-write duplicate slot ownership and permanent slot leaks whenever empty-stack pops drive `free_top < 0` (`subvoxel_clamp` also omits the upper `SUBVOXEL_FREE_STACK_LEN` bound).
+2. **Froxel rest drift & full-frustum dig wipes ([ADR-0076](../../adrs/0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md), [ADR-0133](../../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)):** `MediaState::new` defaults bare `Frame::new` to `VolumetricQuality::Medium` (`media.rs:146`), `media.rs:416` (`&& !edits_landed`) wipes the entire 3D froxel volume on any single-brick carve (breaking `gpu_outdoor::flicker`), and `froxel.wgsl:712,1172` blends `has_anim_env` drift evaluated with per-frame 8-stratum IGN depth jitter after `still > 7.5` (replacing `67.6%` of resting froxels and breaking `gpu_wobble`).
+3. **Per-pass `ComputePass` splitting ([ADR-0126](../../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md)):** Passing `Some(timer)` on every frame outside `--tester` forces `Frame::record_passes_timed` (~35 individual `ComputePass`es) even in `svet-editor` with Timing HUD and `Profiler` closed, and in standalone `flythrough` with `F3` off where the glance banner only reads 1 whole-frame `gpu` ms total.
 4. **Module/bind/ring drag:** Non-walking passes (`P_WATER_WAVE`, `P_FALL_MAP_CLOSE`, `P_FALL_MAP_SCATTER`, `P_PROBE_BLEND`) concatenate `WALK_WGSL` + `MIRROR_WGSL` (`42`-VGPR `var<private> walk`), `LIGHT_MODULES` parses 8 duplicate `ShaderModule`s, `far_sun` and `BindCache::KEEP = 2` churn views/bind groups, `History::dig_held` and `Stream` `Vec<f64>`s grow unboundedly, and underwater `shade.wgsl:705-727` evaluates trig + `144` column loads per pixel.
 
 We separate sub-voxel slot reclaim from pop across dispatches (pushing only in `subvoxel_clear` / a post-fill reclaim list and popping only in `subvoxel_fill`), adopt owner ruling §5.3 #2 (`VolumetricQuality::Off` on bare `Frame::new`, `Medium` on `RenderSettings::default()`) with edit-box-scoped froxel decay and frozen `still > 7.5` strata, add a `whole_frame` 2-timestamp mode on `PassTimer` around `record_passes_untimed`, and apply the lossless module/bind/ring/underwater cuts. Rejected: GPU spinlocks around `free_stack` in `subvoxel_fill` (deadlocks warp lockstep execution on Vulkan/DX12/Metal); allocating a second `PassTimer` for glance mode (loses `ReadbackRing` continuity when toggling `F3`).
@@ -78,7 +78,7 @@ pub(super) struct HeldEdit {
 
 ## Risks & open questions
 
-- **Merge coordination with [`Plan 0174`](done/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) and [`Plan 0110`](done/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md):** Both touch `subvoxel_fill.wgsl`, `froxel.wgsl`, `shade.wgsl` and `frame/pipelines.rs`. `0218` runs strictly after `0174` and `0110` merge to `main`, rebasing its `subvoxel_fill` reclaim separation and `LIGHT_MODULES` sharing onto their final shader layout.
+- **Merge coordination with [`Plan 0174`](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) and [`Plan 0110`](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md):** Both touch `subvoxel_fill.wgsl`, `froxel.wgsl`, `shade.wgsl` and `frame/pipelines.rs`. `0218` runs strictly after `0174` and `0110` merge to `main`, rebasing its `subvoxel_fill` reclaim separation and `LIGHT_MODULES` sharing onto their final shader layout.
 - **2-timestamp bracket around encoder copies and post-FSR 2 render passes:** `record_passes_untimed` splits compute passes around `copy_tone_input` and post-FSR 2 render draws (`rubble draw`, `thermal`, `lightning`, `precip`). Stamp `beginning_of_pass_write_index: Some(0)` on the very first recorded pass of the frame and `end_of_pass_write_index: Some(1)` on the very last recorded pass (`exposure` or final render pass) so `ms[0]` measures true whole-frame GPU work without resolving unwritten queries (`VUID-vkCmdCopyQueryPoolResults-None-08752`).
 - **Near-cap files (`frame/encode.rs` `1,198` lines, `shaders/froxel.wgsl` `1,190` lines):** Keep `encode.rs` and `froxel.wgsl` well below `1,200` lines by placing `record_passes_*` in `frame/record.rs` and shared froxel helpers in `froxel_common.wgsl` (coordinating with the P1 file-split chore).
 
@@ -86,7 +86,7 @@ pub(super) struct HeldEdit {
 
 - Does not change `RenderSettings::default().volumetrics` (`VolumetricQuality::Medium`) or any named `Profile` preset.
 - Does not amortize open-air `[24 m, 96 m]` far-slice froxel sun shadows across frames (parked in `docs/backlog/performance-and-frame.md`).
-- Does not consolidate `gpu_*` integration test binaries onto shared `Frame`s (handled by [`Plan 0221`](0221-lavapipe-gate-consolidation-and-post-v0104-nfr-sweep.md)).
+- Does not consolidate `gpu_*` integration test binaries onto shared `Frame`s (handled by [`Plan 0221`](../0221-lavapipe-gate-consolidation-and-post-v0104-nfr-sweep.md)).
 
 ## What this removes
 
@@ -122,7 +122,7 @@ Readings log: [`docs/plans/logs/0218.md`](logs/0218.md)
 
 - **Public API changed:** `Frame::new` starts at `VolumetricQuality::Off` (unchanged `Medium` when `RenderSettings::default()` or discrete profiles are applied); `PassTimer::set_whole_frame` / `whole_frame` / `copy_was_whole_frame` and `InspectApp::set_want_pass_timings` added
 - **Budget readings:** `docs/nfr.md` §§2, 3, 7 (RTX 3080 Laptop ABBA coalesced `ComputePass` + submerged `beach --shot reef`, `ruins --shot lake`, `outdoor --spawn meadow`, and `ruins --path ruins` timings; sub-voxel pool `<= 26.00 MiB`; `+0 B` steady VRAM) in `docs/plans/logs/0218.md`
-- **Tip check:** exit 0 at `ea134bbe3`
+- **Tip check:** exit 0 at `b59c0dde6`
 - **Outstanding `human` phases:** none
 
 ## Followups

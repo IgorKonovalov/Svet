@@ -958,3 +958,22 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, 16 threads, 30 GiB, `m
   - `node scripts/ci-cheap.mjs --no-cargo` passes all **`23/23` steps in `2.2 s` (`< 2.5 s` met)** in both full and sparse `plan-*` worktrees.
 - **Close gate (`f82d82968`, `perf-lock.sh exclusive`, `SVET_GATE_OK=1 SVET_REQUIRE_SOFTWARE_ADAPTER=1`, Ryzen 9 5900HS uncapped, quiet start `load 0.14 -> 2.68`, CPU `50 -> 88 C`):**
   `cargo nextest run --workspace --profile gate` passed **`2,929 / 2,929`** (`189` skipped) in **`1,841.7 s`** (`89.3 min` serial; `108` pre-existing tests `> 10 s`, `+0` tests added by Plan 0213; over the `19 min` line from `+635` tests added across Plans `0166`–`0212` since `989079bb`'s `1,109.8 s` at `2,294` tests); `--sole --since main` passed **`7/7`** in `71.2 s`; `lane-run.sh` soft `16 GiB` budget pruned **`6.77 GiB` (`6,930 MiB`)** and **`4.09 GiB` (`4,192 MiB`)** of superseded duplicate hashes on root `target/`; full `ci-cheap.mjs` (`24/24` in `39.1 s`), `clippy`, doctests, `fmt`, and `cargo deny check` exited `0`.
+
+## Shared `LIGHT_MODULES` `ShaderModule`, walk-free non-walking passes, and bare `Frame::new` `VolumetricQuality::Off` ([Plan 0218](../plans/done/0218-subvoxel-pool-race-froxel-rest-and-coalesced-passes.md), `b59c0dde6`, 2026-12-31)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB &
+Mesa `26.2.5` llvmpipe LLVM `23.1.3`, commit `b59c0dde6`,
+[`docs/plans/logs/0218.md`](../plans/done/logs/0218.md)):
+
+- **Pipeline & WGSL module cuts (`gpu_frame`, `gpu_shader_portability`):**
+  - All `9` `LIGHT_MODULES` specialization variants (`P_LIGHT*`) share **`1`** `wgpu::ShaderModule`
+    (**`8` saved Naga/driver module parses**, atomic swap preserved across `Frame::reload_shaders`).
+  - Non-walking passes `P_WATER_WAVE`, `P_FALL_MAP_CLOSE`, `P_FALL_MAP_SCATTER`, and `P_PROBE_BLEND`
+    link `(WALK_WGSL, MIRROR_WGSL) == (false, false)` after splitting walking entry points into
+    `water_bathy.wgsl`, `fall_map_trace.wgsl`, and `probe_trace.wgsl`.
+  - Bare `Frame::new` defaults to `VolumetricQuality::Off` (`0 B` froxel targets, `0` froxel
+    pipeline compiles/dispatches on bare `gpu_*` test frames; `RenderSettings::default()` stays
+    `Medium` and discrete profiles are unchanged).
+  - `BindCache::KEEP = 64` + `far_sun` `BindCache::io_at` hold `(0, 0)` `(bind_groups_built,
+    views_built)` recreations across `16`-frame intermittent pass idle gaps (`sky`, `subvoxel`,
+    `fall_map`, `far_sun`).

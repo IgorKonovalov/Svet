@@ -3182,3 +3182,32 @@ Release build (`--features profiler`, commit `9390e43fc` over `c056b56e4`), ROG 
   `0.005 ms`); `--path ruins` (`6,660` frames) `update + poll + sync` p50 **`0.410 ms <= 1.0 ms`**
   (`poll` p50 `0.025 ms`); settled `beach` (`240` frames) `update + poll + sync` p50 **`0.018 ms <=
   1.0 ms`** (p99 `0.050 ms`).
+
+## Coalesced default `ComputePass`es, 2-timestamp `PassTimer`, and `SunTerms` bitmask scans ([Plan 0218](../plans/done/0218-subvoxel-pool-race-froxel-rest-and-coalesced-passes.md), `b59c0dde6`, 2026-12-31)
+
+Release build (`--features profiler`, branch `plan-0218` at `ea134bbe3` / `b59c0dde6` over
+`c056b56e4`), ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop
+GPU 8 GB, Vulkan driver `615.78.08`, `1740 MHz P0`, `Profile::Floor` `1920x1080` from `960x540`
+FSR 2 scale 2, `--settle-far --frames 150`, `batch-lib.sh` unbroken `exclusive` perf lock +
+30-frame P0 warmup, 1-min load `3.39–11.19` loaded: indicative;
+[`docs/plans/logs/0218.md`](../plans/done/logs/0218.md)):
+
+- **Coalesced `ComputePass` encoding (`PassTimer::set_whole_frame` + idle `svet-editor` `None` gating):**
+  default outdoor `Frame::encode` coalesces from `28` per-pass `ComputePass`es down to **`1` (`<= 6`
+  met)** in both untimed (`None`) and 2-timestamp whole-frame `PassTimer` glance mode (`+0 B` VRAM,
+  `0` unwritten-query validation errors across standard and post-FSR 2 `precip` end-render frames).
+- **2-pair interleaved ABBA (`c056b56e4` vs `plan-0218`):**
+  - `outdoor --spawn meadow --woods biomes --time 15:30`: CPU `frame encode` p50 **`1.323 / 1.597 ms`
+    -> `0.980 / 0.910 ms`** (**`-0.515 ms` mean, `-35.3%`**); CPU `far sun term` p50 **`0.015 /
+    0.016 ms` -> `0.002 / 0.002 ms`** (**`-0.014 ms`, `7.8x` faster** `trailing_zeros()` dirty-word
+    scan + `BindCache::io_at`); `frame CPU p50` **`4.393 / 5.309 -> 3.280 / 3.091 ms`**
+    (`-1.665 ms`); `march GPU p50` `12.698 / 12.652 -> 12.629 / 12.614 ms` (`-0.053 ms`).
+  - `beach --shot reef` (submerged `z = -38`, hoisted octants + scale-matched `eff_m = max(mip - k,
+    0)` `level_columns` horizon taps): `march GPU p50` `10.931 / 10.933 -> 10.906 / 10.926 ms`
+    (`-0.016 ms`), `gpu:light` p50 `0.948 / 0.951 -> 0.954 / 0.952 ms`, `gpu:water wave` `0.043 ->
+    0.041 ms`, CPU `far sun term` `0.013 -> 0.002 ms` (`6.5x` faster).
+  - `ruins --shot lake`: `march GPU p50` `12.595 / 12.990 -> 12.642 / 12.626 ms` (`-0.159 ms` mean),
+    `gpu:light` p50 `1.723 / 1.802 -> 1.729 / 1.716 ms` (`-0.040 ms` mean), CPU `far sun term`
+    `0.017 / 0.014 -> 0.004 / 0.002 ms`.
+  - `ruins --path ruins` (`--report`, coalesced 2-timestamp `PassTimer`): `wall p50` `20.751 ->
+    20.447 ms` (`-0.304 ms` streaming in motion), whole-frame `gpu_ms.p50` `13.445 / 13.682 ms`.
