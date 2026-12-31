@@ -25,11 +25,12 @@ use crate::{AudioError, Command, Listener, RATE};
 
 /// An open output stream playing a [`Mixer`].
 pub struct Output {
-    stream: cpal::Stream,
+    stream: Option<cpal::Stream>,
     commands: CommandSender,
     finished: Receiver<VoiceId>,
     /// `None` when the mixer's recycler was taken before [`Output::open`].
     recycler: Option<Recycler>,
+    clock: crate::BlockClock,
     next_id: u32,
     device: String,
     errors: Arc<AtomicU64>,
@@ -229,11 +230,57 @@ pub(crate) fn format_error(configs: &[cpal::SupportedStreamConfigRange]) -> Audi
 }
 
 impl Output {
+    fn prepare(mut mixer: Mixer, device_line: String) -> (Output, impl FnMut(&mut [f32]) + Send) {
+        let recycler = mixer.take_recycler();
+        let clock = mixer.clock();
+        let (commands, rx) = channel();
+        let (finished_tx, finished): (SyncSender<VoiceId>, _) =
+            std::sync::mpsc::sync_channel(MAX_VOICES);
+        let errors = Arc::new(AtomicU64::new(0));
+        let meter = Arc::new(Meter::new());
+        let callback_meter = Arc::clone(&meter);
+        let mut meter_state = MeterState {
+            last_start: None,
+            last_frames: 0,
+            tail: [[0.0; 4]; 2],
+        };
+        let recorder = Arc::new(Mutex::new(Recorder::default()));
+        let callback_recorder = Arc::clone(&recorder);
+        let render_step = move |data: &mut [f32]| {
+            let start = now();
+            while let Some(cmd) = rx.try_next() {
+                mixer.apply(cmd);
+            }
+            mixer.render(data, data.len() / 2);
+            mixer.drain_finished(|id| {
+                let _ = finished_tx.try_send(id);
+            });
+            // Only `Output::record` and `Output::take_recording` hold this lock, never
+            // across a callback's worth of time; a contended callback skips recording.
+            if let Ok(mut r) = callback_recorder.try_lock() {
+                r.push(data);
+            }
+            meter_state.record(&callback_meter, data, start);
+        };
+        let output = Output {
+            stream: None,
+            commands,
+            finished,
+            recycler,
+            clock,
+            next_id: 0,
+            device: device_line,
+            errors,
+            meter,
+            recorder,
+        };
+        (output, render_step)
+    }
+
     /// Opens the host's default output device at 48 kHz stereo `f32` and starts `mixer` on
     /// its callback. The output takes the mixer's [`Recycler`] unless it was taken already;
     /// then its holder recycles.
-    pub fn open(mut mixer: Mixer) -> Result<Output, AudioError> {
-        let recycler = mixer.take_recycler();
+    pub fn open(mixer: Mixer) -> Result<Output, AudioError> {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or(AudioError::NoDevice)?;
         let name = device
@@ -256,38 +303,14 @@ impl Output {
             sample_rate: RATE,
             buffer_size: cpal::BufferSize::Default,
         };
-        let (commands, rx) = channel();
-        let (finished_tx, finished): (SyncSender<VoiceId>, _) =
-            std::sync::mpsc::sync_channel(MAX_VOICES);
-        let errors = Arc::new(AtomicU64::new(0));
-        let error_count = Arc::clone(&errors);
-        let meter = Arc::new(Meter::new());
-        let callback_meter = Arc::clone(&meter);
-        let mut meter_state = MeterState {
-            last_start: None,
-            last_frames: 0,
-            tail: [[0.0; 4]; 2],
-        };
-        let recorder = Arc::new(Mutex::new(Recorder::default()));
-        let callback_recorder = Arc::clone(&recorder);
+        let (mut output, mut render_step) =
+            Self::prepare(mixer, format!("{name}, 48000 Hz, 2 ch, f32"));
+        let error_count = Arc::clone(&output.errors);
         let stream = device
             .build_output_stream(
                 config,
                 move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                    let start = now();
-                    while let Some(cmd) = rx.try_next() {
-                        mixer.apply(cmd);
-                    }
-                    mixer.render(data, data.len() / 2);
-                    mixer.drain_finished(|id| {
-                        let _ = finished_tx.try_send(id);
-                    });
-                    // Only `Output::record` and `Output::take_recording` hold this lock, never
-                    // across a callback's worth of time; a contended callback skips recording.
-                    if let Ok(mut r) = callback_recorder.try_lock() {
-                        r.push(data);
-                    }
-                    meter_state.record(&callback_meter, data, start);
+                    render_step(data);
                 },
                 move |_err: cpal::Error| {
                     error_count.fetch_add(1, Ordering::Relaxed);
@@ -298,17 +321,13 @@ impl Output {
         stream
             .play()
             .map_err(|e| AudioError::Stream(e.to_string()))?;
-        Ok(Output {
-            stream,
-            commands,
-            finished,
-            recycler,
-            next_id: 0,
-            device: format!("{name}, 48000 Hz, 2 ch, f32"),
-            errors,
-            meter,
-            recorder,
-        })
+        output.stream = Some(stream);
+        Ok(output)
+    }
+
+    /// Shared block clock of the running [`Mixer`], for [`crate::Acoustics::new`].
+    pub fn clock(&self) -> crate::BlockClock {
+        self.clock.clone()
     }
 
     /// The device line: its description and the stream format.
@@ -404,9 +423,12 @@ impl Output {
 
     /// Pauses the stream; the mixer keeps its state.
     pub fn pause(&self) -> Result<(), AudioError> {
-        self.stream
-            .pause()
-            .map_err(|e| AudioError::Stream(e.to_string()))
+        if let Some(stream) = &self.stream {
+            stream
+                .pause()
+                .map_err(|e| AudioError::Stream(e.to_string()))?;
+        }
+        Ok(())
     }
 }
 
@@ -454,5 +476,51 @@ mod tests {
         assert_eq!(r.take(), vec![3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
         r.push(&[9.0, 10.0]);
         assert_eq!(r.take(), vec![9.0, 10.0]);
+    }
+
+    #[test]
+    fn output_clock_shares_the_mixers_block_counter_for_acoustics() {
+        use crate::acoustics::PROBE_INTERVAL_SECONDS;
+        use crate::{Acoustics, BLOCK};
+        use svet_world::{AIR, ChunkExtent, MaterialTable, UniformSource, World};
+
+        let mixer = Mixer::panning(0.1);
+        let mixer_clock = mixer.clock();
+        let (output, mut step) = Output::prepare(mixer, "test, 48000 Hz, 2 ch, f32".to_owned());
+        let output_clock = output.clock();
+        assert_eq!(output_clock.blocks(), 0);
+        assert_eq!(mixer_clock.blocks(), 0);
+
+        let table = MaterialTable::new();
+        let world = World::generate(
+            ChunkExtent::new([0; 3], [1; 3]),
+            &UniformSource(AIR),
+            &table,
+        );
+        let mats = world.materials();
+        let listener = Listener {
+            position: [16.5, 16.5, 16.5],
+            ..Listener::default()
+        };
+        let voices = [(VoiceId(1), [32.5, 16.5, 16.5])];
+        let mut acoustics = Acoustics::new(output.clock());
+
+        acoustics.update(&world, &mats, &listener, &voices, &mut |_| {});
+        assert_eq!(acoustics.last_probed(), 1);
+        acoustics.update(&world, &mats, &listener, &voices, &mut |_| {});
+        assert_eq!(acoustics.last_probed(), 0);
+
+        let due_blocks = (PROBE_INTERVAL_SECONDS * RATE as f32 / BLOCK as f32).ceil() as usize;
+        let mut stereo = vec![0.0f32; due_blocks * BLOCK * 2];
+        step(&mut stereo);
+
+        assert_eq!(output.clock().blocks(), due_blocks as u64);
+        assert_eq!(output_clock.blocks(), mixer_clock.blocks());
+        acoustics.update(&world, &mats, &listener, &voices, &mut |_| {});
+        assert_eq!(
+            acoustics.last_probed(),
+            1,
+            "Acoustics::new(output.clock()) must observe rendered mixer blocks"
+        );
     }
 }

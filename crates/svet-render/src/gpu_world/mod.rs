@@ -203,144 +203,6 @@ impl std::fmt::Display for GpuWorldError {
 
 impl std::error::Error for GpuWorldError {}
 
-/// What one `sync` did.
-///
-/// The `*_us` fields split the sync's wall time on the render thread by stage, in
-/// microseconds, read on the wall clock: every moment between the sync's start and its return
-/// is in exactly one of `select_us`, `size_us`, `light_us`, `copy_us`, `alloc_us`
-/// and `far_us`, so they sum to the sync's wall. `select_us`: the window's moves, the feed's pull
-/// and the walk of the pending set; `size_us`: `need`, a chunk's solid masks and slot sizes,
-/// at selection and again as the upload's backstop;
-/// `light_us`: `light_place_us` plus `light_note_us`; `copy_us`: the records' and table's runs
-/// and the staging-belt copies; `alloc_us`: the upload's brick loop (each brick's slot words
-/// packed, its slot allocated and staged, the emitter rescan set filled), the
-/// chunk locks, the allocator's fit and frees, and each record's entries and table entry;
-/// `far_us`: the far field's scroll, free entries, clip uploads, meshing and column flushes.
-/// The clock is read per pass, chunk or record, never per brick (`clock_reads`).
-/// `lock_us` is the part of `select_us` and `alloc_us` spent acquiring chunk locks, the one
-/// wait on other threads (a worker or the bake reading the chunk).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SyncStats {
-    /// The window's moves, the feed's pull and the pending set's walk, in microseconds.
-    pub select_us: u64,
-    /// Change feed entries this sync pulled.
-    pub pulled_changes: u64,
-    /// Change feed entries left past the mirror's cursor after the sync's pull.
-    pub unread_changes: u64,
-    /// Pulls that reported `removals_lost`: each starts the held-set check.
-    pub removals_lost: u64,
-    /// Chunks of the window's entering slabs looked up in the world.
-    pub entering_looked_up: u64,
-    /// Sizing chunks' solid masks and slots, in microseconds.
-    pub size_us: u64,
-    /// The light-sample work, `light_place_us` plus `light_note_us`, in microseconds.
-    pub light_us: u64,
-    /// The per-sync part of `light_us`: the light-sample ranges' release, rebuild and writes,
-    /// the dropped ranges' flush, and each record's emissive check.
-    pub light_place_us: u64,
-    /// The per-chunk part of `light_us`: the exposed emitters of the bricks in each written
-    /// record's rescan set.
-    pub light_note_us: u64,
-    /// The records', table's and staging belt's copies, in microseconds.
-    pub copy_us: u64,
-    /// The upload's brick loop, chunk locks, allocator and record entries, in microseconds.
-    pub alloc_us: u64,
-    /// The far field's scroll, free entries, clip uploads, meshing and column flushes, in microseconds.
-    pub far_us: u64,
-    /// The part of `select_us` and `alloc_us` spent acquiring chunk locks, in microseconds.
-    pub lock_us: u64,
-    /// The stage clock's span, from its first read to its last: the time the stages split.
-    /// Each stage is truncated to whole microseconds on its own, so the seven stages
-    /// (`light_us` holds two) sum to at most this and less than 7 us under it.
-    pub span_us: u64,
-    /// Bricks inserted into the written records' emitter rescan sets, repeats counted: a
-    /// written brick and each of its face neighbours inside the chunk, in a record that emits.
-    pub rescan_inserts: u64,
-    /// Reads of the stage clock in this sync.
-    pub clock_reads: u64,
-    /// Slots whose words this sync packed from a brick on the render thread: a `Full` brick's
-    /// slot.
-    pub packed_bricks: u64,
-    /// `Full` bricks scanned for exposed emissive voxels, and light samples written.
-    pub light_bricks: u64,
-    /// Light samples written.
-    pub light_samples: u64,
-    /// Ranges evicted to fit a nearer chunk, chunks left without a range because nothing
-    /// farther could be evicted, and the syncs the oldest chunk inside the light radius has
-    /// waited for its range.
-    pub light_evicted: u64,
-    /// Chunks left without a range because nothing farther could be evicted.
-    pub light_refused: u64,
-    /// The syncs the oldest chunk inside the light radius has waited for its range.
-    pub light_oldest_wait: u64,
-    /// Of `light_bricks`, those whose palette holds an emissive material: the bricks decoded
-    /// and scanned voxel by voxel.
-    pub light_emitter_bricks: u64,
-    /// Records that emit written with every brick (a chunk new to the mirror): each of their
-    /// emitter bricks is scanned.
-    pub light_fresh_records: u64,
-    /// Chunks whose samples were written into a range of the light-sample buffer.
-    pub light_chunks_written: u64,
-    /// The placement's search steps: the first fit's (index nodes and free ranges visited),
-    /// and the victims' (index reads, plus the placed chunks re-indexed when the focus moved
-    /// since the index was built).
-    pub light_fit_steps: u64,
-    /// The victims' search steps (index reads and re-indexed placed chunks).
-    pub light_victim_steps: u64,
-    /// Free ranges of the light-sample buffer below its high-water mark after the sync.
-    pub light_free_ranges: u64,
-    /// Of `light_chunks_written`: chunks evicted in the last 8 syncs, dirty placed chunks, the rest.
-    pub light_replaced: u64,
-    /// Of `light_chunks_written`: dirty placed chunks.
-    pub light_rewritten: u64,
-    /// Of `light_chunks_written`: chunks placed for the first time.
-    pub light_first: u64,
-    /// Free samples below the high-water mark after the sync, and the longest free range.
-    pub light_free_samples: u64,
-    /// The longest free range below the high-water mark after the sync, in samples.
-    pub light_longest_free: u64,
-    /// Refusals while the free samples below the high-water mark held the refused count.
-    pub light_refused_free: u64,
-    /// The live light samples plus the thinned counts of the walk's wanted chunks left unplaced.
-    pub light_demand: u64,
-    /// Bytes copied into the mirror's buffers.
-    pub bytes: u64,
-    /// `Full` bricks written.
-    pub bricks: u64,
-    /// Chunks whose record was written.
-    pub chunks: u64,
-    /// Chunks examined: the pending chunks looked at, uploaded or not.
-    pub chunks_visited: u64,
-    /// Staged runs written: one belt copy command each.
-    pub writes: u64,
-    /// Slices the staging belt allocated in this sync: one `allocate` call each.
-    pub belt_copies: u64,
-    /// Chunks still waiting for an upload after this sync.
-    pub pending_chunks: u64,
-    /// Chunks selected this sync but deferred for space; they stay pending. 0 when everything
-    /// fit.
-    pub deferred_chunks: u64,
-    /// Chunks selected this sync but left for the next because the sync's time budget
-    /// ([`GpuWorldConfig::sync_budget_time`]) was spent; they stay pending, nearest first.
-    /// Pending chunks selection did not reach once the budget was spent are not counted.
-    pub time_deferred_chunks: u64,
-    /// Pending chunks selection sized this sync, and those it took a kept size for instead:
-    /// a chunk sized and not uploaded keeps its size until it uploads or changes.
-    pub sized_chunks: u64,
-    /// Pending chunks that took a kept size instead of being sized.
-    pub kept_sizes: u64,
-    /// Column-map tiles written ([`GpuWorld::column_map`]).
-    pub column_tiles: u64,
-    /// New full records written from a stream worker's slot image ([`Packing::Workers`]),
-    /// and the images dropped at their upload instead: the chunk edited since, or the image
-    /// packed under other material flags.
-    pub images_used: u64,
-    /// Images dropped at their upload because the chunk was edited since.
-    pub images_edited: u64,
-    /// Images dropped at their upload because they were packed under other material flags.
-    pub images_other_flags: u64,
-}
-
 /// Which chunks the mirror holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MirrorWindow {
@@ -498,6 +360,10 @@ pub struct GpuWorld {
     /// Render-thread brick liquid scans performed in `upload_record` (0 on `SlotImage` uploads,
     /// ADR-0143).
     liquid_brick_scans: u64,
+    /// Debug-only submission tokens attached to non-empty `GpuWorld::sync` command encoders so
+    /// light bakes catch unsubmitted mirror encoders (`Plan 0226` Phase 2).
+    #[cfg(debug_assertions)]
+    pending_sync_submits: Vec<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl Default for GpuWorldConfig {
@@ -593,6 +459,8 @@ impl GpuWorld {
             water_tints: None,
             liquid_near: HashSet::new(),
             liquid_brick_scans: 0,
+            #[cfg(debug_assertions)]
+            pending_sync_submits: Vec::new(),
         }
     }
 
@@ -727,8 +595,8 @@ impl GpuWorld {
     }
 
     /// Moves the focus to the chunk holding `v`. Takes effect on the next `sync`.
-    pub fn set_focus(&mut self, v: VoxelCoord) {
-        let next = v.chunk();
+    pub fn set_focus(&mut self, v: impl Into<VoxelCoord>) {
+        let next = v.into().chunk();
         if next != self.window.focus {
             self.window.focus = next;
             self.window.rings.invalidate();
@@ -1039,6 +907,23 @@ impl GpuWorld {
         {
             profiling::scope!("mirror sync: belt copies");
             self.up.belt.finish(encoder);
+        }
+        #[cfg(debug_assertions)]
+        {
+            self.pending_sync_submits
+                .retain(|done| !done.load(std::sync::atomic::Ordering::Acquire));
+            let staged = self.up.belt.allocs > allocs
+                || result
+                    .as_ref()
+                    .is_ok_and(|st| st.writes > 0 || st.bytes > 0);
+            if staged {
+                let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let flag = std::sync::Arc::clone(&done);
+                encoder.on_submitted_work_done(move || {
+                    flag.store(true, std::sync::atomic::Ordering::Release);
+                });
+                self.pending_sync_submits.push(done);
+            }
         }
         result.map(|mut st| {
             self.stages.stop(&mut st);

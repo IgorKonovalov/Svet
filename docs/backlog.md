@@ -38,6 +38,8 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026); con
 
 ## Look and light
 
+- [`5 cm` Notre-Dame night light streaming lag, far-chunk `BakeQueue` seeding and `1440p` `Rich` frame/CPU budget](backlog/look-and-light.md#5-cm-notre-dame-night-light-streaming-lag-far-chunk-bakequeue-seeding-and-1440p-rich-framecpu-budget-owner-2026-12-31-session-1-run-1) (12-31) — view-frustum tier-0 emissive seeding across visible `5 cm` chunks + metric emitter reach + `r_full = 32` `BakeQueue` `checks`/`1440p` `Rich` perf pass
+
 - [Analytic R3V beam singularity split and fold-integrated caustics](backlog/look-and-light.md#analytic-r3v-beam-singularity-split-and-fold-integrated-caustics-moroz-r3v-2026-12-30) (12-30) — compact $C^1$ $K_R(h)$ froxel + closed-form `arsinh`/`erf` beam residual (`+0 B` VRAM) & `erf` fold-integrated `Rich` water caustics (`Moroz R3V`)
 - [Near-camera sub-voxel procedural micro-relief inside hit voxel faces](backlog/look-and-light.md#near-camera-sub-voxel-procedural-micro-relief-inside-hit-voxel-faces-owner-2026-12-27) (12-27) — inward-bounded `<= 2.5 cm` procedural triplanar height/self-shadow march inside near hit voxel faces (`+0 B` world storage, zero `SilPOM` edge swimming)
 - [Indoor small-aperture cathedral and cavern `bake::Store` Monte-Carlo variance and portal guidance](backlog/look-and-light.md#indoor-small-aperture-cathedral-and-cavern-bakestore-monte-carlo-variance-and-portal-guidance-owner-2026-12-27-session-4-run-7) (12-27) — portal-guided hemisphere sampling / variance-clamped smoothing for dark vaults lit by small bright window apertures

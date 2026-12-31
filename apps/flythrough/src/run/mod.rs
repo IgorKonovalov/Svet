@@ -805,11 +805,8 @@ impl Run {
     /// to size: the hand-back sizes it.
     pub(crate) fn resized(&mut self, gpu: &Gpu) {
         let output = self.args.output_size(gpu.size);
-        if let Some(gfx) = self.gfx.as_mut()
-            && gfx.frame.output_size() != output
-        {
-            let (_, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
-            gfx.frame.set_sizes(scale.internal(output), output);
+        if let Some(gfx) = self.gfx.as_mut() {
+            gfx.frame.resize_output(output);
         }
     }
 

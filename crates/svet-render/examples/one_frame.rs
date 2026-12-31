@@ -1,8 +1,8 @@
 //! One frame, headless: a closed rock room lit only by a glowing panel in its ceiling, rendered
-//! with the renderer's floor profile and written to `one_frame.png` beside the example's binary
-//! (`target/debug/examples/`). This is the path a consumer follows from a `World` to an image
-//! (ADR-0057): a device, the world's GPU mirror, a frame, its settings, the light store's bake,
-//! then frames encoded and read back.
+//! with the renderer's enclosed floor profile and written to `one_frame.png` beside the example's
+//! binary (`target/debug/examples/`). This is the path a consumer follows from a `World` to an
+//! image (ADR-0057): a device, the world's GPU mirror, a frame, its settings, the light store's
+//! bake, then frames encoded and read back.
 //!
 //!     cargo run -p svet-render --example one_frame
 //!
@@ -50,11 +50,9 @@ fn speckle(seed: u64, [x, y, z]: [i32; 3]) -> bool {
 pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<Vec<u8>, Error> {
     let world = world(seed);
     let mut mirror = GpuWorld::new(device, queue, world.extent());
-    let mut enc = device.create_command_encoder(&Default::default());
-    mirror.sync(&world, &mut enc)?;
-    queue.submit([enc.finish()]);
+    mirror.sync_and_submit(&world)?;
     let mut frame = Frame::new(device, queue, SIZE[0], SIZE[1]);
-    frame.apply_settings(&RenderSettings::profile(Profile::Floor));
+    frame.apply_settings(&RenderSettings::enclosed(Profile::Floor));
     let (all, bake) = (world.extent(), BakeSettings::default());
     let mut light = frame.light_mut();
     light.bake_until(&mut mirror, &world, all, &bake, &mut |_| {})?;

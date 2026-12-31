@@ -1,4 +1,4 @@
-<!-- next-bug: 0020 -->
+<!-- next-bug: 0021 -->
 # Active bugs
 
 Ephemeral ledger of active (`open` or `taken:plan:MMMM`) defects ([ADR-0153](adrs/0153-ephemeral-single-file-bug-ledger-and-on-demand-cli.md)). Query and edit with `node scripts/bugs.mjs`; entries are deleted on fix (`git log -S BUG-NNNN -p docs/bugs.md` is the archive).
@@ -8,7 +8,7 @@ Ephemeral ledger of active (`open` or `taken:plan:MMMM`) defects ([ADR-0153](adr
 - **Repro:** `cargo run --release -p flythrough -- --source nepal --shot tarn --profile rich --headless --settled-start --settle-far --frames 2 --still-at 1 --still-dir live` (`~/Work/svet-live-archive/owner-stills/bugs/BUG-0001.png`)
 - **Symptom:** `grass_materials_for` omits `khumbu-turf` (`0` grass slots, bare `10 cm` stepped meadow terraces) and `styles_for` omits `nepal`, `ruins` and `beach` foliage rows (`SMOOTH_NORMAL` missing on `Rich`).
 
-### BUG-0002 [minor · flythrough · open] `--castle` registers clean Gothic `STONE` and `LIMESTONE` as swamp vine hosts
+### BUG-0002 [minor · flythrough · taken:plan:0227] `--castle` registers clean Gothic `STONE` and `LIMESTONE` as swamp vine hosts
 - **Cite:** `apps/flythrough/src/run/tables.rs:134` · **Found:** 2026-12-30 (`3f3b1a694`)
 - **Repro:** `cargo run --release -p flythrough -- --source outdoor --castle-shot loggia --profile rich --headless --settled-start --frames 2 --still-at 1 --still-dir live` (`~/Work/svet-live-archive/owner-stills/bugs/BUG-0002.png`)
 - **Symptom:** `foliage_materials_for` pushes `castle::STONE` and `castle::LIMESTONE` into `vine_hosts`, sprouting dangling green swamp vines from clean Gothic belfry lancets, buttresses and vaulted loggia lintels.
@@ -97,3 +97,8 @@ Ephemeral ledger of active (`open` or `taken:plan:MMMM`) defects ([ADR-0153](adr
 - **Cite:** `apps/notre-dame/src/lib.rs:285` · **Found:** 2026-12-30 (`d97dfcba1`)
 - **Repro:** `cargo run --release -p flythrough -- --headless --source notre-dame --shot skyline --settled-start --frames 8 --still-at 4 --still-dir live` (`/home/igor/Work/svet-live-archive/owner-stills/bugs/bug-0019-nd-farfield-west-towers.png`)
 - **Symptom:** Beyond the 94.4 m (1,888-voxel) 5 cm FarField switch, 2.5D macro_surface samples the z=1380 West Tower roof slab and extrudes solid ashlar vertical skirts down all four faces, wiping out the dark twin slate bell-chamber louvers on distant east/skyline views.
+
+### BUG-0020 [minor · notre-dame · open] Night Nave lead roof shows orange step flecks near L0/L1 clip boundary
+- **Cite:** `apps/notre-dame/src/roof.rs:195` · **Found:** 2026-12-31 (`10b21921e`)
+- **Repro:** `cargo run --release -p flythrough -- --source notre-dame --profile rich --shot parvis --time 21:30 --lamp off` (`~/Work/svet-live-archive/owner-stills/bugs/notre-dame-night-roof-amber-flecks.jpg`)
+- **Symptom:** From elevated West Parvis at night, horizontal metallic lead-roof batten steps past the West Towers show warm orange flecks across the L0/L1 clip boundary (specular reflection of fleche/buttress floodlights or summary uplight bleed across the vault-attic chunk seam)
