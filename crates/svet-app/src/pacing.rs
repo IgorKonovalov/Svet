@@ -26,6 +26,11 @@ pub enum Pacing {
 }
 
 impl Pacing {
+    /// Phase-locked frame-rate cap at `hz` frames per second (`0` reads as `1`).
+    pub const fn cap(hz: u32) -> Self {
+        Self::Cap { hz }
+    }
+
     /// When the frame after one started at `last_start` may start; `None` for at once.
     pub fn next_deadline(self, last_start: Instant) -> Option<Instant> {
         match self {

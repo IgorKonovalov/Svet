@@ -46,8 +46,8 @@ pub fn note_edit(world: &World, result: &EditResult, targets: EditTargets<'_>) -
     if let Some(streamer) = targets.streamer {
         streamer.note_edits(world, &result.touched);
     }
-    if let (Some(frame), Some((min, max))) = (targets.frame, result.aabb) {
-        frame.invalidate(min.0, max.0);
+    if let Some(frame) = targets.frame {
+        frame.invalidate_edit(result);
     }
     notes
 }

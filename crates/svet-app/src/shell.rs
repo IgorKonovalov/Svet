@@ -251,7 +251,8 @@ pub struct ShellConfig {
     /// [`pick_surface_format`] orders the offered formats.
     pub prefer_srgb: bool,
     /// When the next frame starts; the default, [`Pacing::Unthrottled`], asks the compositor
-    /// for no frame callback.
+    /// for no frame callback ([`Pacing::Compositor`] and [`Pacing::cap`] pace to the display or a
+    /// rate cap).
     pub pacing: Pacing,
     /// The instant the shell's `start-up:` lines (window, instance, surface, adapter, device,
     /// the first present) are timed from: the process's start when the app passes it, else

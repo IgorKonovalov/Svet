@@ -432,7 +432,12 @@ impl Frame {
     /// `MAX_EDITS` touch no probe, which then refresh in their slices.
     /// A store holding a piece also keeps the box for [`LightStoreMut::rebake_digs`]; under the live
     /// queue the box goes to the queue instead, which re-bakes its rings over its slices.
-    pub fn invalidate(&mut self, min: [i32; 3], max: [i32; 3]) {
+    pub fn invalidate(
+        &mut self,
+        min: impl Into<svet_world::VoxelCoord>,
+        max: impl Into<svet_world::VoxelCoord>,
+    ) {
+        let (min, max) = (min.into().0, max.into().0);
         if self.baked.store.piece().is_some() && !self.queue_running() {
             self.baked.dig_boxes.push([min, max]);
         }
@@ -444,6 +449,14 @@ impl Frame {
             h.overflow = true;
         } else {
             h.edits.push([min, max]);
+        }
+    }
+
+    /// Invalidates temporal history, lamp probes and the light-store dig inbox over
+    /// `edit.aabb` when the edit changed at least one voxel (`None` is a no-op).
+    pub fn invalidate_edit(&mut self, edit: &svet_world::EditResult) {
+        if let Some((min, max)) = edit.aabb {
+            self.invalidate(min, max);
         }
     }
 
@@ -767,6 +780,29 @@ impl Frame {
     /// drops the history; the pipelines are kept.
     pub fn resize(&mut self, width: u32, height: u32) {
         self.set_sizes([width, height], [width, height]);
+    }
+
+    /// Resizes the presentation target to `output` pixels while preserving the active
+    /// [`RenderSettings::scale`] under FSR 2 (`1` without FSR 2). Calling with the current
+    /// output and active internal sizes is a no-op that preserves temporal history and
+    /// [`crate::debug::history_restarts`].
+    pub fn resize_output(&mut self, output: [u32; 2]) {
+        let output = output.map(|n| n.max(1));
+        let scale = self.settings().scale;
+        let internal = scale.internal(output);
+        let active_internal = if self.up.fsr.is_some() {
+            internal
+        } else {
+            output
+        };
+        if self.output == output
+            && self.internal_size() == active_internal
+            && self.up.requested == internal
+        {
+            return;
+        }
+        self.scale = scale;
+        self.set_sizes(internal, output);
     }
 
     /// Replaces the targets with ones for an image presented at `output` pixels and drops

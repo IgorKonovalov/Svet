@@ -85,6 +85,11 @@ impl App for Demo {
         baked.expect("the light store holds the world");
         self.0 = Some((mirror, frame, Presenter::new(dev, gpu.surface_format), lamp));
     }
+    fn resized(&mut self, gpu: &Gpu) {
+        if let Some((_, frame, _, _)) = self.0.as_mut() {
+            frame.resize_output(gpu.size);
+        }
+    }
     // readme:begin
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, out: &wgpu::TextureView) -> Flow {
         let (mirror, frame, presenter, lamp) = self.0.as_mut().expect("init ran");

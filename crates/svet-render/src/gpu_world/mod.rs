@@ -595,8 +595,8 @@ impl GpuWorld {
     }
 
     /// Moves the focus to the chunk holding `v`. Takes effect on the next `sync`.
-    pub fn set_focus(&mut self, v: VoxelCoord) {
-        let next = v.chunk();
+    pub fn set_focus(&mut self, v: impl Into<VoxelCoord>) {
+        let next = v.into().chunk();
         if next != self.window.focus {
             self.window.focus = next;
             self.window.rings.invalidate();
