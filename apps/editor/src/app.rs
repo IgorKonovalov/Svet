@@ -155,6 +155,7 @@ impl<A: InspectApp> Editor<A> {
     /// The editor around `app` in `layout`.
     pub fn with_layout(mut app: A, layout: Layout) -> Self {
         app.set_embedded(true);
+        app.set_want_pass_timings(false);
         let roles = app.roles();
         let specimens_launch = app.prefers_specimens_tab();
         let mut chrome = Chrome {
@@ -348,6 +349,7 @@ impl<A: InspectApp> Editor<A> {
     pub fn set_timing_hud_visible(&mut self, visible: bool) {
         self.chrome.timing_hud.visible = visible;
         self.input_dirty = true;
+        self.sync_want_pass_timings();
     }
 
     /// Floating Timing HUD state (Plan 0186).
@@ -472,6 +474,22 @@ impl<A: InspectApp> Editor<A> {
         self.chrome.model.profiler_open() && !self.chrome.full && self.chrome.layout.dock > 0.0
     }
 
+    /// Whether the editor currently requires per-pass GPU timings from the hosted [`InspectApp`]:
+    /// `true` while the floating Timing HUD is visible, live `Profiler` recording is active on an
+    /// open `Profiler` dock tab, or spike auto-freeze is armed; `false` otherwise so idle-profiler
+    /// editor frames run coalesced `ComputePass`es untimed (Plan 0218 Phase 3).
+    pub fn wants_pass_timings(&self) -> bool {
+        let armed = self.chrome.model.profiler.armed;
+        let recording = self.chrome.model.profiler.recording;
+        self.chrome.timing_hud.visible
+            || ((self.profiler_active() || armed) && (recording || armed))
+    }
+
+    fn sync_want_pass_timings(&mut self) {
+        let want = self.wants_pass_timings();
+        self.app.set_want_pass_timings(want);
+    }
+
     /// Opens or closes the in-editor `Profiler` dock tab; when closed and disarmed, [`Editor`]
     /// never calls [`InspectApp::profiler_snapshot`] (ADR-0126).
     pub fn set_profiler_active(&mut self, open: bool) {
@@ -481,6 +499,7 @@ impl<A: InspectApp> Editor<A> {
             self.chrome.model.bottom.tab = crate::ui::bottom::Tab::Project;
         }
         self.input_dirty = true;
+        self.sync_want_pass_timings();
     }
 
     /// Starts or stops live `Profiler` tab capture (for `SVET_EDITOR_PROFILER=1` under
@@ -492,6 +511,7 @@ impl<A: InspectApp> Editor<A> {
             self.chrome.model.profiler.stop_recording();
         }
         self.input_dirty = true;
+        self.sync_want_pass_timings();
     }
 
     /// Most recent typed profiler snapshot pulled while active or frozen, if any.
@@ -517,6 +537,7 @@ impl<A: InspectApp> Editor<A> {
             .model
             .profiler
             .apply_control_result(cmd, &res, frozen_snap);
+        self.sync_want_pass_timings();
         res
     }
 
@@ -720,6 +741,7 @@ impl<A: InspectApp> Editor<A> {
                 self.chrome.panels_with_overlays(ui, textures, surface_size);
         });
         self.drain_profiler_controls();
+        self.sync_want_pass_timings();
         let egui_repaint_now = full
             .viewport_output
             .get(&egui::ViewportId::ROOT)

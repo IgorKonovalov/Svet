@@ -55,7 +55,7 @@ impl Run {
             if let Err(e) = self.stream_step(&mut enc) {
                 return Err(self.mirror_failed(e));
             }
-            stream_ms = self.stream.as_ref().and_then(|s| s.cpu_ms.last().copied());
+            stream_ms = self.stream.as_ref().and_then(|s| s.cpu_ms.back().copied());
         } else if let Some(gfx) = self.gfx.as_mut() {
             // The light radius follows the camera on the bounded level too.
             gfx.mirror.set_focus(voxel_of(self.fly.camera.position));

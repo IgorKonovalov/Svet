@@ -190,7 +190,7 @@ impl Run {
             stream.streamer.update(&[voxel_of(camera.position)]);
             // Each tick's time, as the frame loop records it: `track` reads a chunk's wanted
             // tick through it.
-            stream.tick_ms.push(ms_since(self.start));
+            stream.push_tick_ms(ms_since(self.start));
             let ev = stream.poll();
             mirror.apply_events(&ev);
             frame.light_mut().take_prepared(&ev.prepared, &self.world);
@@ -382,7 +382,7 @@ impl Run {
             );
             stream.streamer.set_view(Some(view));
             stream.streamer.update(&[voxel_of(camera.position)]);
-            stream.tick_ms.push(ms_since(self.start));
+            stream.push_tick_ms(ms_since(self.start));
             let ev = stream.poll();
             mirror.apply_events(&ev);
             frame.light_mut().take_prepared(&ev.prepared, &self.world);

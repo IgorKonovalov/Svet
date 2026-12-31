@@ -49,10 +49,12 @@ fn payload_units(entry: u32) -> u32 {
 const COLUMN_CELL: i32 = 2;
 const COLUMN_CELLS: i32 = 32;
 
-// The finest clip level's mip-0 column top at world voxel column `x` (`level_columns`), or
-// `COLUMN_NONE` (`-2^31`) where no clip level window holds `x` (Plan 0153 Phase 2). Scalar
+// The finest clip level's mip-`mip` column top at world voxel column `x` (`level_columns`), or
+// `COLUMN_NONE` (`-2^31`) where no clip level window holds `x` (Plan 0153 Phase 2, Plan 0218
+// Phase 4). `mip` is expressed in near `column_map` mip units (`2^(1 + mip)`-voxel cell edge), so
+// clip level `k` (`2^(k + 1)`-voxel mip-0 cell edge) clamps to `eff_m = max(mip - k, 0)`. Scalar
 // right-shifts keep NVIDIA Vulkan codegen safe.
-fn level_column_top(x: vec2<i32>) -> i32 {
+fn level_column_top_mip(x: vec2<i32>, mip: u32) -> i32 {
     let w = far.window;
     if (far.levels == 0u || w <= 0) {
         return -2147483647 - 1;
@@ -65,11 +67,13 @@ fn level_column_top(x: vec2<i32>) -> i32 {
         if (any(rel < vec2<i32>(0)) || any(rel >= vec2<i32>(w))) {
             continue;
         }
+        let eff_m = min(select(0u, mip - k, mip > k), 5u);
+        let cells_m = COLUMN_CELLS >> eff_m;
         let tile = wrap_rel2(rel, clip_min_mod(k).xy, vec2<i32>(w));
         let base = vec2<i32>(chunk.x << s, chunk.y << s);
-        let cs = k + 1u;
+        let cs = k + 1u + eff_m;
         let local = vec2<i32>((x.x - base.x) >> cs, (x.y - base.y) >> cs);
-        let top = textureLoad(level_columns, tile * COLUMN_CELLS + local, i32(k - 1u), 0).x;
+        let top = textureLoad(level_columns, tile * cells_m + local, i32(k - 1u), i32(eff_m)).x;
         best = max(best, top);
         // Stop at level `k` once `top` sits strictly below `k`'s vertical ceiling so flat/moderate
         // terrain pays 1 texture load, while tall alpine walls rising past `L1`'s Z window climb
@@ -80,6 +84,10 @@ fn level_column_top(x: vec2<i32>) -> i32 {
         }
     }
     return best;
+}
+
+fn level_column_top(x: vec2<i32>) -> i32 {
+    return level_column_top_mip(x, 0u);
 }
 
 // Conservative mip-5 maximum of `level_columns` across `[q_min, q_max]` for the finest clip
@@ -117,25 +125,36 @@ fn level_columns_mip5_max(q_min: vec2<i32>, q_max: vec2<i32>) -> i32 {
     return COLUMN_NONE_I;
 }
 
+// Mip-sampled variant of `column_top_if_loaded` for long-range horizon queries (`shade.wgsl`
+// underwater distant-valley horizon, Plan 0218 Phase 4): reads mip `mip` (`0..=5`, `2^(1 + mip)`
+// voxel cell edge) of near `column_map` inside the mirror window and the scale-matched mip
+// `max(mip - k, 0)` of `level_columns` across active clip levels.
+fn column_top_if_loaded_mip(xy: vec2<f32>, mip: u32) -> i32 {
+    let lo = params.window_min.xy * 64;
+    let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
+    let raw = vec2<i32>(floor(xy));
+    let m = min(mip, 5u);
+    let cells_m = COLUMN_CELLS >> m;
+    var top = COLUMN_NONE_I;
+    if (all(raw >= lo) && all(raw <= hi)) {
+        let c = vec2<i32>(raw.x >> 6u, raw.y >> 6u);
+        let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
+        let cs = 1u + m;
+        let local = vec2<i32>((raw.x - c.x * 64) >> cs, (raw.y - c.y * 64) >> cs);
+        top = textureLoad(column_map, tile * cells_m + local, i32(m)).x;
+    }
+    if (far.levels > 0u) {
+        top = max(top, level_column_top_mip(raw, mip));
+    }
+    return top;
+}
+
 // The column map's top at `p`'s voxel column if that column is loaded (max of near `column_map`
 // and far `level_columns` inside the mirror window so `r_lod`-clipped `L1+` roofs are preserved
 // over near floors, else `level_columns`), or `COLUMN_NONE_I` when unloaded without clamping to
 // the near window's edge (Plan 0155, Plan 0187).
 fn column_top_if_loaded(p: vec3<f32>) -> i32 {
-    let lo = params.window_min.xy * 64;
-    let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
-    let raw = vec2<i32>(floor(p.xy));
-    var top = COLUMN_NONE_I;
-    if (all(raw >= lo) && all(raw <= hi)) {
-        let c = vec2<i32>(raw.x >> 6u, raw.y >> 6u);
-        let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
-        let local = (raw - c * 64) / COLUMN_CELL;
-        top = textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
-    }
-    if (far.levels > 0u) {
-        top = max(top, level_column_top(raw));
-    }
-    return top;
+    return column_top_if_loaded_mip(p.xy, 0u);
 }
 
 // The column map's top at `p`'s voxel column: inside the near window takes the max of near

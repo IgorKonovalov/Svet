@@ -22,7 +22,7 @@ pub(crate) const SUBVOXEL_DIR_Z: u32 = 32;
 /// Total `u32` words in the `128 x 128 x 32` toroidal directory (`524,288` words = `2 MiB`).
 pub(crate) const SUBVOXEL_DIR_LEN: u32 = SUBVOXEL_DIR_XY * SUBVOXEL_DIR_XY * SUBVOXEL_DIR_Z;
 /// Non-allocating directory sentinel marking a brick evaluated as empty (`0` pool slots used).
-pub(crate) const SUBVOXEL_DIR_EMPTY: u32 = 0xFFFF_FFFF;
+pub const SUBVOXEL_DIR_EMPTY: u32 = 0xFFFF_FFFF;
 /// Word offset of the `4`-bit-per-material host role table (`2,048` words = `8 KiB`, covering
 /// `16,384` material ids across grass, broadleaf/needle/willow foliage and vine overhangs).
 pub(crate) const SUBVOXEL_MAT_MASK_BASE: u32 = 16;
@@ -31,7 +31,7 @@ pub(crate) const SUBVOXEL_MAT_MASK_WORDS: u32 = 2048;
 /// Word offset of the GPU slot free-stack (`6,144` `u32` entries = `24 KiB`).
 pub(crate) const SUBVOXEL_FREE_STACK_BASE: u32 = SUBVOXEL_MAT_MASK_BASE + SUBVOXEL_MAT_MASK_WORDS;
 /// Capacity of the GPU slot free-stack (`>= SUBVOXEL_MAX_SLOTS`).
-pub(crate) const SUBVOXEL_FREE_STACK_LEN: u32 = 6_144;
+pub const SUBVOXEL_FREE_STACK_LEN: u32 = 6_144;
 /// Word offset of the `128 x 128 x 32` toroidal directory (`8,256` words, 256-byte aligned).
 pub(crate) const SUBVOXEL_DIR_BASE: u32 = 8_256;
 /// Word offset of the fixed `23.625 MiB` sub-brick pool (`532,544` words).
@@ -132,6 +132,8 @@ pub struct SubvoxelStats {
     pub live_bytes: u64,
     /// High-water mark of allocated slots since the last rebuild.
     pub alloc_cursor: u32,
+    /// Current slot free-stack top index (`0..=SUBVOXEL_FREE_STACK_LEN`).
+    pub free_top: i32,
     /// Bricks dropped because the fixed pool reached capacity (`0` under normal budgets).
     pub overflow_count: u32,
 }

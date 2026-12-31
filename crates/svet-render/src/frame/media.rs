@@ -1,10 +1,11 @@
 //! Frame-side GPU targets, uniform state and dispatches for the 3D froxel participating-media
 //! pipeline (ADR-0133, Plan 0180).
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use super::*;
+use crate::clouds::CloudQuality;
 use crate::media::{
     FROXEL_FAR_M, FROXEL_NEAR_M, MAX_MEDIA_VOLUMES, MediaVolume, VolumetricQuality,
     froxel_log_ratio, sanitize_volume,
@@ -17,7 +18,21 @@ pub(crate) const FROXEL_WGSL: &str = include_str!("../shaders/froxel.wgsl");
 /// Froxel compute workgroup edge along X, Y and Z for `froxel_scatter`.
 const SCATTER_WG: u32 = 4;
 
-/// GPU uniform block bound by `froxel_depth`, `froxel_scatter` and `froxel_integrate` (`3136 B`).
+/// Decaying local edit-box slots retained across the 8-stratum IGN convergence window (`Plan 0218`).
+pub(crate) const MAX_FROXEL_EDITS: usize = 8;
+
+/// Frame count over which a local edit box re-accumulates its 8 IGN depth strata (`0..8`).
+const FROXEL_EDIT_DECAY_FRAMES: u32 = 8;
+
+/// GPU edit AABB (`min_vox..max_vox + 1`) and local decay age (`0..7`) in [`FroxelUniform`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct FroxelEditBox {
+    pub(crate) min_age: [f32; 4],
+    pub(crate) max_pad: [f32; 4],
+}
+
+/// GPU uniform block bound by `froxel_depth`, `froxel_scatter` and `froxel_integrate` (`3408 B`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct FroxelUniform {
@@ -26,10 +41,20 @@ pub(crate) struct FroxelUniform {
     pub(crate) env_params: [f32; 4],
     pub(crate) tune_params: [f32; 4],
     pub(crate) volumes: [MediaVolume; MAX_MEDIA_VOLUMES],
+    pub(crate) edit_count: [u32; 4],
+    pub(crate) edit_boxes: [FroxelEditBox; MAX_FROXEL_EDITS],
 }
 
-const _: () = assert!(size_of::<FroxelUniform>() == 3136);
+const _: () = assert!(size_of::<FroxelUniform>() == 3408);
 const _: () = assert!(size_of::<FroxelUniform>().is_multiple_of(16));
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FroxelEnvKey {
+    far_key: [u32; 4],
+    sky_media: [u32; 5],
+    weather_haze_flash: [u32; 2],
+    cloud_time: u32,
+}
 
 /// Allocated 2D depth-bounds and 3D `Rgba16Float` froxel textures for an active
 /// [`VolumetricQuality`] tier (`Low`, `Medium` or `High`).
@@ -114,6 +139,10 @@ pub(super) struct MediaState {
     pub(super) volumes_changed: AtomicBool,
     pub(super) lights_changed: AtomicBool,
     pub(super) still_frames: AtomicU32,
+    pub(super) rest_frame: AtomicU32,
+    pub(super) last_dispatches: AtomicU32,
+    edit_boxes: Mutex<Vec<([[i32; 3]; 2], u32)>>,
+    prev_env: Mutex<Option<FroxelEnvKey>>,
     pub(super) dust_scale: f32,
     pub(super) valley_scale: f32,
     pub(super) rayleigh_mie_mix: f32,
@@ -142,9 +171,10 @@ impl MediaState {
             mapped_at_creation: false,
         });
         Self {
-            // Starts at `Medium` (`RenderSettings::default`), lazily allocating 3D targets on the
-            // first active encode so bare `Frame::new` holds 0 froxel bytes until media is active.
-            quality: VolumetricQuality::Medium,
+            // Bare `Frame::new` starts at `Off` (`0 B`, `0` dispatches, matching `Clouds: None`
+            // and `Grass: Off`); `RenderSettings::default()` and discrete profiles enable `Medium`
+            // or `High` via `apply_settings` (`Plan 0218` Phase 2).
+            quality: VolumetricQuality::Off,
             volumes: [MediaVolume::default(); MAX_MEDIA_VOLUMES],
             volume_count: 0,
             targets: OnceLock::new(),
@@ -156,6 +186,10 @@ impl MediaState {
             volumes_changed: AtomicBool::new(false),
             lights_changed: AtomicBool::new(false),
             still_frames: AtomicU32::new(0),
+            rest_frame: AtomicU32::new(0),
+            last_dispatches: AtomicU32::new(0),
+            edit_boxes: Mutex::new(Vec::new()),
+            prev_env: Mutex::new(None),
             dust_scale: 1.0,
             valley_scale: 1.0,
             rayleigh_mie_mix: 0.25,
@@ -193,6 +227,55 @@ impl MediaState {
     pub(super) fn reset_temporal(&self) {
         self.history_ready.store(false, Ordering::Relaxed);
         self.still_frames.store(0, Ordering::Relaxed);
+        self.rest_frame.store(0, Ordering::Relaxed);
+        self.edit_boxes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        *self
+            .prev_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
+    fn step_edit_boxes(
+        &self,
+        valid: bool,
+        boxes: &[[[i32; 3]; 2]],
+    ) -> (u32, [FroxelEditBox; MAX_FROXEL_EDITS]) {
+        let mut active = self
+            .edit_boxes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !valid {
+            active.clear();
+            return (0, [FroxelEditBox::default(); MAX_FROXEL_EDITS]);
+        }
+        for (_, age) in active.iter_mut() {
+            *age += 1;
+        }
+        active.retain(|&(_, age)| age < FROXEL_EDIT_DECAY_FRAMES);
+        for &[lo, hi] in boxes {
+            if active.len() < MAX_FROXEL_EDITS {
+                active.push(([lo, hi], 0));
+            } else {
+                let (merged, age) = &mut active[0];
+                merged[0] = std::array::from_fn(|k| merged[0][k].min(lo[k]));
+                merged[1] = std::array::from_fn(|k| merged[1][k].max(hi[k]));
+                *age = 0;
+            }
+        }
+        let mut gpu = [FroxelEditBox::default(); MAX_FROXEL_EDITS];
+        for (dst, &([lo, hi], age)) in gpu.iter_mut().zip(active.iter()) {
+            dst.min_age = [lo[0] as f32, lo[1] as f32, lo[2] as f32, age as f32];
+            dst.max_pad = [
+                (hi[0] + 1) as f32,
+                (hi[1] + 1) as f32,
+                (hi[2] + 1) as f32,
+                0.0,
+            ];
+        }
+        (active.len() as u32, gpu)
     }
 
     #[cfg(feature = "test-support")]
@@ -369,18 +452,56 @@ impl Frame {
         })
     }
 
+    fn froxel_env_key(&self, p: &Params) -> FroxelEnvKey {
+        let sky_media = self.sky.sky.as_ref().map_or([0; 5], |s| {
+            [
+                s.haze.to_bits(),
+                s.mist.density_per_km.to_bits(),
+                s.mist.falloff_m.to_bits(),
+                s.mist.base_m.to_bits(),
+                s.mist.g.to_bits(),
+            ]
+        });
+        let weather_haze_flash = if self.weather.quality != crate::WeatherQuality::Off {
+            [
+                self.weather.weather.state().haze.to_bits(),
+                self.weather.weather.flash_intensity().to_bits(),
+            ]
+        } else {
+            [0; 2]
+        };
+        let cloud_time = match (self.clouds.quality, self.clouds.config.as_ref()) {
+            (q, Some(c)) if q != CloudQuality::Off && c.coverage > 0.0 && c.density > 0.0 => {
+                c.time_s.to_bits()
+            }
+            _ => 0,
+        };
+        FroxelEnvKey {
+            far_key: p.far_key.map(f32::to_bits),
+            sky_media,
+            weather_haze_flash,
+            cloud_time,
+        }
+    }
+
     /// Writes `FroxelUniform` and returns the dispatches for `froxel_depth`, `froxel_scatter` and
     /// `froxel_integrate`.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "froxel uniform takes world/cloud binds, frame params, edit boxes and history mode"
+    )]
     pub(super) fn froxel_dispatches<'a>(
         &'a self,
         world: &'a wgpu::BindGroup,
         clouds_bsm_bind: &'a wgpu::BindGroup,
         binds: Option<&'a FroxelBinds>,
         p: &Params,
-        edits_landed: bool,
+        boxes: &[[[i32; 3]; 2]],
+        edit_overflow: bool,
         keep: Keep,
     ) -> [Dispatches<'a>; 3] {
         let Some(fb) = binds else {
+            self.media.last_dispatches.store(0, Ordering::Relaxed);
             self.media.reset_temporal();
             return [Dispatches::default(); 3];
         };
@@ -394,7 +515,7 @@ impl Frame {
                 .store(time_s.to_bits(), Ordering::Relaxed);
         }
 
-        let (hist_valid, still) = if keep == Keep::History {
+        let (hist_valid, still, edit_n, edit_boxes, frozen_frame) = if keep == Keep::History {
             let vol_changed = self.media.volumes_changed.swap(false, Ordering::Relaxed);
             let light_jump = self.media.lights_changed.swap(false, Ordering::Relaxed)
                 || self.state.lamp_changed.load(Ordering::Relaxed);
@@ -402,26 +523,56 @@ impl Frame {
                 && (p.lighting & LIGHTING_SKY_CHANGED) == 0
                 && !light_jump
                 && !vol_changed
-                && !edits_landed;
+                && !edit_overflow;
             let was_ready = self.media.history_ready.load(Ordering::Relaxed);
             let valid = frame_hist_ok && was_ready;
+            let env_now = self.froxel_env_key(p);
+            let env_changed = {
+                let mut slot = self
+                    .media
+                    .prev_env
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let changed = slot.is_some_and(|prev| prev != env_now);
+                *slot = Some(env_now);
+                changed
+            };
             let s = if valid && (p.history >> HISTORY_STILL_SHIFT) > 0 {
-                self.media
-                    .still_frames
-                    .fetch_add(1, Ordering::Relaxed)
-                    .saturating_add(1)
-                    .min(64)
+                let next = if env_changed {
+                    7
+                } else {
+                    self.media
+                        .still_frames
+                        .load(Ordering::Relaxed)
+                        .saturating_add(1)
+                        .min(64)
+                };
+                self.media.still_frames.store(next, Ordering::Relaxed);
+                next
             } else {
                 self.media.still_frames.store(0, Ordering::Relaxed);
                 0
             };
+            let frozen = if s <= 7 {
+                self.media.rest_frame.store(p.frame, Ordering::Relaxed);
+                p.frame
+            } else {
+                self.media.rest_frame.load(Ordering::Relaxed)
+            };
+            let (edit_n, edit_boxes) = self.media.step_edit_boxes(valid, boxes);
             self.media.history_ready.store(true, Ordering::Relaxed);
-            (valid, s)
+            (valid, s, edit_n, edit_boxes, frozen)
         } else {
             // `Keep::Alone` still writes `scatter_hist[cur]` without advancing history, so
             // invalidate temporal history rather than letting the next frame read it.
             self.media.reset_temporal();
-            (false, 0)
+            (
+                false,
+                0,
+                0,
+                [FroxelEditBox::default(); MAX_FROXEL_EDITS],
+                p.frame,
+            )
         };
 
         let u = FroxelUniform {
@@ -440,9 +591,12 @@ impl Frame {
                 still as f32,
             ],
             volumes: self.media.volumes,
+            edit_count: [edit_n, frozen_frame, 0, 0],
+            edit_boxes,
         };
         self.queue
             .write_buffer(&self.media.uniform, 0, bytemuck::bytes_of(&u));
+        self.media.last_dispatches.store(3, Ordering::Relaxed);
 
         let xy_wg = [
             fb.grid[0].div_ceil(WORKGROUP),

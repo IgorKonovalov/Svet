@@ -194,6 +194,112 @@ fn froxel_ign(gid: vec3<u32>, frame: u32) -> f32 {
     return fract(spatial + f32(vdc) * 0.125);
 }
 
+// NaN-safe ray-segment vs AABB `[bmin, bmax]` test over `t in [t_min, t_max]` (Plan 0218 Phase 2).
+fn froxel_ray_hits_box(
+    o: vec3<f32>,
+    d: vec3<f32>,
+    bmin: vec3<f32>,
+    bmax: vec3<f32>,
+    t_min: f32,
+    t_max: f32,
+) -> bool {
+    var t0 = t_min;
+    var t1 = t_max;
+    for (var k = 0; k < 3; k++) {
+        let dk = d[k];
+        let ok = o[k];
+        if (abs(dk) < 1e-6) {
+            if (ok < bmin[k] || ok > bmax[k]) {
+                return false;
+            }
+        } else {
+            let inv_d = 1.0 / dk;
+            let ta = (bmin[k] - ok) * inv_d;
+            let tb = (bmax[k] - ok) * inv_d;
+            t0 = max(t0, min(ta, tb));
+            t1 = min(t1, max(ta, tb));
+            if (t0 > t1) {
+                return false;
+            }
+        }
+    }
+    return t0 <= t1;
+}
+
+// Minimum decay age (`0..7`, or `1000u` when unaffected) across active local edit boxes whose
+// dilated AABB intersects this froxel's view-ray cell or its sun / shadow-casting light ray cone
+// (Plan 0218 Phase 2).
+fn froxel_edit_min_age(
+    view_o: vec3<f32>,
+    view_d: vec3<f32>,
+    w_center: vec3<f32>,
+    t0_vox: f32,
+    t1_vox: f32,
+    lat_pad_vox: f32,
+    cone_pad_vox: f32,
+    has_key: bool,
+) -> u32 {
+    let n = min(froxel_u.edit_count.x, 8u);
+    if (n == 0u) {
+        return 1000u;
+    }
+    let l_count = min(lights.count, MAX_LIGHTS);
+    var min_age = 1000u;
+    for (var i = 0u; i < n; i++) {
+        let eb = froxel_u.edit_boxes[i];
+        let age = u32(max(eb.min_age.w, 0.0));
+        if (age >= min_age) {
+            continue;
+        }
+        let bmin = eb.min_age.xyz;
+        let bmax = eb.max_pad.xyz;
+        if (froxel_ray_hits_box(
+            view_o,
+            view_d,
+            bmin - vec3<f32>(lat_pad_vox),
+            bmax + vec3<f32>(lat_pad_vox),
+            t0_vox,
+            t1_vox,
+        )) {
+            min_age = age;
+            if (min_age == 0u) {
+                return 0u;
+            }
+            continue;
+        }
+        let cmin = bmin - vec3<f32>(cone_pad_vox);
+        let cmax = bmax + vec3<f32>(cone_pad_vox);
+        if (has_key && froxel_ray_hits_box(w_center, sky.key_dir, cmin, cmax, 0.0, BIG)) {
+            min_age = age;
+            if (min_age == 0u) {
+                return 0u;
+            }
+            continue;
+        }
+        for (var li_idx = 0u; li_idx < l_count; li_idx++) {
+            let li = lights.l[li_idx];
+            if ((li.flags & (LIGHT_ON | LIGHT_SHADOWS)) != (LIGHT_ON | LIGHT_SHADOWS)
+                || li.intensity <= 0.0) {
+                continue;
+            }
+            let to_l = li.pos - w_center;
+            let d2 = dot(to_l, to_l);
+            if (light_window(li, d2) <= 0.0) {
+                continue;
+            }
+            let dist = sqrt(max(d2, 1e-6));
+            if (froxel_ray_hits_box(w_center, to_l / dist, cmin, cmax, 0.0, dist)) {
+                min_age = age;
+                if (min_age == 0u) {
+                    return 0u;
+                }
+                break;
+            }
+        }
+    }
+    return min_age;
+}
+
 // Smooth 3D value noise in `[0, 1]` for local `MediaVolume`, valley fog and indoor dust wisps.
 fn froxel_hash3(p: vec3<i32>) -> f32 {
     let ux = u32(p.x) * 73856093u;

@@ -43,6 +43,12 @@ pub trait InspectApp: App {
     fn set_embedded(&mut self, embedded: bool) {
         let _ = embedded;
     }
+    /// Tells the hosted app whether the editor currently needs per-pass GPU timings (`true` when
+    /// the floating Timing HUD or live/armed `Profiler` capture is active; `false` when closed so
+    /// default editor frames coalesce `ComputePass`es untimed, Plan 0218 Phase 3).
+    fn set_want_pass_timings(&mut self, want: bool) {
+        let _ = want;
+    }
     /// Typed in-process frame profiler snapshot (`gpu_passes` includes `"egui"` when `egui_gpu_ms`
     /// is supplied), `None` when unsupported or before start (ADR-0126). Never called by
     /// [`crate::app::Editor`] while the `Profiler` tab is closed and disarmed.
@@ -117,6 +123,10 @@ impl InspectApp for flythrough::app::Flythrough {
 
     fn set_embedded(&mut self, embedded: bool) {
         flythrough::app::Flythrough::set_embedded(self, embedded);
+    }
+
+    fn set_want_pass_timings(&mut self, want: bool) {
+        flythrough::app::Flythrough::set_want_pass_timings(self, want);
     }
 
     fn profiler_snapshot(&self, egui_gpu_ms: Option<f32>) -> Option<ProfilerSnapshot> {

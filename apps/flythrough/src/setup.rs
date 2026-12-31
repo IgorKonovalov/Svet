@@ -1112,6 +1112,7 @@ pub fn flythrough(start: Instant, mut args: Args) -> Result<Flythrough, String> 
         switching: None,
         state_gen_base: 0,
         embedded: false,
+        want_pass_timings: false,
         pipeline_cache: None,
         pending_began: None,
         pending_switch: None,

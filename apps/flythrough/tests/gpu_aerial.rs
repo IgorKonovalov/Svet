@@ -140,6 +140,11 @@ pub(crate) mod shadowed_shafts {
     pub(crate) fn set_aerial(f: &mut Frame, on: bool) {
         let mut s = f.settings();
         s.aerial = on;
+        s.volumetrics = if on {
+            svet_render::VolumetricQuality::Medium
+        } else {
+            svet_render::VolumetricQuality::Off
+        };
         f.apply_settings(&s);
     }
 

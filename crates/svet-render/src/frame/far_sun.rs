@@ -292,56 +292,29 @@ impl Frame {
         self.queue
             .write_buffer(&fs.tiles, 0, bytemuck::cast_slice(&ids));
         let [level_store, store_mips] = world.sun_store();
-        let view = |t: &wgpu::Texture, dimension| {
-            t.create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(dimension),
-                ..Default::default()
-            })
-        };
-        let mip = |t: &wgpu::Texture, m| {
-            t.create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_mip_level: m,
-                mip_level_count: Some(1),
-                ..Default::default()
-            })
-        };
-        let arr = wgpu::TextureViewDimension::D2Array;
-        let levels = view(world.level_columns(), arr);
-        let level_store_v = view(level_store, arr);
-        fn buf(binding: u32, b: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
-            wgpu::BindGroupEntry {
-                binding,
-                resource: b.as_entire_binding(),
-            }
-        }
-        fn tex(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
-            wgpu::BindGroupEntry {
-                binding,
-                resource: wgpu::BindingResource::TextureView(v),
-            }
-        }
-        let g0 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("far sun world"),
-            layout: &fs.layouts[0],
-            entries: &[
-                buf(0, &fs.params),
-                buf(1, world.pool_shard(0)),
-                buf(2, world.records()),
-                buf(3, world.table()),
-                buf(4, world.materials()),
-                buf(7, world.pool_shard(1)),
-                buf(8, world.pool_shard(2)),
-                buf(9, world.pool_shard(3)),
-                buf(20, &fs.far),
-                tex(21, &levels),
+        let g0 = self.binds.io_at(
+            &self.device,
+            &fs.layouts[0],
+            &[0, 1, 2, 3, 4, 7, 8, 9, 20, 21],
+            &[
+                Res::Buf(&fs.params),
+                Res::Buf(world.pool_shard(0)),
+                Res::Buf(world.records()),
+                Res::Buf(world.table()),
+                Res::Buf(world.materials()),
+                Res::Buf(world.pool_shard(1)),
+                Res::Buf(world.pool_shard(2)),
+                Res::Buf(world.pool_shard(3)),
+                Res::Buf(&fs.far),
+                Res::TexArray(world.level_columns()),
             ],
-        });
-        let g1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("far sun"),
-            layout: &fs.layouts[1],
-            entries: &[buf(0, &fs.tiles), tex(2, &level_store_v)],
-        });
+        );
+        let g1 = self.binds.io_at(
+            &self.device,
+            &fs.layouts[1],
+            &[0, 2],
+            &[Res::Buf(&fs.tiles), Res::TexArray(level_store)],
+        );
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("far sun"),
             timestamp_writes: None,
@@ -357,17 +330,17 @@ impl Frame {
         {
             return;
         }
-        let (m1, m2) = (mip(store_mips, 0), mip(store_mips, 1));
-        let g1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("far sun mips"),
-            layout: &fs.mips_layout,
-            entries: &[
-                buf(0, &fs.tiles),
-                tex(6, &level_store_v),
-                tex(7, &m1),
-                tex(8, &m2),
+        let g1 = self.binds.io_at(
+            &self.device,
+            &fs.mips_layout,
+            &[0, 6, 7, 8],
+            &[
+                Res::Buf(&fs.tiles),
+                Res::TexArray(level_store),
+                Res::TexMip(store_mips, 0),
+                Res::TexMip(store_mips, 1),
             ],
-        });
+        );
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("far sun mips"),
             timestamp_writes: None,

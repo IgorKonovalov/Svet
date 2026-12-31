@@ -13,10 +13,11 @@ use super::push::{EntityPushField, EntityPushGpu};
 use super::ring::{DEFAULT_RING_RADIUS_M, RingTracker, RingWork, TAPER_SPAN_M};
 use super::{
     SUBVOXEL_DATA_BYTES, SUBVOXEL_DIR_BASE, SUBVOXEL_DIR_LEN, SUBVOXEL_FOLIAGE_RADIUS_M,
-    SUBVOXEL_MAT_MASK_BASE, SUBVOXEL_MAT_MASK_WORDS, SUBVOXEL_MAX_BLADE_VOX, SUBVOXEL_MAX_SLOTS,
-    SUBVOXEL_SLOT_WORDS, SUBVOXEL_VINE_RADIUS_M, SUBVOXEL_WORK_BYTES, SV_MODE_DAPPLE,
-    SV_MODE_FRINGES, SV_MODE_GRASS, SV_MODE_VINES, SV_ROLE_GRASS, SV_ROLE_LEAF_BROAD,
-    SV_ROLE_LEAF_NEEDLE, SV_ROLE_LEAF_WILLOW, SV_ROLE_VINE_HOST, SubvoxelStats, SubvoxelUniform,
+    SUBVOXEL_FREE_STACK_BASE, SUBVOXEL_FREE_STACK_LEN, SUBVOXEL_MAT_MASK_BASE,
+    SUBVOXEL_MAT_MASK_WORDS, SUBVOXEL_MAX_BLADE_VOX, SUBVOXEL_MAX_SLOTS, SUBVOXEL_SLOT_WORDS,
+    SUBVOXEL_VINE_RADIUS_M, SUBVOXEL_WORK_BYTES, SV_MODE_DAPPLE, SV_MODE_FRINGES, SV_MODE_GRASS,
+    SV_MODE_VINES, SV_ROLE_GRASS, SV_ROLE_LEAF_BROAD, SV_ROLE_LEAF_NEEDLE, SV_ROLE_LEAF_WILLOW,
+    SV_ROLE_VINE_HOST, SubvoxelStats, SubvoxelUniform,
 };
 
 /// Lazily allocated fixed-budget GPU buffers for active sub-voxel vegetation (`<= 26 MiB`,
@@ -405,8 +406,76 @@ impl SubvoxelState {
             max_slots: SUBVOXEL_MAX_SLOTS,
             live_bytes: u64::from(live_slots) * u64::from(SUBVOXEL_SLOT_WORDS) * 4,
             alloc_cursor: header[0],
+            free_top: header[1] as i32,
             overflow_count: header[3],
         }
+    }
+
+    /// Reads back the allocator header, `free_stack` (`SUBVOXEL_FREE_STACK_LEN` words) and
+    /// toroidal `dir` (`SUBVOXEL_DIR_LEN` words) in one GPU copy for white-box pool audits.
+    pub(crate) fn read_pool_audit(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> (SubvoxelStats, Vec<u32>, Vec<u32>) {
+        let reserved_bytes = self.reserved_bytes();
+        let Some(pool) = self.pool.get() else {
+            return (
+                SubvoxelStats {
+                    reserved_bytes,
+                    max_slots: SUBVOXEL_MAX_SLOTS,
+                    ..SubvoxelStats::default()
+                },
+                Vec::new(),
+                Vec::new(),
+            );
+        };
+        let word_count = (SUBVOXEL_DIR_BASE + SUBVOXEL_DIR_LEN) as usize;
+        let bytes =
+            crate::readback::read_buffer(device, queue, &pool.data, 0, (word_count * 4) as u64);
+        let words: Vec<u32> = bytemuck::pod_collect_to_vec(&bytes);
+        let live_slots = words[2];
+        let stats = SubvoxelStats {
+            reserved_bytes,
+            live_slots,
+            max_slots: SUBVOXEL_MAX_SLOTS,
+            live_bytes: u64::from(live_slots) * u64::from(SUBVOXEL_SLOT_WORDS) * 4,
+            alloc_cursor: words[0],
+            free_top: words[1] as i32,
+            overflow_count: words[3],
+        };
+        let fs_start = SUBVOXEL_FREE_STACK_BASE as usize;
+        let fs_end = fs_start + SUBVOXEL_FREE_STACK_LEN as usize;
+        let dir_start = SUBVOXEL_DIR_BASE as usize;
+        let dir_end = dir_start + SUBVOXEL_DIR_LEN as usize;
+        (
+            stats,
+            words[fs_start..fs_end].to_vec(),
+            words[dir_start..dir_end].to_vec(),
+        )
+    }
+
+    /// Seeds `sv_buf.free_top` in the pool header and returns the group-2 bind group for a
+    /// standalone `subvoxel_clamp` test dispatch (`Plan 0218 Phase 1`).
+    pub(crate) fn seed_free_top_for_clamp(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        binds: &BindCache,
+        fill_layout: &wgpu::BindGroupLayout,
+        seed_free_top: i32,
+    ) -> wgpu::BindGroup {
+        let pool = self.ensure_pool(device);
+        queue.write_buffer(&pool.data, 4, &seed_free_top.to_le_bytes());
+        binds.io(
+            device,
+            fill_layout,
+            &[
+                Res::Buf(&pool.clear_uniform),
+                Res::Buf(&pool.data),
+                Res::Buf(&pool.work_clear),
+            ],
+        )
     }
 
     /// Updates uniforms, steps wind time and the entity push texture, clears the directory on

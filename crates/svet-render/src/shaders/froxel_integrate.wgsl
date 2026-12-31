@@ -33,6 +33,13 @@ struct MediaVolumeGpu {
     flags: u32,
 };
 
+struct FroxelEditBoxGpu {
+    // xyz = inclusive lower voxel corner, w = local decay age in frames (0..7).
+    min_age: vec4<f32>,
+    // xyz = exclusive upper voxel corner (max + 1), w = 0.
+    max_pad: vec4<f32>,
+};
+
 struct FroxelUniform {
     // xyz = (W, H, D), w = active MediaVolume count (0..=32).
     grid_count: vec4<u32>,
@@ -43,6 +50,9 @@ struct FroxelUniform {
     // (rayleigh_mie_mix, hollow_depth_m, history_valid, still_frames).
     tune_params: vec4<f32>,
     volumes: array<MediaVolumeGpu, 32>,
+    // x = active edit boxes (0..=8), y = frozen IGN rest frame index.
+    edit_count: vec4<u32>,
+    edit_boxes: array<FroxelEditBoxGpu, 8>,
 };
 
 // `froxel_depth` group-2 bindings.

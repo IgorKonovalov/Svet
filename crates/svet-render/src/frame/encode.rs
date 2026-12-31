@@ -618,10 +618,10 @@ impl Frame {
         }
     }
 
-    /// The held dig boxes: every edit box from its frame until the live queue holds no dig
-    /// (with none, its frame) and DIG_HOLD_FADE frames more, written into `edits` after its
-    /// kill boxes in the room left. The store holds each box's value as a record
-    /// (`bake::held`); the boxes tell the shaders which faces are a dig's (`in_held_box`).
+    /// The held dig boxes: up to [`MAX_EDITS`] newest edit boxes kept from their frame until the
+    /// live queue holds no dig and [`DIG_HOLD_FADE`] frames more (expiring per box once
+    /// `frames_left == 0`, Plan 0218 Phase 4), written into `edits` after its kill boxes in the
+    /// room left (`in_held_box`).
     fn hold_digs(&self, h: &mut History, edits: &mut EditsUniform) {
         let digs = self
             .baked
@@ -630,21 +630,36 @@ impl Frame {
             // A dig's block fading in the light pass counts until its list is applied: its
             // fade starts at the apply (ADR-0108).
             .is_some_and(|q| q.stats().digs > 0 || q.stats().digs_unapplied > 0);
-        h.dig_left = if digs || !h.edits.is_empty() {
-            DIG_HOLD_FADE
+        let hold = DIG_HOLD_FADE as u8;
+        if digs {
+            for e in &mut h.dig_held {
+                e.frames_left = hold;
+            }
         } else {
-            h.dig_left.saturating_sub(1)
-        };
-        h.dig_held.extend(h.edits.iter().copied());
-        if h.dig_left == 0 {
-            h.dig_held.clear();
+            for e in &mut h.dig_held {
+                e.frames_left = e.frames_left.saturating_sub(1);
+            }
+            h.dig_held.retain(|e| e.frames_left > 0);
+        }
+        h.dig_held
+            .extend(h.edits.iter().copied().map(|aabb| HeldEdit {
+                aabb,
+                frames_left: hold,
+            }));
+        if h.dig_held.len() > MAX_EDITS {
+            let drop_n = h.dig_held.len() - MAX_EDITS;
+            h.dig_held.drain(..drop_n);
         }
         let at = h.edits.len();
-        for (i, [min, max]) in h.dig_held.iter().take(MAX_EDITS - at).enumerate() {
+        let room = MAX_EDITS - at;
+        let start = h.dig_held.len().saturating_sub(room);
+        let shown = &h.dig_held[start..];
+        for (i, entry) in shown.iter().enumerate() {
+            let [min, max] = entry.aabb;
             edits.boxes[2 * (at + i)] = [min[0], min[1], min[2], 0];
             edits.boxes[2 * (at + i) + 1] = [max[0], max[1], max[2], 0];
         }
-        edits.held = h.dig_held.len().min(MAX_EDITS - at) as u32;
+        edits.held = shown.len() as u32;
     }
 
     /// Builds the `"light"` compute dispatch for the active frame.
@@ -799,7 +814,8 @@ impl Frame {
             &binds.clouds_bsm_bind,
             froxel_binds.as_ref(),
             &p,
-            !uni.boxes.is_empty(),
+            &uni.boxes,
+            uni.edit_overflow,
             keep,
         );
         queue.write_buffer(&self.state.params, 0, bytemuck::bytes_of(&p));

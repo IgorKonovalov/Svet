@@ -592,6 +592,8 @@ fn sky_row(modes: &crate::hud::Modes, pass_ms: Option<&[f64]>) -> Option<hud::Sk
 
 /// Coalesces exposure, frame-timer and HUD-timer readbacks behind one non-blocking `device.poll`
 /// (Plan 0151 Phase 5). When `exact` is true, waits for the frame timer's newest set instead.
+/// Returns `(exposure, pass_ms, was_whole_frame, hud_ms)` so 2-timestamp whole-frame sets feed
+/// total `gpu_ms` without misattributing total frame duration to `FRAME_PASSES[0]`.
 pub(crate) fn poll_frame_readbacks(
     frame: &svet_render::Frame,
     timer: Option<&svet_render::PassTimer>,
@@ -601,16 +603,21 @@ pub(crate) fn poll_frame_readbacks(
 ) -> (
     Option<svet_render::exposure::ExposureReadout>,
     Option<Vec<f64>>,
+    bool,
     Option<f64>,
 ) {
     let (exposure, pass_ms, age, hud_ms) =
         svet_render::PassTimer::poll_readbacks(frame, timer, hud_timer, exact);
+    let was_whole = pass_ms.is_some() && timer.is_some_and(|t| t.copy_was_whole_frame(age));
     crate::profiler::gpu::hand_over(crate::profiler::gpu::HandOver {
-        resolved: timer.is_some(),
-        set: pass_ms.as_deref().map(|ms| (ms, age)),
+        resolved: timer.is_some_and(|t| !t.whole_frame()),
+        set: pass_ms
+            .as_deref()
+            .filter(|_| !was_whole)
+            .map(|ms| (ms, age)),
         bake: queue.map(|s| (s.steps, s.read_submits, s.ms)),
     });
-    (exposure, pass_ms, hud_ms)
+    (exposure, pass_ms, was_whole, hud_ms)
 }
 
 /// The backdrop under a stats page's `text` (its rows and the banner's under them): from the

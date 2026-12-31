@@ -118,4 +118,42 @@ impl Frame {
         }
         out
     }
+
+    /// Reads back the sub-voxel allocator header, free-stack and directory words for pool audits.
+    pub(crate) fn subvoxel_pool_audit(
+        &self,
+    ) -> (crate::subvoxel::SubvoxelStats, Vec<u32>, Vec<u32>) {
+        self.subvoxel.read_pool_audit(&self.device, &self.queue)
+    }
+
+    /// Seeds `sv_buf.free_top`, runs `subvoxel_clamp` on the pool buffer, and returns the clamped
+    /// `free_top` (`Plan 0218 Phase 1`).
+    pub(crate) fn subvoxel_run_clamp(&self, world: &GpuWorld, seed_free_top: i32) -> i32 {
+        let (world_bind, _) = self.world_binds_for_fall(world, None);
+        let clear_bind = self.subvoxel.seed_free_top_for_clamp(
+            &self.device,
+            &self.queue,
+            &self.binds,
+            self.pipes.layout(P_SUBVOXEL_CLAMP),
+            seed_free_top,
+        );
+        let pipe = self.pipes.pipeline(&self.device, P_SUBVOXEL_CLAMP);
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("subvoxel clamp test"),
+            });
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("subvoxel clamp test"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(pipe);
+            pass.set_bind_group(0, &world_bind, &[]);
+            pass.set_bind_group(2, &clear_bind, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        self.queue.submit([enc.finish()]);
+        self.subvoxel.read_stats(&self.device, &self.queue).free_top
+    }
 }

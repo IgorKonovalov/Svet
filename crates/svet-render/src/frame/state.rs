@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// One held dig AABB with its remaining fade frames (`History::dig_held`, Plan 0218 Phase 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct HeldEdit {
+    pub(super) aabb: [[i32; 3]; 2],
+    pub(super) frames_left: u8,
+}
+
 /// What the next frame's temporal pass reads of the past.
 #[derive(Default)]
 pub(super) struct History {
@@ -20,10 +27,9 @@ pub(super) struct History {
     /// arrived.
     pub(super) edits: Vec<[[i32; 3]; 2]>,
     pub(super) overflow: bool,
-    /// The dig boxes held for the store's held records and the frames left after the queue's
-    /// last dig landed (or after the last box, with no live queue).
-    pub(super) dig_held: Vec<[[i32; 3]; 2]>,
-    pub(super) dig_left: u32,
+    /// Bounded (`<= MAX_EDITS`) newest-retained held dig boxes for `bake::held` (`in_held_box`),
+    /// each expiring once `frames_left == 0` after the live queue holds no dig (Plan 0218 Phase 4).
+    pub(super) dig_held: Vec<HeldEdit>,
     /// The view mode changed since the last encode: the upscaler's history holds another
     /// view's image.
     pub(super) view_changed: bool,

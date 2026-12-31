@@ -711,15 +711,25 @@ fn shade_px(gid: vec3<u32>) {
                     t_vert > vec3<f32>(1e-6),
                 );
                 if ((params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) == 0u && far.levels > 0u) {
+                    let octants = array<vec2<f32>, 8>(
+                        vec2<f32>(1.0, 0.0),
+                        vec2<f32>(0.70710677, 0.70710677),
+                        vec2<f32>(0.0, 1.0),
+                        vec2<f32>(-0.70710677, 0.70710677),
+                        vec2<f32>(-1.0, 0.0),
+                        vec2<f32>(-0.70710677, -0.70710677),
+                        vec2<f32>(0.0, -1.0),
+                        vec2<f32>(0.70710677, -0.70710677),
+                    );
                     let rings = array<f32, 3>(512.0, 1600.0, 5200.0);
+                    let ring_mips = array<u32, 3>(1u, 2u, 3u);
                     var h_sum = 0.0;
                     for (var k = 0u; k < 8u; k++) {
-                        let phi = f32(k) * (0.25 * PI);
-                        let u = vec2<f32>(cos(phi), sin(phi));
+                        let u = octants[k];
                         var tan_h = 0.0;
                         for (var r = 0u; r < 3u; r++) {
                             let d_r = rings[r];
-                            let top = column_top_if_loaded(vec3<f32>(rec.p.xy + u * d_r, rec.p.z));
+                            let top = column_top_if_loaded_mip(rec.p.xy + u * d_r, ring_mips[r]);
                             if (top != COLUMN_NONE_I) {
                                 tan_h = max(tan_h, (f32(top) + 1.0 - rec.p.z) / d_r);
                             }

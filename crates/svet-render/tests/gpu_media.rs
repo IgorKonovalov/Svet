@@ -5,10 +5,10 @@ mod support;
 use std::sync::Arc;
 use support::{device, small, sync_now};
 use svet_render::sky::{Body, Mist, Sky};
-use svet_render::test_support::FrameOnce;
+use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, GpuWorldConfig, Light, LightSettings, MediaVolume, MirrorWindow,
-    RenderSettings, VolumetricQuality,
+    Profile, RenderSettings, VolumetricQuality,
     exposure::Exposure,
     glam::Vec3,
     settings::{LightHooks, Lighting, RenderScale, ToneMap, UpscalerChoice},
@@ -17,7 +17,8 @@ use svet_render::{
 use svet_world::layout::{Brick, Chunk, brick_of_slot};
 use svet_world::lod::{ClipChunk, ClipCoord};
 use svet_world::{
-    AIR, ChunkExtent, FnSource, Material, MaterialFlags, MaterialTable, VoxelCoord, World,
+    AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, Material, MaterialFlags, MaterialTable,
+    Mode, VoxelCoord, World,
 };
 
 const W: u32 = 96;
@@ -1002,5 +1003,399 @@ fn froxel_indoor_under_far_l1_roof_suppresses_outdoor_mist() {
     assert!(
         roofed_mist < 8.0 && roofed_mist < 0.10 * open_mist,
         "L1-only roof above near-window floor must suppress outdoor valley mist in indoor froxels: base={base_mid:?}, open={open_mid:?}, roofed={roofed_mid:?}"
+    );
+}
+
+fn ray_hits_aabb(
+    o: [f32; 3],
+    d: [f32; 3],
+    bmin: [f32; 3],
+    bmax: [f32; 3],
+    mut t0: f32,
+    mut t1: f32,
+) -> bool {
+    for k in 0..3 {
+        if d[k].abs() < 1e-6 {
+            if o[k] < bmin[k] || o[k] > bmax[k] {
+                return false;
+            }
+        } else {
+            let inv = 1.0 / d[k];
+            let ta = (bmin[k] - o[k]) * inv;
+            let tb = (bmax[k] - o[k]) * inv;
+            t0 = t0.max(ta.min(tb));
+            t1 = t1.min(ta.max(tb));
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    t0 <= t1
+}
+
+fn check_bare_frame_defaults_off_until_enabled(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+) {
+    assert_eq!(
+        RenderSettings::default().volumetrics,
+        VolumetricQuality::Medium
+    );
+    assert_eq!(
+        RenderSettings::profile(Profile::Floor).volumetrics,
+        VolumetricQuality::Medium
+    );
+    assert_eq!(
+        RenderSettings::profile(Profile::Rich).volumetrics,
+        VolumetricQuality::High
+    );
+    assert_eq!(
+        RenderSettings::profile(Profile::Portable).volumetrics,
+        VolumetricQuality::Low
+    );
+    assert_eq!(frame.settings().volumetrics, VolumetricQuality::Off);
+
+    let mut table = MaterialTable::new();
+    table.push(Material::named("stone"));
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|[_, _, z]: [i32; 3]| if z < 8 { 1 } else { AIR }),
+        &table,
+    );
+    let gpu = small_gpu(device, queue, &world);
+    let sun_dir = [0.0, -0.7, 0.7141428];
+    let sky = Sky {
+        altitude_zero_z: 8.0,
+        haze: 15.0,
+        mist: Mist {
+            density_per_km: 60.0,
+            falloff_m: 20.0,
+            base_m: 1.0,
+            g: 0.5,
+        },
+        ..Sky::new(Body::sun(sun_dir), Body::moon(sun_dir.map(|c| -c)))
+    };
+    frame.set_sky(Some(sky));
+    let mut s = frame.settings();
+    s.aerial = true;
+    frame.apply_settings(&s);
+    frame.set_media(&[MediaVolume::box_volume(
+        [3.2, 3.2, 2.0],
+        [1.2, 1.2, 0.8],
+        0.25,
+    )]);
+    let cam = Camera {
+        position: Vec3::new(16.0, 32.0, 20.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 60.0_f32.to_radians(),
+    };
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+    assert_eq!(
+        svet_render::debug::froxel_bytes(frame),
+        0,
+        "bare Frame::new must allocate 0 B froxel targets before volumetrics is enabled"
+    );
+    assert_eq!(
+        svet_render::debug::froxel_dispatches(frame),
+        0,
+        "bare Frame::new must record 0 froxel dispatches before volumetrics is enabled"
+    );
+    assert!(svet_render::debug::froxel_scatter_hist(frame).is_none());
+
+    // Enabling via `set_volumetrics(Low)` allocates `96 x 54 x 48` targets and runs 3 dispatches.
+    frame.set_volumetrics(VolumetricQuality::Low);
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+    assert!(svet_render::debug::froxel_bytes(frame) > 0);
+    assert_eq!(svet_render::debug::froxel_dispatches(frame), 3);
+    assert_eq!(
+        svet_render::debug::froxel_scatter_hist(frame)
+            .unwrap()
+            .width(),
+        96
+    );
+
+    // `RenderSettings::default()` (`Profile::Floor`) enables `Medium` (`128 x 72 x 64`).
+    // `RenderSettings::default()` (`Profile::Floor`) enables `Medium` (`128 x 72 x 64`), and
+    // `Profile::Rich` enables `High` (`192 x 108 x 64`).
+    let mut probe = Frame::new(device, queue, 16, 16);
+    probe.apply_settings(&RenderSettings::default());
+    assert_eq!(probe.settings().volumetrics, VolumetricQuality::Medium);
+    probe.apply_settings(&RenderSettings::profile(Profile::Rich));
+    assert_eq!(probe.settings().volumetrics, VolumetricQuality::High);
+    drop(probe);
+
+    let mut floor = frame.settings();
+    floor.volumetrics = RenderSettings::default().volumetrics;
+    frame.apply_settings(&floor);
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+    assert_eq!(frame.settings().volumetrics, VolumetricQuality::Medium);
+    assert_eq!(svet_render::debug::froxel_dispatches(frame), 3);
+    assert_eq!(
+        svet_render::debug::froxel_scatter_hist(frame)
+            .unwrap()
+            .width(),
+        128
+    );
+
+    let mut rich = floor;
+    rich.volumetrics = RenderSettings::profile(Profile::Rich).volumetrics;
+    frame.apply_settings(&rich);
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+    assert_eq!(frame.settings().volumetrics, VolumetricQuality::High);
+    assert_eq!(svet_render::debug::froxel_dispatches(frame), 3);
+    assert_eq!(
+        svet_render::debug::froxel_scatter_hist(frame)
+            .unwrap()
+            .width(),
+        192
+    );
+}
+
+/// Plan 0218 Phase 2: bare `Frame::new` stays at `VolumetricQuality::Off` (`0 B`, `0` dispatches)
+/// until `apply_settings` or `set_volumetrics` enables a tier, and carving an `r = 1 m` hole under
+/// `VolumetricQuality::Medium` updates froxels intersecting the edit AABB while preserving
+/// `>= 95%` unchanged `scatter_hist` texels outside the edit ray cone.
+#[test]
+fn bare_frame_defaults_off_and_local_carve_preserves_froxel_history() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut frame = Frame::new(&device, &queue, W, H);
+    check_bare_frame_defaults_off_until_enabled(&device, &queue, &mut frame);
+
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        albedo: [0.35, 0.34, 0.32],
+        ..Material::named("stone")
+    });
+    assert_eq!(stone, 1);
+
+    // 3 x 3 x 1 chunks (`19.2 m x 19.2 m x 6.4 m` at `0.10 m/vox`) with ground `z < 8` and a
+    // `1.0 m`-thick stone wall (`x in 83..93, y in 80..112, z in 8..30`) ahead of the camera so
+    // an `r = 1 m` (`10`-voxel) carve at `[88, 96, 22]` punches cleanly through into sunlit air.
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [3, 3, 1]),
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if z < 8 || ((83..93).contains(&x) && (80..112).contains(&y) && (8..30).contains(&z)) {
+                1
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+    let mut gpu = small_gpu(&device, &queue, &world);
+
+    let mut settings = base_settings(0.04, ToneMap::Aces, true);
+    settings.volumetrics = VolumetricQuality::Medium;
+    reset_frame(&mut frame, &settings, true);
+    frame.set_dt(1.0 / 60.0);
+
+    let elev = 52.0_f32.to_radians();
+    let sun_dir = [0.0, -elev.cos(), elev.sin()];
+    frame.set_sky(Some(Sky {
+        altitude_zero_z: 8.0,
+        haze: 20.0,
+        mist: Mist {
+            density_per_km: 80.0,
+            falloff_m: 20.0,
+            base_m: 0.8,
+            g: 0.55,
+        },
+        ..Sky::new(Body::sun(sun_dir), Body::moon(sun_dir.map(|c| -c)))
+    }));
+
+    let cam = Camera {
+        position: Vec3::new(16.0, 96.0, 22.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 70.0_f32.to_radians(),
+    };
+    for _ in 0..12 {
+        frame.render_once(&gpu, &cam, &LightSettings::default());
+    }
+    let before = svet_render::debug::read_rgba16u(
+        &device,
+        &queue,
+        svet_render::debug::froxel_scatter_hist(&frame).expect("Medium scatter_hist allocated"),
+    );
+
+    // One extra resting frame at `dt = 1/60` past `still > 7.5` must keep all outdoor froxels
+    // frozen (only near-wall `!outdoors` indoor-wisp froxels within 2.2 m of the wall convect).
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+    let rest_check = svet_render::debug::read_rgba16u(
+        &device,
+        &queue,
+        svet_render::debug::froxel_scatter_hist(&frame).unwrap(),
+    );
+    assert_resting_froxels_frozen(&cam, &before, &rest_check);
+
+    // Carve an `r = 1 m` (`10`-voxel radius at `0.10 m/vox`) hole through the stone wall,
+    // measured against `rest_check` (immediately preceding frame `N - 1`).
+    let (mut writer, _) = world.into_writer();
+    let center = Fixed3([88 * FIXED_ONE, 96 * FIXED_ONE, 22 * FIXED_ONE]);
+    let edit = writer
+        .apply(&EditOp::sphere(center, 10 * FIXED_ONE, Mode::Carve))
+        .expect("carve r=1m sphere");
+    let (min_v, max_v) = edit.aabb.expect("carve touched wall bricks");
+    sync_now(&mut gpu, writer.world()).expect("sync carved wall");
+    frame.invalidate(min_v.0, max_v.0);
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+
+    let after = svet_render::debug::read_rgba16u(
+        &device,
+        &queue,
+        svet_render::debug::froxel_scatter_hist(&frame).unwrap(),
+    );
+    assert_local_carve_preserves_outside_cone(
+        &cam,
+        sun_dir,
+        [min_v.0, max_v.0],
+        &rest_check,
+        &after,
+    );
+}
+
+fn assert_resting_froxels_frozen(cam: &Camera, before: &[[u16; 4]], rest_check: &[[u16; 4]]) {
+    let rest_unchanged = before
+        .iter()
+        .zip(rest_check)
+        .filter(|(a, b)| a == b)
+        .count();
+    let rest_share = rest_unchanged as f64 / before.len() as f64;
+    println!(
+        "resting dt=1/60 scatter_hist unchanged: {rest_unchanged}/{} ({:.2}%)",
+        before.len(),
+        rest_share * 100.0
+    );
+    assert!(
+        rest_share >= 0.98,
+        "resting outdoor froxel scatter_hist past still > 7.5 must keep >= 98% texels frozen, got {:.2}% ({rest_unchanged}/{})",
+        rest_share * 100.0,
+        before.len()
+    );
+
+    let [gw, gh, gd] = [128usize, 72usize, 64usize];
+    assert_eq!(before.len(), gw * gh * gd);
+    let (fwd, right, up) = cam.basis();
+    let tan_v = (0.5 * cam.vfov).tan();
+    let aspect = W as f32 / H as f32;
+    let log_r = (96.0_f32 / 0.5_f32).ln();
+    let z_at = |s: f32| 0.5_f32 * ((s / gd as f32) * log_r).exp();
+
+    let mut outdoor_total = 0usize;
+    let mut outdoor_unchanged = 0usize;
+    for gz in 0..gd {
+        let tc_vox = z_at(gz as f32 + 0.5) * 10.0;
+        for gy in 0..gh {
+            let ny = ((gy as f32 + 0.5) / gh as f32) * 2.0 - 1.0;
+            for gx in 0..gw {
+                let nx = ((gx as f32 + 0.5) / gw as f32) * 2.0 - 1.0;
+                let dir = (fwd + right * (nx * tan_v * aspect) - up * (ny * tan_v)).normalize();
+                let wc = cam.position + dir * tc_vox;
+                // Froxels outside the stone wall's 2.5 m indoor-wisp shelter envelope are pure
+                // open-air outdoor froxels (`outdoors == true`).
+                let near_wall_wisp =
+                    (58.0..118.0).contains(&wc.x) && (55.0..137.0).contains(&wc.y) && wc.z <= 35.0;
+                if !near_wall_wisp {
+                    let idx = (gz * gh + gy) * gw + gx;
+                    outdoor_total += 1;
+                    if before[idx] == rest_check[idx] {
+                        outdoor_unchanged += 1;
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "resting pure outdoor froxels unchanged: {outdoor_unchanged}/{outdoor_total} ({:.2}%)",
+        (outdoor_unchanged as f64 / outdoor_total.max(1) as f64) * 100.0
+    );
+    assert!(
+        outdoor_total > 450_000 && outdoor_unchanged == outdoor_total,
+        "resting outdoor froxels past still > 7.5 must hold 100.0% bit-identical scatter_hist, got {outdoor_unchanged}/{outdoor_total}"
+    );
+}
+
+fn assert_local_carve_preserves_outside_cone(
+    cam: &Camera,
+    sun_dir: [f32; 3],
+    [min_v, max_v]: [[i32; 3]; 2],
+    before: &[[u16; 4]],
+    after: &[[u16; 4]],
+) {
+    let [gw, gh, gd] = [128usize, 72usize, 64usize];
+    let (fwd, right, up) = cam.basis();
+    let tan_v = (0.5 * cam.vfov).tan();
+    let aspect = W as f32 / H as f32;
+    let log_r = (96.0_f32 / 0.5_f32).ln();
+    let z_at = |s: f32| 0.5_f32 * ((s / gd as f32) * log_r).exp();
+    let cone_min = min_v.map(|c| c as f32 - 8.0);
+    let cone_max = max_v.map(|c| (c + 1) as f32 + 8.0);
+
+    let mut dirs = Vec::with_capacity(gw * gh);
+    for gy in 0..gh {
+        let ny = ((gy as f32 + 0.5) / gh as f32) * 2.0 - 1.0;
+        for gx in 0..gw {
+            let nx = ((gx as f32 + 0.5) / gw as f32) * 2.0 - 1.0;
+            let dir = (fwd + right * (nx * tan_v * aspect) - up * (ny * tan_v)).normalize();
+            let view_hits = ray_hits_aabb(
+                cam.position.to_array(),
+                dir.to_array(),
+                cone_min,
+                cone_max,
+                0.0,
+                960.0,
+            );
+            dirs.push((dir, view_hits));
+        }
+    }
+
+    let mut carved_core_total = 0usize;
+    let mut carved_core_updated = 0usize;
+    let mut outside_cone_total = 0usize;
+    let mut outside_cone_unchanged = 0usize;
+    for gz in 0..gd {
+        let tc_vox = z_at(gz as f32 + 0.5) * 10.0;
+        for gy in 0..gh {
+            for gx in 0..gw {
+                let (dir, in_view_cone) = dirs[gy * gw + gx];
+                let wc = cam.position + dir * tc_vox;
+                let idx = (gz * gh + gy) * gw + gx;
+                if (84.0..92.0).contains(&wc.x)
+                    && (91.0..101.0).contains(&wc.y)
+                    && (17.0..27.0).contains(&wc.z)
+                {
+                    carved_core_total += 1;
+                    if before[idx] != after[idx] && after[idx][3] != 0 {
+                        carved_core_updated += 1;
+                    }
+                }
+                if !in_view_cone
+                    && !ray_hits_aabb(wc.to_array(), sun_dir, cone_min, cone_max, 0.0, 960.0)
+                {
+                    outside_cone_total += 1;
+                    if before[idx] == after[idx] {
+                        outside_cone_unchanged += 1;
+                    }
+                }
+            }
+        }
+    }
+    let unchanged_share = outside_cone_unchanged as f64 / outside_cone_total.max(1) as f64;
+    println!(
+        "local r=1m carve froxels: carved_core {carved_core_updated}/{carved_core_total} updated, outside_cone {outside_cone_unchanged}/{outside_cone_total} unchanged ({:.2}%)",
+        unchanged_share * 100.0
+    );
+    assert!(
+        carved_core_total > 0 && carved_core_updated > 0,
+        "froxels inside carved r=1m hole must update on carve frame: {carved_core_updated}/{carved_core_total}"
+    );
+    assert!(
+        outside_cone_total > 400_000 && unchanged_share >= 0.95,
+        "must preserve >= 95% unchanged scatter_hist texels outside edit ray cone, got {:.2}% ({outside_cone_unchanged}/{outside_cone_total})",
+        unchanged_share * 100.0
     );
 }

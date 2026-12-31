@@ -135,26 +135,36 @@ const RUBBLE_STEP_MODULES: &[&str] = &[
     crate::rubble::RUBBLE_STEP_WGSL,
 ];
 
-/// Dirty-tile 0.2 m weather `FallMap` trace, `17 x 17` closing and scatter modules
-/// (`fall_map.wgsl`, ADR-0031, Plan 0036 Phase 2).
-const FALL_MAP_MODULES: &[&str] = &[
+/// Dirty-tile 0.2 m weather `FallMap` trace modules (`fall_map_trace.wgsl`, ADR-0031, Plan 0218
+/// Phase 4).
+const FALL_MAP_TRACE_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
     LOD_ORIGIN_CAMERA_WGSL,
     WALK_WGSL,
     WEATHER_WGSL,
     FALL_MAP_WGSL,
+    FALL_MAP_TRACE_WGSL,
 ];
 
-/// Toroidal 2D shallow-water heightfield and bathymetry refresh modules (`water_wave.wgsl`,
-/// ADR-0135, Plan 0184 Phase 2).
-const WATER_WAVE_MODULES: &[&str] = &[
+/// Walk-free `17 x 17` morphological closing and scatter modules (`fall_map.wgsl`, ADR-0031,
+/// Plan 0218 Phase 4).
+const FALL_MAP_UTIL_MODULES: &[&str] = &[COMMON_WGSL, FALL_MAP_WGSL];
+
+/// Toroidal 2D shallow-water bathymetry scan modules (`water_bathy.wgsl`, ADR-0135, Plan 0218
+/// Phase 4).
+const WATER_BATHY_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
     LOD_ORIGIN_CAMERA_WGSL,
     WALK_WGSL,
     WATER_WAVE_WGSL,
+    WATER_BATHY_WGSL,
 ];
+
+/// Walk-free toroidal 2D shallow-water PDE step modules (`water_wave.wgsl`, ADR-0135, Plan 0218
+/// Phase 4).
+const WATER_WAVE_MODULES: &[&str] = &[COMMON_WGSL, WATER_WAVE_WGSL];
 
 /// Walk-free modules composed by `froxel_depth` and `froxel_integrate` (ADR-0133).
 const FROXEL_UTIL_MODULES: &[&str] = &[COMMON_WGSL, FROXEL_INTEGRATE_WGSL];
@@ -187,8 +197,8 @@ const SKY_AERIAL: &[&str] = &[
     SKY_AERIAL_WGSL,
 ];
 
-/// The probe update's modules: its trace and blend share one source.
-const PROBE_UPDATE: &[&str] = &[
+/// The probe trace pass's modules (`probe_trace.wgsl`, ADR-0023, Plan 0218 Phase 4).
+const PROBE_TRACE_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
     LOD_ORIGIN_CAMERA_WGSL,
@@ -201,11 +211,21 @@ const PROBE_UPDATE: &[&str] = &[
     WEATHER_WGSL,
     PROBE_GATHER_WGSL,
     PROBE_UPDATE_WGSL,
+    PROBE_TRACE_WGSL,
+];
+
+/// Walk-free probe octahedral irradiance/visibility blend modules (`probe_update.wgsl`,
+/// ADR-0023, Plan 0218 Phase 4).
+const PROBE_BLEND_MODULES: &[&str] = &[
+    COMMON_WGSL,
+    HITREC_WGSL,
+    PROBE_GATHER_WGSL,
+    PROBE_UPDATE_WGSL,
 ];
 
 /// The light pass's modules, in each of its variants: the sky's join it alone of the passes
 /// that compile `light.wgsl`, so the bake and the probe passes take no sky term.
-const LIGHT_MODULES: &[&str] = &[
+pub(super) const LIGHT_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
     LOD_ORIGIN_CAMERA_WGSL,
@@ -405,10 +425,10 @@ pub(crate) const PASSES: [PassSpec; 41] = [
         groups: &[W, E, Group::Own(&[Io::Float, Io::Uint, F16]), Group::Probes],
         lazy: true,
     },
-    // The probe update's two dispatches (`probe_update.wgsl`).
+    // The probe update's two dispatches (`probe_trace.wgsl` + `probe_update.wgsl`).
     PassSpec {
         label: "probe_trace",
-        modules: PROBE_UPDATE,
+        modules: PROBE_TRACE_MODULES,
         entry: "probe_trace",
         constants: &[],
         groups: &[W, E, E, Group::Probes],
@@ -416,7 +436,7 @@ pub(crate) const PASSES: [PassSpec; 41] = [
     },
     PassSpec {
         label: "probe_blend",
-        modules: PROBE_UPDATE,
+        modules: PROBE_BLEND_MODULES,
         entry: "probe_blend",
         constants: &[],
         groups: &[W, E, E, Group::Probes],
@@ -615,11 +635,12 @@ pub(crate) const PASSES: [PassSpec; 41] = [
         ],
         lazy: true,
     },
-    // Toroidal 2D shallow-water bathymetry refresh and PDE step (`water_wave.wgsl`, ADR-0135):
-    // lazy-built only on liquid worlds (`+0` startup pipelines on dry worlds).
+    // Toroidal 2D shallow-water bathymetry refresh and PDE step (`water_bathy.wgsl` +
+    // `water_wave.wgsl`, ADR-0135): lazy-built only on liquid worlds (`+0` startup pipelines on
+    // dry worlds).
     PassSpec {
         label: "water bathy",
-        modules: WATER_WAVE_MODULES,
+        modules: WATER_BATHY_MODULES,
         entry: "water_bathy",
         constants: &[],
         groups: &[
@@ -764,10 +785,11 @@ pub(crate) const PASSES: [PassSpec; 41] = [
         groups: &[W, Group::CloudsUniform, Group::SharedWith(P_CLOUD_SKY)],
         lazy: true,
     },
-    // Dirty-tile 0.2 m weather FallMap trace, 17x17 closing and scatter (`fall_map.wgsl`, ADR-0031).
+    // Dirty-tile 0.2 m weather FallMap trace, 17x17 closing and scatter (`fall_map_trace.wgsl`
+    // + `fall_map.wgsl`, ADR-0031).
     PassSpec {
         label: "fall map trace",
-        modules: FALL_MAP_MODULES,
+        modules: FALL_MAP_TRACE_MODULES,
         entry: "fall_map_trace",
         constants: &[],
         groups: &[W, E, Group::OwnAt(&[(0, RG32), (1, Io::Uniform)])],
@@ -775,7 +797,7 @@ pub(crate) const PASSES: [PassSpec; 41] = [
     },
     PassSpec {
         label: "fall map close",
-        modules: FALL_MAP_MODULES,
+        modules: FALL_MAP_UTIL_MODULES,
         entry: "fall_map_close",
         constants: &[],
         groups: &[
@@ -787,7 +809,7 @@ pub(crate) const PASSES: [PassSpec; 41] = [
     },
     PassSpec {
         label: "fall map scatter",
-        modules: FALL_MAP_MODULES,
+        modules: FALL_MAP_UTIL_MODULES,
         entry: "fall_map_scatter",
         constants: &[],
         groups: &[

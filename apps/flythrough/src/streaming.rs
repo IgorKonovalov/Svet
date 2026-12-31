@@ -1,11 +1,12 @@
 //! The streamed world's frame budget: the radius rule over the mirror's pressure, the
 //! deferral streaks and the streamer with its readings.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use svet_render::GpuWorld;
 use svet_runtime::streaming::{Deferrals, RadiusRule};
 
 use crate::report::SyncSeries;
+use crate::run::hud_state::RUN_SERIES_FRAMES;
 use svet_world::{ChunkCoord, Streamer, lod::ClipCoord, stream::Tier};
 
 /// The pool size a streaming device's limits are requested for; capped at the adapter.
@@ -36,21 +37,24 @@ pub(crate) struct Stream {
     pub(crate) radius_changes: u32,
     /// Chunks the mirror deferred for space, and the streaks of syncs that deferred.
     pub(crate) deferrals: Deferrals,
-    /// Milliseconds since start at each `update` call, `tick_ms[t - 1]` for tick `t`; the
-    /// ticks before the stream was made read 0.
-    pub(crate) tick_ms: Vec<f64>,
+    /// Bounded (`<= RUN_SERIES_FRAMES`) ring of milliseconds since start at each `update` call;
+    /// `tick_ms_base` is the 0-based index of `tick_ms[0]` (`tick_ms_at(t)` looks up tick `t`).
+    pub(crate) tick_ms: VecDeque<f64>,
+    pub(crate) tick_ms_base: u64,
     /// Chunks loaded full and not yet mirrored, with the tick that first wanted them.
     pub(crate) awaiting: HashMap<ChunkCoord, u64>,
-    /// Wanted-to-mirrored latency of each chunk mirrored full, in milliseconds.
-    pub(crate) latency_ms: Vec<f64>,
+    /// Bounded (`<= RUN_SERIES_FRAMES`) wanted-to-mirrored latency of each chunk mirrored full,
+    /// in milliseconds, and total older items evicted from the front.
+    pub(crate) latency_ms: VecDeque<f64>,
+    pub(crate) latency_dropped: usize,
     /// While `Some` (the autopilot's flight sets it): the clip chunks inserted and not yet
     /// mirrored, each with its wanted tick and its wanted-to-inserted latency in milliseconds.
     pub(crate) clip_awaiting: Option<HashMap<ClipCoord, (u64, f64)>>,
-    /// The clip chunks mirrored while [`Stream::clip_awaiting`] is set, in order: each with
-    /// its wanted-to-inserted and wanted-to-mirrored latency in milliseconds.
-    pub(crate) clip_latency_ms: Vec<(ClipCoord, f64, f64)>,
-    /// Render-thread CPU of `update + poll + sync`, per frame.
-    pub(crate) cpu_ms: Vec<f64>,
+    /// Bounded (`<= RUN_SERIES_FRAMES`) clip chunks mirrored while [`Stream::clip_awaiting`] is
+    /// set, in order: each with its wanted-to-inserted and wanted-to-mirrored latency in ms.
+    pub(crate) clip_latency_ms: VecDeque<(ClipCoord, f64, f64)>,
+    /// Bounded (`<= RUN_SERIES_FRAMES`) render-thread CPU of `update + poll + sync`, per frame.
+    pub(crate) cpu_ms: VecDeque<f64>,
     /// The last frame's `update`, `poll`, `apply_events` and `sync` CPU in milliseconds.
     pub(crate) stages_ms: [f64; 4],
     /// The last frame's light extraction inside `sync` (`SyncStats::light_us`), in
@@ -192,18 +196,22 @@ impl Stream {
         workers: usize,
         images: svet_render::ImageHook,
     ) -> Self {
+        let init_ticks = streamer.ticks();
+        let kept_ticks = (init_ticks as usize).min(RUN_SERIES_FRAMES);
         Stream {
             residency,
             rule: RadiusRule::new(streamer.config().residency),
             radius_changes: 0,
             deferrals: Deferrals::default(),
-            tick_ms: vec![0.0; streamer.ticks() as usize],
+            tick_ms: VecDeque::from(vec![0.0; kept_ticks]),
+            tick_ms_base: init_ticks - kept_ticks as u64,
             streamer,
             awaiting: HashMap::new(),
-            latency_ms: Vec::new(),
+            latency_ms: VecDeque::new(),
+            latency_dropped: 0,
             clip_awaiting: None,
-            clip_latency_ms: Vec::new(),
-            cpu_ms: Vec::new(),
+            clip_latency_ms: VecDeque::new(),
+            cpu_ms: VecDeque::new(),
             stages_ms: [0.0; 4],
             light_ms: 0.0,
             light_evicted: 0,
@@ -221,6 +229,89 @@ impl Stream {
         }
     }
 
+    /// Appends one `update` tick timestamp in ms, keeping at most [`RUN_SERIES_FRAMES`] newest.
+    pub(crate) fn push_tick_ms(&mut self, ms: f64) {
+        if self.tick_ms.len() >= RUN_SERIES_FRAMES {
+            self.tick_ms.pop_front();
+            self.tick_ms_base += 1;
+        }
+        self.tick_ms.push_back(ms);
+    }
+
+    /// Timestamp in ms of 1-based tick `t` (`tick_ms[t - 1]`), or `None` if evicted or in future.
+    pub(crate) fn tick_ms_at(&self, t: u64) -> Option<f64> {
+        let idx = t.max(1) - 1;
+        let off = usize::try_from(idx.checked_sub(self.tick_ms_base)?).ok()?;
+        self.tick_ms.get(off).copied()
+    }
+
+    /// Latest recorded tick timestamp in ms, if any.
+    pub(crate) fn last_tick_ms(&self) -> Option<f64> {
+        self.tick_ms.back().copied()
+    }
+
+    /// Time in ms since `oldest_wait` sync ticks ago (`0.0` when `oldest_wait == 0` or beyond
+    /// the retained [`RUN_SERIES_FRAMES`] window).
+    pub(crate) fn light_wait_for(&self, oldest_wait: usize) -> f64 {
+        let n = self.tick_ms.len();
+        if oldest_wait > 0 && oldest_wait < n {
+            self.tick_ms[n - 1] - self.tick_ms[n - 1 - oldest_wait]
+        } else {
+            0.0
+        }
+    }
+
+    /// Appends one frame's streaming CPU time in ms, keeping at most [`RUN_SERIES_FRAMES`] newest.
+    pub(crate) fn push_cpu_ms(&mut self, ms: f64) {
+        if self.cpu_ms.len() >= RUN_SERIES_FRAMES {
+            self.cpu_ms.pop_front();
+        }
+        self.cpu_ms.push_back(ms);
+    }
+
+    /// Latest frame's streaming CPU time in ms, if any.
+    pub(crate) fn last_cpu_ms(&self) -> Option<f64> {
+        self.cpu_ms.back().copied()
+    }
+
+    /// Appends one wanted-to-mirrored full-chunk latency in ms, keeping at most
+    /// [`RUN_SERIES_FRAMES`] newest and shifting `tally.latency_from` on front eviction.
+    pub(crate) fn push_latency_ms(&mut self, ms: f64) {
+        if self.latency_ms.len() >= RUN_SERIES_FRAMES {
+            self.latency_ms.pop_front();
+            self.latency_dropped += 1;
+            self.tally.latency_from = self.tally.latency_from.saturating_sub(1);
+        }
+        self.latency_ms.push_back(ms);
+    }
+
+    /// Cumulative latencies pushed since stream start (`latency_dropped + latency_ms.len()`).
+    pub(crate) fn total_latencies(&self) -> usize {
+        self.latency_dropped + self.latency_ms.len()
+    }
+
+    /// Retained latencies pushed after cumulative count `from`.
+    pub(crate) fn latencies_since(&self, from: usize) -> Vec<f64> {
+        let start = from
+            .saturating_sub(self.latency_dropped)
+            .min(self.latency_ms.len());
+        self.latency_ms.range(start..).copied().collect()
+    }
+
+    /// Formats [`ExitTally::residency_line`] over the retained [`RUN_SERIES_FRAMES`] latency ring.
+    pub(crate) fn residency_line(&self) -> String {
+        let all: Vec<f64> = self.latency_ms.iter().copied().collect();
+        self.tally.residency_line(&all)
+    }
+
+    /// Appends one clip-chunk latency tuple, keeping at most [`RUN_SERIES_FRAMES`] newest.
+    pub(crate) fn push_clip_latency(&mut self, item: (ClipCoord, f64, f64)) {
+        if self.clip_latency_ms.len() >= RUN_SERIES_FRAMES {
+            self.clip_latency_ms.pop_front();
+        }
+        self.clip_latency_ms.push_back(item);
+    }
+
     /// The streamer's poll: every finished chunk inserted, demotions and evictions done.
     pub(crate) fn poll(&mut self) -> svet_world::StreamEvents {
         self.streamer.poll(&mut self.residency)
@@ -230,18 +321,21 @@ impl Stream {
     /// now holds full into `latency_ms`.
     pub(crate) fn track(&mut self, ev: &svet_world::StreamEvents, mirror: &GpuWorld) {
         let tick = self.streamer.ticks();
-        let now_ms = self.tick_ms.last().copied().unwrap_or(0.0);
+        let now_ms = self.last_tick_ms().unwrap_or(0.0);
         let full = ev.loaded.iter().filter(|(_, t)| *t == Tier::Full);
         for (&(c, _), &lat) in full.zip(&ev.latency_ticks) {
             self.awaiting.insert(c, tick.saturating_sub(u64::from(lat)));
         }
         let tick_ms = &self.tick_ms;
+        let tick_base = self.tick_ms_base;
         let at_tick = |t: u64| {
-            tick_ms
-                .get(t.max(1) as usize - 1)
-                .copied()
+            t.max(1)
+                .checked_sub(1 + tick_base)
+                .and_then(|off| usize::try_from(off).ok())
+                .and_then(|off| tick_ms.get(off).copied())
                 .unwrap_or(now_ms)
         };
+        let mut new_clips = Vec::new();
         if let Some(clip) = self.clip_awaiting.as_mut() {
             for (&at, &lat) in ev.clip_loaded.iter().zip(&ev.clip_latency_ticks) {
                 let wanted = tick.saturating_sub(u64::from(lat));
@@ -251,27 +345,32 @@ impl Stream {
                 clip.remove(at);
             }
             // Polled every `CLIP_POLL_TICKS` ticks: a poll walks every chunk still waiting.
-            let done = &mut self.clip_latency_ms;
             clip.retain(|&at, &mut (wanted, inserted)| {
                 if !tick.is_multiple_of(CLIP_POLL_TICKS) {
                     return true;
                 }
                 let mirrored = mirror.clip_mirrored(at);
                 if mirrored {
-                    done.push((at, inserted, now_ms - at_tick(wanted)));
+                    new_clips.push((at, inserted, now_ms - at_tick(wanted)));
                 }
                 !mirrored
             });
         }
-        let latency = &mut self.latency_ms;
+        let mut new_latencies = Vec::new();
         self.awaiting.retain(|&c, &mut wanted| {
             if mirror.is_mirrored(c) && !mirror.is_lod(c) {
-                latency.push(now_ms - at_tick(wanted));
+                new_latencies.push(now_ms - at_tick(wanted));
                 false
             } else {
                 true
             }
         });
+        for item in new_clips {
+            self.push_clip_latency(item);
+        }
+        for ms in new_latencies {
+            self.push_latency_ms(ms);
+        }
     }
 
     /// Marks the first world frame drawn at `at_ms` since start: the fill's clock starts there
@@ -381,5 +480,58 @@ mod tests {
             t.images_line(svet_render::Packing::Inline, hook, 1, None)
                 .contains("(inline)")
         );
+    }
+
+    /// Plan 0218 Phase 4: feeding `100_000` frames into `Stream` keeps `tick_ms`, `latency_ms`,
+    /// `clip_latency_ms` and `cpu_ms` bounded to `<= RUN_SERIES_FRAMES` (`65_536`) while
+    /// retaining the newest entries and accurate tick-index lookup.
+    #[test]
+    fn stream_telemetry_rings_stay_bounded_at_run_series_frames_after_100k_frames() {
+        let table = svet_world::MaterialTable::new();
+        let world = svet_world::World::new(&table);
+        let (_writer, residency) = world.into_writer();
+        let streamer = Streamer::new(
+            Arc::new(CaveSource::unbounded(1)),
+            StreamConfig {
+                residency: RESIDENCY,
+                workers: 1,
+                persist: PersistConfig::default(),
+            },
+        );
+        let mut stream = Stream::new(
+            streamer,
+            residency,
+            1,
+            svet_render::ImageHook::new(&table, svet_render::Packing::Inline, 1 << 16),
+        );
+        stream.mark_first_frame(0.0);
+        let clip_coord = ClipCoord::new(1, [0, 0, 0]);
+        for i in 0..100_000usize {
+            let v = i as f64;
+            stream.push_tick_ms(v);
+            stream.push_cpu_ms(v * 0.1);
+            stream.push_latency_ms(v + 1.0);
+            stream.push_clip_latency((clip_coord, v, v + 2.0));
+            if i == 50_000 {
+                stream.mark_first_frame(v);
+            }
+        }
+        assert_eq!(stream.tick_ms.len(), RUN_SERIES_FRAMES);
+        assert_eq!(stream.cpu_ms.len(), RUN_SERIES_FRAMES);
+        assert_eq!(stream.latency_ms.len(), RUN_SERIES_FRAMES);
+        assert_eq!(stream.clip_latency_ms.len(), RUN_SERIES_FRAMES);
+        assert_eq!(stream.last_tick_ms(), Some(99_999.0));
+        assert_eq!(stream.tick_ms_at(100_000), Some(99_999.0));
+        assert_eq!(
+            stream.tick_ms_at((100_000 - RUN_SERIES_FRAMES + 1) as u64),
+            Some((100_000 - RUN_SERIES_FRAMES) as f64)
+        );
+        assert_eq!(
+            stream.tick_ms_at((100_000 - RUN_SERIES_FRAMES) as u64),
+            None
+        );
+        assert_eq!(stream.total_latencies(), 100_000);
+        assert_eq!(stream.latencies_since(99_990).len(), 10);
+        assert!(stream.residency_line().contains("over 65536 chunks"));
     }
 }

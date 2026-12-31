@@ -649,7 +649,7 @@ impl Run {
         stream.streamer.set_view(Some(view));
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);
-        stream.tick_ms.push(ms_since(self.start));
+        stream.push_tick_ms(ms_since(self.start));
         let ev = stream.poll();
         mirror.apply_events(&ev);
         self.queue.prepared.extend(ev.prepared.iter().cloned());

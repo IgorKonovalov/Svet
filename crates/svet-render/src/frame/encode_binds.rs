@@ -245,7 +245,7 @@ impl Frame {
         (step, draw)
     }
 
-    fn world_binds_for_fall(
+    pub(super) fn world_binds_for_fall(
         &self,
         world: &GpuWorld,
         fall_map: Option<&crate::fall_map::FallMapPlan>,
