@@ -93,11 +93,6 @@ Ephemeral ledger of active (`open` or `taken:plan:MMMM`) defects ([ADR-0153](adr
 - **Repro:** `cargo run --release -p flythrough -- --level --still-at 60 --still-dir live`
 - **Symptom:** Both OSes configure `Bgra8Unorm` with matching sRGB encode, yet the Windows laptop panel displays `2-3x` darker than Linux (Windows HDR-on-SDR brightness scaling or iGPU Vari-Bright).
 
-### BUG-0019 [minor · notre-dame · taken:plan:0224] 2.5D FarField macro_surface extrudes 69 m West Towers as solid unlouvered beige blocks beyond 95 m
-- **Cite:** `apps/notre-dame/src/lib.rs:285` · **Found:** 2026-12-30 (`d97dfcba1`)
-- **Repro:** `cargo run --release -p flythrough -- --headless --source notre-dame --shot skyline --settled-start --frames 8 --still-at 4 --still-dir live` (`/home/igor/Work/svet-live-archive/owner-stills/bugs/bug-0019-nd-farfield-west-towers.png`)
-- **Symptom:** Beyond the 94.4 m (1,888-voxel) 5 cm FarField switch, 2.5D macro_surface samples the z=1380 West Tower roof slab and extrudes solid ashlar vertical skirts down all four faces, wiping out the dark twin slate bell-chamber louvers on distant east/skyline views.
-
 ### BUG-0020 [minor · notre-dame · open] Night Nave lead roof shows orange step flecks near L0/L1 clip boundary
 - **Cite:** `apps/notre-dame/src/roof.rs:195` · **Found:** 2026-12-31 (`10b21921e`)
 - **Repro:** `cargo run --release -p flythrough -- --source notre-dame --profile rich --shot parvis --time 21:30 --lamp off` (`~/Work/svet-live-archive/owner-stills/bugs/notre-dame-night-roof-amber-flecks.jpg`)
