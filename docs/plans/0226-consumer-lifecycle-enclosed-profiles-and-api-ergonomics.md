@@ -137,8 +137,8 @@ Readings log: [`docs/plans/logs/0226.md`](logs/0226.md).
 ### Close triggers
 
 - **Public API changed:** `Frame::{clear_rubble, invalidate, invalidate_edit, resize_output}`, `RenderSettings::{without_sky, enclosed}`, `GpuWorldConfig::{device_request, device_request_within}`, `GpuWorld::{set_focus, sync_and_submit}`, `svet_audio::Output::clock`, `svet_app::Pacing::cap`, `From<VoxelCoord> for [i32; 3]`, `From<ChunkCoord> for [i32; 3]`
-- **Budget readings:** `+0` knobs (`scripts/check-budgets.mjs`), `+0` root symbols (`scripts/check-surface.mjs`), `+0 B` steady VRAM (`gpu_rubble` world-swap buffer reuse), `< 10 s` lavapipe test checks
-- **Tip check:** pending
+- **Budget readings:** `+0` knobs (`scripts/check-budgets.mjs`), `+0` root symbols (`scripts/check-surface.mjs`), `+0 B` steady VRAM (`gpu_rubble` world-swap buffer reuse), `< 10 s` lavapipe test checks (`gpu_one_frame` `7.74 s` matching `0x1d1d_b90d_bc5a_9a8c` in `51` consumer lines)
+- **Tip check:** exit 0 at `40e4e04fe`
 - **Outstanding `human` phases:** none
 
 ## Followups
