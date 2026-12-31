@@ -829,3 +829,14 @@ fn solid_gradient_ignores_liquid_above_solid_bed() {
     assert_eq!(wet.solid_gradient([24, 24, 12], 3).unwrap(), [0, 0, 147]);
     assert_eq!(wet.solid_gradient([24, 24, 32], 3).unwrap(), [0, 0, 0]);
 }
+
+/// Plan 0226 Phase 3: `VoxelCoord` and `ChunkCoord` convert bidirectionally with `[i32; 3]`.
+#[test]
+fn voxel_and_chunk_coords_convert_into_i32_triples() {
+    assert_eq!(<[i32; 3]>::from(VoxelCoord([4, -5, 6])), [4, -5, 6]);
+    assert_eq!(<[i32; 3]>::from(ChunkCoord([-1, 2, 0])), [-1, 2, 0]);
+    let v: [i32; 3] = VoxelCoord::from([4, -5, 6]).into();
+    let c: [i32; 3] = ChunkCoord::from([-1, 2, 0]).into();
+    assert_eq!(v, [4, -5, 6]);
+    assert_eq!(c, [-1, 2, 0]);
+}

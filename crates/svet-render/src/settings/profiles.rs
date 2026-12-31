@@ -171,6 +171,22 @@ impl RenderSettings {
         }
     }
 
+    /// Disables sky-dependent outdoor surface passes (`aerial`, `grass`, `foliage_detail` and
+    /// `build.far_draw`) for enclosed sky-less scenes while keeping every other setting
+    /// (including `volumetrics` for local [`crate::MediaVolume`] emitters) unchanged.
+    pub fn without_sky(mut self) -> Self {
+        self.aerial = false;
+        self.grass = Grass::Off;
+        self.foliage_detail = FoliageDetail::Off;
+        self.build.far_draw = false;
+        self
+    }
+
+    /// `p`'s settings configured for an enclosed sky-less scene (`Self::profile(p).without_sky()`).
+    pub fn enclosed(p: Profile) -> Self {
+        Self::profile(p).without_sky()
+    }
+
     /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
     /// group's prefix ending in a dot.
     pub const SETTERS: &'static [(&'static str, &'static [&'static str])] = &[

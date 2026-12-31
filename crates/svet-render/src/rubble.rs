@@ -261,6 +261,7 @@ struct RubbleInner {
     pending: Vec<GpuRubbleSpawn>,
     gpu: Option<RubbleGpu>,
     depth: Option<RubbleDepth>,
+    world_id: Option<u64>,
     capacity: u32,
     cursor: u32,
     populated: u32,
@@ -285,6 +286,7 @@ impl RubbleState {
                 pending: Vec::new(),
                 gpu: None,
                 depth: None,
+                world_id: None,
                 capacity: RUBBLE_CAPACITY_FULL,
                 cursor: 0,
                 populated: 0,
@@ -405,6 +407,16 @@ impl RubbleState {
         }
     }
 
+    /// Clears all live and pending micro-rubble chips in `O(1)` while retaining any allocated
+    /// GPU ring and depth target (`+0 B` reallocations).
+    pub(crate) fn clear(&mut self) {
+        let inner = self.inner_mut();
+        inner.pending.clear();
+        inner.cursor = 0;
+        inner.populated = 0;
+        self.last_step_dispatches.store(0, Ordering::Relaxed);
+    }
+
     /// Drops the lazy GPU ring and clears pending spawns (`Frame::restart_as_new`).
     #[cfg(feature = "test-support")]
     pub(crate) fn reset(&mut self) {
@@ -412,6 +424,7 @@ impl RubbleState {
         inner.pending.clear();
         inner.gpu = None;
         inner.depth = None;
+        inner.world_id = None;
         inner.cursor = 0;
         inner.populated = 0;
         self.last_step_dispatches.store(0, Ordering::Relaxed);
@@ -478,6 +491,15 @@ impl RubbleState {
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let world_id = world.id();
+        if inner
+            .world_id
+            .replace(world_id)
+            .is_some_and(|prev| prev != world_id)
+        {
+            inner.cursor = 0;
+            inner.populated = 0;
+        }
         let drained: Vec<GpuRubbleSpawn> = if inner.pending.is_empty() {
             Vec::new()
         } else {

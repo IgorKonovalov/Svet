@@ -181,3 +181,11 @@ fn unfocused_loading_avoids_frame_callback_stall_while_settled_sleeps_at_1hz() {
         RedrawPlan::RedrawNow(ControlFlow::Wait)
     );
 }
+
+/// Plan 0226 Phase 3: `Pacing::cap` is a `const fn` constructor for `Pacing::Cap { hz }`.
+#[test]
+fn pacing_cap_is_a_const_constructor_for_cap_variant() {
+    use svet_app::Pacing;
+    const CAP: Pacing = Pacing::cap(60);
+    assert_eq!(CAP, Pacing::Cap { hz: 60 });
+}

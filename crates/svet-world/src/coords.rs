@@ -37,6 +37,18 @@ impl From<[i32; 3]> for ChunkCoord {
     }
 }
 
+impl From<VoxelCoord> for [i32; 3] {
+    fn from(v: VoxelCoord) -> Self {
+        v.0
+    }
+}
+
+impl From<ChunkCoord> for [i32; 3] {
+    fn from(c: ChunkCoord) -> Self {
+        c.0
+    }
+}
+
 impl PartialEq<[i32; 3]> for VoxelCoord {
     fn eq(&self, other: &[i32; 3]) -> bool {
         self.0 == *other

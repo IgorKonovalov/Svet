@@ -315,10 +315,11 @@ impl SkyState {
         [camera_z, voxel_size]: [f32; 2],
         airglow: [f32; 3],
     ) -> Option<[wgpu::BindGroup; 4]> {
+        let sky_on = self.sky.is_some();
         let now = SkyKey::of(self.sky.as_ref());
         let u = SkyUniform::of(self.sky.as_ref(), camera_z, voxel_size, self.multiscatter)
             .with_keys(&now)
-            .with_media(self.aerial, self.brute.is_some())
+            .with_media(sky_on && self.aerial, self.brute.is_some())
             .with_airglow(airglow);
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         let (_, luts) = (self.sky.as_ref()?, self.luts.as_ref()?);
@@ -505,6 +506,7 @@ impl Frame {
         );
         let mut aerial = Dispatches::default();
         if let Some((_, aerial_bind)) = binds
+            && self.sky.sky.is_some()
             && self.sky.aerial
         {
             match self.sky.brute {

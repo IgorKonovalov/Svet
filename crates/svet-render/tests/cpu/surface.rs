@@ -20,14 +20,16 @@ use std::path::{Path, PathBuf};
 /// the commit (+1 `Frame::set_weather_zones` Plan 0182 Phase 2; +1 `Frame::push_rubble` Plan
 /// 0196 Phase 1; +1 `Frame::set_grass_materials` Plan 0127 Phase 1; +1 `Frame::set_moon_map`
 /// Plan 0209 Phase 1; +1 `Frame::prepare_startup` Plan 0212 Phase 2; +1
-/// `Frame::set_foliage_materials` Plan 0174 Phase 1).
-const FRAME_PUB_FNS: usize = 76;
+/// `Frame::set_foliage_materials` Plan 0174 Phase 1; +1 `Frame::clear_rubble` Plan 0226 Phase 1;
+/// +2 `Frame::{invalidate_edit, resize_output}` Plan 0226 Phase 3).
+const FRAME_PUB_FNS: usize = 79;
 /// `pub fn` in every `impl LightStore` and `impl LightStoreMut` block together. Lower it when
 /// you cut; raise it only with a reason in the commit.
 const LIGHT_HANDLE_PUB_FNS: usize = 39;
 /// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
-/// in the commit (`+2` for `sync_far_skirt` and `far_skirt_bytes`, Plan 0202 Phase 1).
-const GPU_WORLD_PUB_FNS: usize = 59;
+/// in the commit (`+2` for `sync_far_skirt` and `far_skirt_bytes`, Plan 0202 Phase 1; `+1` for
+/// `sync_and_submit`, Plan 0226 Phase 2).
+const GPU_WORLD_PUB_FNS: usize = 60;
 /// The files that hold an `impl Frame` block. A file that loses its block (moved, renamed or
 /// merged) fails the test by name, so a count can't read 0 by accident; update the list with
 /// the move.

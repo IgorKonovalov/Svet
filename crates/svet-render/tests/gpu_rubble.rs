@@ -1094,3 +1094,131 @@ fn dark_narrow_pit_chips_match_floor_unbaked_and_baked() {
         );
     }
 }
+
+/// Plan 0226 Phase 1: swapping a `Frame` from `world_a` to `world_b` automatically clears
+/// `world_a`'s live chips (`0` leftover chips and `0` idle dispatches, while retaining any new
+/// spawns queued for `world_b` ahead of that encode) with `0` buffer reallocations;
+/// `Frame::set_sizes` and `Frame::reset_history` preserve active rubble on the same `GpuWorld`;
+/// and `Frame::clear_rubble` clears live and pending chips in `O(1)` without freeing the ring.
+#[test]
+fn world_swap_resets_rubble_without_reallocating_and_clear_rubble_is_o1() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (world_a_cpu, stone, bouncy, ice) = floor_world();
+    let (world_b_cpu, _, _, _) = floor_world();
+    let gpu_a = sync_world(&device, &queue, &world_a_cpu);
+    let gpu_b = sync_world(&device, &queue, &world_b_cpu);
+
+    let mut frame = step_frame(&device, &queue);
+    let cam = test_camera();
+    let light = LightSettings::default();
+
+    let spawns_a: Vec<GpuRubbleSpawn> = (0..32u32)
+        .map(|i| GpuRubbleSpawn {
+            pos_voxels: [18.0 + (i % 8) as f32, 18.0 + (i / 8) as f32, 20.0],
+            half_voxels: 0.25,
+            vel_voxels_s: [0.0; 3],
+            material_id: u32::from(stone) | ((i + 1) << 16),
+        })
+        .collect();
+    frame.push_rubble(&spawns_a);
+    frame.render_once(&gpu_a, &cam, &light);
+    assert_eq!(read_rubble_chips(&frame).len(), 32);
+    assert_eq!(rubble_step_dispatches(&frame), 1);
+    let allocated_bytes = rubble_bytes(&frame);
+    assert!(
+        allocated_bytes >= 4 << 20,
+        "Floor rubble ring must allocate >= 4 MiB, got {allocated_bytes}"
+    );
+
+    // 1. Idle encode on `gpu_b` clears all 32 `gpu_a` chips with 0 reallocations.
+    frame.render_once(&gpu_b, &cam, &light);
+    assert_eq!(
+        read_rubble_chips(&frame).len(),
+        0,
+        "encoding world_b must clear leftover world_a rubble chips"
+    );
+    assert_eq!(
+        rubble_step_dispatches(&frame),
+        0,
+        "idle world_b encode must record 0 rubble step dispatches"
+    );
+    assert_eq!(
+        rubble_bytes(&frame),
+        allocated_bytes,
+        "world swap must reuse the allocated 4 MiB ring buffer"
+    );
+
+    // 2. Re-populate 32 chips on `gpu_b`, then queue 5 spawns for `gpu_a` before swapping back:
+    //    old `gpu_b` chips clear while the 5 pre-queued `gpu_a` spawns survive.
+    frame.push_rubble(&spawns_a);
+    frame.render_once(&gpu_b, &cam, &light);
+    assert_eq!(read_rubble_chips(&frame).len(), 32);
+    let spawns_for_a: Vec<GpuRubbleSpawn> = (0..5u32)
+        .map(|i| GpuRubbleSpawn {
+            pos_voxels: [42.0 + i as f32, 42.0, 22.0],
+            half_voxels: 0.50,
+            vel_voxels_s: [0.0; 3],
+            material_id: u32::from(bouncy) | ((i + 1) << 16),
+        })
+        .collect();
+    frame.push_rubble(&spawns_for_a);
+    frame.render_once(&gpu_a, &cam, &light);
+    let swapped_chips = read_rubble_chips(&frame);
+    assert_eq!(
+        swapped_chips.len(),
+        5,
+        "world swap must drop 32 old chips while retaining 5 pre-queued spawns"
+    );
+    assert!(
+        swapped_chips
+            .iter()
+            .all(|c| (c.mat_and_age & 0xFFFF) == u32::from(bouncy) && c.pos[0] >= 41.0),
+        "retained chips must belong solely to the newly queued spawns: {swapped_chips:?}"
+    );
+    assert_eq!(rubble_step_dispatches(&frame), 1);
+    assert_eq!(rubble_bytes(&frame), allocated_bytes);
+
+    // 3. `reset_history` and `set_sizes` on the same `GpuWorld` are non-destructive to rubble.
+    frame.reset_history();
+    assert_eq!(read_rubble_chips(&frame).len(), 5);
+    frame.set_sizes([48, 48], [48, 48]);
+    assert_eq!(read_rubble_chips(&frame).len(), 5);
+    frame.render_once(&gpu_a, &cam, &light);
+    assert_eq!(
+        read_rubble_chips(&frame).len(),
+        5,
+        "set_sizes and reset_history must not destroy active rubble"
+    );
+    frame.set_sizes([32, 32], [32, 32]);
+    frame.render_once(&gpu_a, &cam, &light);
+    assert_eq!(read_rubble_chips(&frame).len(), 5);
+    assert_eq!(rubble_bytes(&frame), allocated_bytes);
+
+    // 4. `clear_rubble()` drops both live and pending chips in O(1) while retaining the ring.
+    frame.push_rubble(&[GpuRubbleSpawn {
+        pos_voxels: [30.0, 30.0, 20.0],
+        half_voxels: 0.25,
+        vel_voxels_s: [0.0; 3],
+        material_id: u32::from(ice),
+    }]);
+    frame.clear_rubble();
+    assert!(
+        read_rubble_chips(&frame).is_empty(),
+        "clear_rubble must drop live chips immediately"
+    );
+    assert_eq!(rubble_step_dispatches(&frame), 0);
+    assert_eq!(
+        rubble_bytes(&frame),
+        allocated_bytes,
+        "clear_rubble must keep the 4 MiB ring buffer allocated"
+    );
+    frame.render_once(&gpu_a, &cam, &light);
+    assert!(
+        read_rubble_chips(&frame).is_empty(),
+        "clear_rubble must also discard pending spawns"
+    );
+    assert_eq!(rubble_step_dispatches(&frame), 0);
+    assert_eq!(rubble_bytes(&frame), allocated_bytes);
+}

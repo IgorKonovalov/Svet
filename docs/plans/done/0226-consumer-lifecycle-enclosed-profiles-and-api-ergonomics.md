@@ -1,6 +1,6 @@
 # 0226: Consumer lifecycle, enclosed profiles and API ergonomics
 
-> **Status:** approved 2026-12-31
+> **Status:** done 2026-12-31 (O(1) world-swap micro-rubble reset + `Frame::clear_rubble`, zero-knob `RenderSettings::without_sky` & `enclosed` + sky-less `SKY_AERIAL`/froxel guards, `GpuWorldConfig::device_request` + `GpuWorld::sync_and_submit` & unsubmitted-sync debug guard, `[i32; 3]` coord conversions + `Frame::invalidate_edit`, `Output::clock`, FSR 2 scale-preserving `Frame::resize_output`, `Pacing::cap` and refreshed examples/guide; `+0` knobs, `+0` root symbols, `+0 B` steady VRAM)
 > **Created:** 2026-12-31
 > **Milestone:** M1 / M2 / M4 / M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0001, ADR-0006, ADR-0055, ADR-0057, ADR-0088, ADR-0105, ADR-0138, ADR-0145
@@ -18,7 +18,7 @@ External library consumers composing `svet` crates directly (`ADR-0001`, `ADR-01
 3. **Windowed vs headless `SHADER_F16` request & bake sync-submit order (`ADR-0088`, `ADR-0105`):** `headless_device` requests `adapter.features() & wgpu::Features::SHADER_F16` beside `GpuWorldConfig::limits`, whereas `App::device_request` docs and `examples/minimal_window.rs` show `(wgpu::Features::empty(), limits)` (causing custom `wgpu` loops to miss `f16` shaders), and calling `LightStoreMut::bake_queue_step` before submitting `GpuWorld::sync`'s `CommandEncoder` silently dispatches bake jobs ahead of staged mirror copies.
 4. **Consumed `Mixer` clock, coordinate friction & resize scale loss (`ADR-0006`):** `Output::open(mixer)` moves `Mixer` onto the `cpal` thread without exposing `BlockClock` for `Acoustics::new`; `VoxelCoord` lacks `From<VoxelCoord> for [i32; 3]` while `GpuWorld::set_focus` and `Frame::invalidate` disagree on `VoxelCoord` vs `[i32; 3]`; `Frame` lacks a scale-preserving `resize_output` helper (making `set_sizes(size, size)` silently drop `RenderScale::Two`); and `Pacing::Cap { hz }` lacks a concise `const fn cap(hz)` constructor.
 
-We fix all six seams in place on existing root types after [`Plan 0220`](done/0220-small-residency-settle-device-lost-and-knob-cleanup.md) merges (`device.rs` and `settings.rs`), keeping `Knob growth: +0` and `+0` new `gpu_*` test binaries.
+We fix all six seams in place on existing root types after [`Plan 0220`](0220-small-residency-settle-device-lost-and-knob-cleanup.md) merges (`device.rs` and `settings.rs`), keeping `Knob growth: +0` and `+0` new `gpu_*` test binaries.
 - Rejected: clearing `RubbleState` inside `Frame::reset_history()` (`Frame::set_sizes` and `ApplyClass::Settle` call `reset_history()`, which would make active floor rubble vanish on window resize or upscaler toggles).
 - Rejected: adding an `enclosed: bool` row to `RenderSettings` or a CLI flag (spends `scripts/budgets.json` knob budget on a pure value helper over four existing fields).
 - Rejected: making `svet_net::Host` methods generic over `impl Into<VoxelCoord>` (`Host` must remain `dyn Host` object-safe and free of generics for `Box<dyn Logic>` and WebAssembly component imports, `ADR-0010`).
@@ -97,7 +97,7 @@ impl Pacing {
 
 ## Risks & open questions
 
-- **Synchronous `Queue::submit` vs `on_submitted_work_done` in `wgpu 30.0.1`:** `CommandEncoder::on_submitted_work_done` registers its callback on the queue during `Queue::submit`, but the closure executes only when the device is polled after GPU completion — while callers such as `flythrough` and `gpu_sun` legitimately invoke `bake_queue_step` right after `queue.submit([enc.finish()])` without an intervening `device.poll`. Under `#[cfg(debug_assertions)]`, record an `Arc<AtomicBool>` via `enc.on_submitted_work_done` only when `GpuWorld::sync` staged GPU writes (`st.writes > 0`); in `bake_queue_step` / `bake_until`, if an unsignaled token exists, run one `device.poll(wgpu::PollType::wait_indefinitely())` (skipping the assert if `poll` returns `Err` under [`Plan 0220`](done/0220-small-residency-settle-device-lost-and-knob-cleanup.md) device-fault tests) and `debug_assert!` that the token signaled — catching unsubmitted encoders deterministically with zero false positives and zero release overhead.
+- **Synchronous `Queue::submit` vs `on_submitted_work_done` in `wgpu 30.0.1`:** `CommandEncoder::on_submitted_work_done` registers its callback on the queue during `Queue::submit`, but the closure executes only when the device is polled after GPU completion — while callers such as `flythrough` and `gpu_sun` legitimately invoke `bake_queue_step` right after `queue.submit([enc.finish()])` without an intervening `device.poll`. Under `#[cfg(debug_assertions)]`, record an `Arc<AtomicBool>` via `enc.on_submitted_work_done` only when `GpuWorld::sync` staged GPU writes (`st.writes > 0`); in `bake_queue_step` / `bake_until`, if an unsignaled token exists, run one `device.poll(wgpu::PollType::wait_indefinitely())` (skipping the assert if `poll` returns `Err` under [`Plan 0220`](0220-small-residency-settle-device-lost-and-knob-cleanup.md) device-fault tests) and `debug_assert!` that the token signaled — catching unsubmitted encoders deterministically with zero false positives and zero release overhead.
 - **Rust integer-literal inference on `impl Into<VoxelCoord>`:** Keep `From` implementations into `VoxelCoord` limited to `[i32; 3]` (do not add `[i64; 3]` or `[u32; 3]`), so existing literal calls such as `frame.invalidate([40, 0, 0], [63, 63, 63])` infer `[i32; 3]` with zero type-annotation breakage.
 - **`RenderSettings::SETTERS` / `NOT_SETTINGS` source-scan gate (`settings/tests.rs`):** `every_setter_is_a_setting_or_an_input` scans `crates/svet-render/src/` for `pub fn set_*`. Naming the new methods `clear_rubble`, `without_sky`, `enclosed`, `device_request`, `device_request_within`, `sync_and_submit`, `invalidate_edit` and `resize_output` avoids adding non-setting `set_*` rows.
 
@@ -120,19 +120,25 @@ impl Pacing {
 
 ## Implementation log
 
+Readings log: [`docs/plans/logs/0226.md`](logs/0226.md).
+
 | phase | owner | state |
 |---|---|---|
-| 1: World-swap micro-rubble reset, `Frame::clear_rubble`, and enclosed `RenderSettings` helpers | dev | not started |
-| 2: Unified `GpuWorldConfig::device_request`, `sync_and_submit`, and bake sync-submit guard | dev | not started |
-| 3: Coordinate conversions, `Frame::invalidate_edit`, `Output::clock`, `Frame::resize_output`, `Pacing::cap`, and guide | dev | not started |
+| 1: World-swap micro-rubble reset, `Frame::clear_rubble`, and enclosed `RenderSettings` helpers | dev | done (`FRAME_PUB_FNS` `76 -> 77` in `surface.rs`; `gpu_frame/lifecycle.rs` submodule) |
+| 2: Unified `GpuWorldConfig::device_request`, `sync_and_submit`, and bake sync-submit guard | dev | done (`GPU_WORLD_PUB_FNS` `59 -> 60` in `surface.rs`; `SyncStats` / `sync_and_submit` in `gpu_world/stage.rs`) |
+| 3: Coordinate conversions, `Frame::invalidate_edit`, `Output::clock`, `Frame::resize_output`, `Pacing::cap`, and guide | dev | done (`FRAME_PUB_FNS` `77 -> 79` in `surface.rs`; tests in `gpu_frame/lifecycle.rs`) |
 
 ### Notes
+
+- **Phase 1 same-crate test files:** Bumped `FRAME_PUB_FNS` `76 -> 77` in `crates/svet-render/tests/cpu/surface.rs` for the approved `Frame::clear_rubble` method, and mounted `crates/svet-render/tests/gpu_frame/lifecycle.rs` inside `gpu_frame.rs` (`+0` `gpu_*` test binaries) so `crates/svet-render/tests/gpu_frame.rs` stays under `check-file-size.mjs`'s 2,000-line test file cap.
+- **Phase 2 same-crate module & surface pin:** Placed `GpuWorld::sync_and_submit`, `assert_syncs_submitted` and `SyncStats` in `crates/svet-render/src/gpu_world/stage.rs` (already re-exported by `gpu_world/mod.rs`) so `gpu_world/mod.rs` stays under `check-file-size.mjs`'s 1,200-line source cap, and bumped `GPU_WORLD_PUB_FNS` `59 -> 60` in `crates/svet-render/tests/cpu/surface.rs` for `GpuWorld::sync_and_submit`.
+- **Phase 3 same-crate surface pin:** Bumped `FRAME_PUB_FNS` `77 -> 79` in `crates/svet-render/tests/cpu/surface.rs` for `Frame::invalidate_edit` and `Frame::resize_output` (`Frame::invalidate` and `GpuWorld::set_focus` generalized in place, `+0`), and placed the `gpu_frame` test in `crates/svet-render/tests/gpu_frame/lifecycle.rs`.
 
 ### Close triggers
 
 - **Public API changed:** `Frame::{clear_rubble, invalidate, invalidate_edit, resize_output}`, `RenderSettings::{without_sky, enclosed}`, `GpuWorldConfig::{device_request, device_request_within}`, `GpuWorld::{set_focus, sync_and_submit}`, `svet_audio::Output::clock`, `svet_app::Pacing::cap`, `From<VoxelCoord> for [i32; 3]`, `From<ChunkCoord> for [i32; 3]`
-- **Budget readings:** `+0` knobs (`scripts/check-budgets.mjs`), `+0` root symbols (`scripts/check-surface.mjs`), `+0 B` steady VRAM (`gpu_rubble` world-swap buffer reuse), `< 10 s` lavapipe test checks
-- **Tip check:** pending
+- **Budget readings:** `+0` knobs (`scripts/check-budgets.mjs`), `+0` root symbols (`scripts/check-surface.mjs`), `+0 B` steady VRAM (`gpu_rubble` world-swap buffer reuse), `< 10 s` lavapipe test checks (`gpu_one_frame` `7.74 s` matching `0x1d1d_b90d_bc5a_9a8c` in `51` consumer lines)
+- **Tip check:** exit 0 at `40e4e04fe`
 - **Outstanding `human` phases:** none
 
 ## Followups

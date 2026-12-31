@@ -216,11 +216,13 @@ crate's own; a test or a tool that builds a world by hand turns on `svet-world`'
 ## Render
 
 The renderer is three objects and a settings struct (ADR-0057): `GpuWorld` is the world's copy
-on the GPU, filled by `sync`; `Frame` renders it, configured by `RenderSettings` through
-`apply_settings`, its baked light reached through `Frame::light_mut()`; `Presenter` copies a
-frame to a window's surface. `headless_device` opens a device without a window. Each object
-takes the device and queue once, at construction, and keeps them (ADR-0105): no method takes
-either again, and `encode` takes only the caller's `CommandEncoder`, which the caller submits.
+on the GPU, filled by `sync` (or `sync_and_submit`); `Frame` renders it, configured by
+`RenderSettings` through `apply_settings`, its baked light reached through `Frame::light_mut()`;
+`Presenter` copies a frame to a window's surface. `headless_device` opens a device without a
+window, and `GpuWorldConfig::device_request` pairs mirror limits with `SHADER_F16` for windowed
+shells and custom `wgpu` loops. Each object takes the device and queue once, at construction,
+and keeps them (ADR-0105): no method takes either again, and `encode` takes only the caller's
+`CommandEncoder`, which the caller submits.
 
 <!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->
 ```rust ignore
@@ -263,11 +265,9 @@ fn speckle(seed: u64, [x, y, z]: [i32; 3]) -> bool {
 pub fn render(device: &wgpu::Device, queue: &wgpu::Queue, seed: u64) -> Result<Vec<u8>, Error> {
     let world = world(seed);
     let mut mirror = GpuWorld::new(device, queue, world.extent());
-    let mut enc = device.create_command_encoder(&Default::default());
-    mirror.sync(&world, &mut enc)?;
-    queue.submit([enc.finish()]);
+    mirror.sync_and_submit(&world)?;
     let mut frame = Frame::new(device, queue, SIZE[0], SIZE[1]);
-    frame.apply_settings(&RenderSettings::profile(Profile::Floor));
+    frame.apply_settings(&RenderSettings::enclosed(Profile::Floor));
     let (all, bake) = (world.extent(), BakeSettings::default());
     let mut light = frame.light_mut();
     light.bake_until(&mut mirror, &world, all, &bake, &mut |_| {})?;
@@ -303,9 +303,11 @@ fn main() -> Result<(), Error> {
 
 What the game asks:
 
-- **A window.** `svet-app`'s shell owns the `winit` loop and the surface; the README's
-  [window example](../README.md#use-it-as-a-library) (`minimal_window`) is the same path with a
-  `Presenter`.
+- **A window.** `svet-app`'s shell owns the `winit` loop and the surface (`App::device_request`
+  forwards `GpuWorldConfig::device_request`, `App::resized` calls `Frame::resize_output` to
+  preserve `RenderSettings::scale` under FSR 2, and `Pacing::cap(hz)` caps the frame rate); the
+  README's [window example](../README.md#use-it-as-a-library) (`minimal_window`) is the same path
+  with a `Presenter`.
 - **An interface around the view.** Two `App` hooks are the seam a game's editor or menu
   draws on: `App::window_event` sees each window event first and returns `true` to keep a key,
   button or wheel event out of `Input` (the interface took it), and `App::cursor` answers
@@ -314,21 +316,26 @@ What the game asks:
 - **Emission at runtime.** A visual change is a render-side scale,
   `Frame::set_emission_scale(material, scale)`, which leaves the world untouched; an
   authoritative change is a `Mode::Replace` op from one material to a brighter one.
-- **After an edit.** `GpuWorld::sync` uploads the chunks the edit dirtied, and
-  `Frame::invalidate` with the result's `aabb` drops the frame's history there and hands the
-  box to the light store, which re-bakes around it (`frame.light_mut().rebake_digs`, or the
-  bake queue's own slices when it runs).
+- **After an edit.** `GpuWorld::sync` (or `sync_and_submit`) uploads the chunks the edit dirtied,
+  and `Frame::invalidate_edit(&result)` (or `Frame::invalidate`, which accepts `[i32; 3]` or
+  `VoxelCoord` just like `GpuWorld::set_focus`; `VoxelCoord` and `ChunkCoord` also convert back
+  into `[i32; 3]`) drops the frame's history over `result.aabb` and hands the box to the light
+  store, which re-bakes around it (`frame.light_mut().rebake_digs`, or the bake queue's own
+  slices when it runs).
 - **A far field.** A streamer whose `Residency::clip` names clip levels feeds a mirror that
   reserves them (`GpuWorldConfig::{clip_window, clip_records, clip_quads}`);
   `GpuWorld::set_far` places the levels and `Frame::set_far_field` draws them, under
   `BuildSettings::far_draw`. The streamer's side, the view it fills first, is under
   [Who writes the world](#who-writes-the-world).
-- **Air, participating media and micro-rubble.** `RenderSettings::aerial` is on in every profile
-  and off on a bare `Frame`; `Sky::haze` and `Sky::mist` are its atmospheric media,
+- **Air, participating media and micro-rubble.** `RenderSettings::aerial` is on in every outdoor
+  profile and off on a bare `Frame` or `RenderSettings::enclosed(profile)` /
+  `RenderSettings::without_sky` (which disable `aerial`, `grass`, `foliage_detail` and
+  `build.far_draw` for sky-less scenes); `Sky::haze` and `Sky::mist` are its atmospheric media,
   `Frame::set_media(&[MediaVolume])` (`VolumetricQuality`, ADR-0133) injects bounded 3D temporal
   froxel dust, fog and smoke volumes (`svet_runtime::media::ThermalEmitter` couples fire/smoke
   plumes with flickering lights), and `Frame::push_rubble(&[GpuRubbleSpawn])` (ADR-0138) feeds the
-  `64K`-slot cosmetic GPU micro-rubble ring (`+0 B` when idle).
+  `64K`-slot cosmetic GPU micro-rubble ring (`+0 B` when idle, reset automatically across
+  `GpuWorld` swaps or explicitly via `Frame::clear_rubble`).
 - **Optical liquids.** `Material::liquid` configures `LiquidOptics` on `LIQUID | TRANSLUCENT`
   rows, `Frame::set_liquid` (`LiquidParams::wind_waves`) drives metric Gerstner wave normals,
   refraction and underwater Beer-Lambert / Snell's-window optics, and
@@ -425,7 +432,8 @@ fn main() {
 
 `svet-audio` is the perceptual layer, not deterministic by contract. The `Mixer` renders
 positional voices through HRTF into a buffer the caller owns, so it runs without a device;
-`Output` moves it onto the `cpal` callback. `Acoustics` probes the world for each voice's
+`Output::open` moves it onto the `cpal` callback and exposes `Output::clock()` for
+`Acoustics::new(output.clock())`. `Acoustics` probes the world for each voice's
 occlusion and early reflections and sends the mixer the result, through the material table's
 `acoustic` triple (absorption per metre, transmission, resonance).
 

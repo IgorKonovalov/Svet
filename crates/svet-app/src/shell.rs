@@ -48,8 +48,9 @@ pub enum Flow {
 /// The user side of the shell.
 pub trait App {
     /// Features and limits to request from `adapter`. The default asks for none beyond the
-    /// `wgpu` defaults. An app that renders through `svet-render` asks for the limits of the
-    /// mirror it will build: `svet_render::GpuWorldConfig::limits(&config, adapter)`.
+    /// `wgpu` defaults. An app that renders through `svet-render` asks for the features and
+    /// limits of the mirror it will build:
+    /// `svet_render::GpuWorldConfig::device_request(&config, adapter)`.
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
         let _ = adapter;
         (wgpu::Features::empty(), wgpu::Limits::default())
@@ -250,7 +251,8 @@ pub struct ShellConfig {
     /// [`pick_surface_format`] orders the offered formats.
     pub prefer_srgb: bool,
     /// When the next frame starts; the default, [`Pacing::Unthrottled`], asks the compositor
-    /// for no frame callback.
+    /// for no frame callback ([`Pacing::Compositor`] and [`Pacing::cap`] pace to the display or a
+    /// rate cap).
     pub pacing: Pacing,
     /// The instant the shell's `start-up:` lines (window, instance, surface, adapter, device,
     /// the first present) are timed from: the process's start when the app passes it, else

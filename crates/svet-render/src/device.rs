@@ -143,11 +143,12 @@ fn adapter_on(
     pollster::block_on(instance.request_adapter(options)).ok()
 }
 
-/// A device and queue with no window, on the adapter `prefer` names, with the frame's limits
-/// for the default mirror ([`GpuWorldConfig::limits`] of [`GpuWorldConfig::default`], capped
-/// at what the adapter offers) and `wgpu::Features::SHADER_F16` whenever the adapter offers it
-/// (ADR-0088): what a tool, a test or a server renders offscreen with. A windowed application
-/// asks for its device through its shell instead, with the same limits.
+/// A device and queue with no window, on the adapter `prefer` names, with the frame's
+/// features and limits for the default mirror ([`GpuWorldConfig::device_request`] of
+/// [`GpuWorldConfig::default`], capped at what the adapter offers, including
+/// `wgpu::Features::SHADER_F16` whenever offered, ADR-0088): what a tool, a test or a server
+/// renders offscreen with. A windowed application asks for its device through its shell
+/// instead, with the same [`GpuWorldConfig::device_request`].
 ///
 /// [`DevicePreference::Software`] asks for `wgpu`'s fallback adapter from a Vulkan-only
 /// instance first, then from every backend: Vulkan first is a mask on the instance.
@@ -172,9 +173,12 @@ pub fn headless_device(
         }
     }
     .ok_or(DeviceError::NoAdapter(prefer))?;
+    let (required_features, required_limits) = GpuWorldConfig::default()
+        .device_request(&adapter)
+        .map_err(DeviceError::Limits)?;
     let desc = wgpu::DeviceDescriptor {
-        required_features: adapter.features() & wgpu::Features::SHADER_F16,
-        required_limits: headless_limits(&adapter.limits()).map_err(DeviceError::Limits)?,
+        required_features,
+        required_limits,
         ..Default::default()
     };
     let (device, queue) =
@@ -184,6 +188,29 @@ pub fn headless_device(
 }
 
 impl GpuWorldConfig {
+    /// Features and limits a mirror of this config and a [`crate::Frame`] request from
+    /// `adapter`: [`wgpu::Features::SHADER_F16`] when offered (`ADR-0088`) paired with
+    /// [`GpuWorldConfig::limits`].
+    pub fn device_request(
+        &self,
+        adapter: &wgpu::Adapter,
+    ) -> Result<(wgpu::Features, wgpu::Limits), LimitsError> {
+        self.device_request_within(adapter.features(), &adapter.limits())
+    }
+
+    /// Pure form of [`GpuWorldConfig::device_request`] over `offered_features` and
+    /// `offered_limits`: requests [`wgpu::Features::SHADER_F16`] when offered
+    /// ([`wgpu::Features::empty()`] when absent) paired with [`GpuWorldConfig::limits_within`].
+    pub fn device_request_within(
+        &self,
+        offered_features: wgpu::Features,
+        offered_limits: &wgpu::Limits,
+    ) -> Result<(wgpu::Features, wgpu::Limits), LimitsError> {
+        let features = offered_features & wgpu::Features::SHADER_F16;
+        let limits = self.limits_within(offered_limits)?;
+        Ok((features, limits))
+    }
+
     /// The device limits a mirror of this config needs from `adapter`
     /// ([`GpuWorldConfig::limits_within`] its offer): what a device request asks for, with or
     /// without a window.
@@ -378,5 +405,35 @@ mod tests {
         let text = format_device_lost(wgpu::DeviceLostReason::Destroyed, "driver reset");
         let _ = health.lost.set(text.clone());
         assert_eq!(health.fault(), Some(DeviceFault::Lost { reason: text }));
+    }
+
+    #[test]
+    fn device_request_within_pairs_shader_f16_with_limits_within() {
+        let cfg = GpuWorldConfig {
+            budget_bytes: 512 << 20,
+            ..GpuWorldConfig::default()
+        };
+        let offered = offer(16, 1 << 30);
+        let want_limits = cfg.limits_within(&offered).expect("16 storage buffers");
+
+        let (feat_f16, lim_f16) = cfg
+            .device_request_within(
+                wgpu::Features::SHADER_F16 | wgpu::Features::TIMESTAMP_QUERY,
+                &offered,
+            )
+            .expect("capable offer with f16");
+        assert_eq!(feat_f16, wgpu::Features::SHADER_F16);
+        assert_eq!(lim_f16, want_limits);
+
+        let (feat_none, lim_none) = cfg
+            .device_request_within(wgpu::Features::TIMESTAMP_QUERY, &offered)
+            .expect("capable offer without f16");
+        assert_eq!(feat_none, wgpu::Features::empty());
+        assert_eq!(lim_none, want_limits);
+
+        let err = cfg
+            .device_request_within(wgpu::Features::SHADER_F16, &offer(8, 1 << 30))
+            .expect_err("insufficient storage buffers");
+        assert_eq!(err.limit, "max_storage_buffers_per_shader_stage");
     }
 }
