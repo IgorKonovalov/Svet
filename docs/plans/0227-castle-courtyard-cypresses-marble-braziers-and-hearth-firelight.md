@@ -1,6 +1,6 @@
 # 0227: Castle courtyard cypresses, marble braziers and hearth firelight
 
-> **Status:** draft 2026-12-31
+> **Status:** approved 2026-12-31
 > **Created:** 2026-12-31
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0032, ADR-0065, ADR-0129, ADR-0133

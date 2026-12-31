@@ -8,7 +8,7 @@ Ephemeral ledger of active (`open` or `taken:plan:MMMM`) defects ([ADR-0153](adr
 - **Repro:** `cargo run --release -p flythrough -- --source nepal --shot tarn --profile rich --headless --settled-start --settle-far --frames 2 --still-at 1 --still-dir live` (`~/Work/svet-live-archive/owner-stills/bugs/BUG-0001.png`)
 - **Symptom:** `grass_materials_for` omits `khumbu-turf` (`0` grass slots, bare `10 cm` stepped meadow terraces) and `styles_for` omits `nepal`, `ruins` and `beach` foliage rows (`SMOOTH_NORMAL` missing on `Rich`).
 
-### BUG-0002 [minor · flythrough · open] `--castle` registers clean Gothic `STONE` and `LIMESTONE` as swamp vine hosts
+### BUG-0002 [minor · flythrough · taken:plan:0227] `--castle` registers clean Gothic `STONE` and `LIMESTONE` as swamp vine hosts
 - **Cite:** `apps/flythrough/src/run/tables.rs:134` · **Found:** 2026-12-30 (`3f3b1a694`)
 - **Repro:** `cargo run --release -p flythrough -- --source outdoor --castle-shot loggia --profile rich --headless --settled-start --frames 2 --still-at 1 --still-dir live` (`~/Work/svet-live-archive/owner-stills/bugs/BUG-0002.png`)
 - **Symptom:** `foliage_materials_for` pushes `castle::STONE` and `castle::LIMESTONE` into `vine_hosts`, sprouting dangling green swamp vines from clean Gothic belfry lancets, buttresses and vaulted loggia lintels.
