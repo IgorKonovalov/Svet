@@ -49,7 +49,7 @@ const description =
         hint.textContent = `Detected ${os} (${gfx}) — also available for Linux, Windows and macOS.`;
       }
 
-      // 2. Alpine / Cathedral Shaded <-> GPU X-Ray Curtain
+      // 2. Fungal Grove / Alpine / Cathedral Shaded <-> GPU X-Ray Curtain
       const curtain = q(document, "[data-curtain]");
       if (curtain) {
         const stage = q(curtain, "[data-curtain-stage]");
@@ -58,7 +58,7 @@ const description =
         const xrayImg = q(curtain, "[data-curtain-xray-img]");
         const modeLabel = q(curtain, "[data-curtain-mode-label]");
         const cliText = q(curtain, "[data-curtain-cli-text]");
-        let scene = "alpine";
+        let scene = "fungal";
         let mode = "normals";
         const setSplit = (pct) => {
           stage?.style.setProperty("--split", `${pct}%`);

@@ -105,7 +105,7 @@ pub fn ashlar_skin_at(x: i32, y: i32, z: i32, skin_d: i32, sheltered: bool, rows
 | 1: Coursed Lutetian ashlar, `9.6 m` West Rose, tower *Grande Galerie* colonnades and `4`-order belfries | dev | done (deviations: split `src/ashlar.rs` & `src/towers.rs` to keep all `src/*.rs` `<= 925` lines; added `TOURELLE_TOP_Z` in `src/plan.rs`; stepped `tests/cpu/walk.rs` through trumeau door leaves) |
 | 2: Gable quatrefoil oculi, ridge statues, St. Thomas *flèche* turn, buttress tabernacles and gargoyles | dev | done (deviations: updated `src/plan.rs`, `src/bays.rs` and `src/towers.rs` z-bands/envelope & chimera pedestals for exact chunk/point parity) |
 | 3: Pre-2019 Neo-Gothic Sacristy, Square Jean-XXIII parterres, Île-de-la-Cité prow, Parvis and Haussmann facades | dev | done (deviations: split `src/sacristy.rs` & `src/landmarks.rs` to keep all `src/*.rs` `<= 900` lines; extended `CATHEDRAL_MIN[1]` in `src/plan.rs` & checked `tests/cpu/sculptures.rs` `<= 234` rows) |
-| 4: Owner exterior and site architectural check | human | not started |
+| 4: Owner exterior and site architectural check | human | done (2026-12-31, `live/session1.sh` signed off) |
 
 ### Notes
 
@@ -118,6 +118,6 @@ pub fn ashlar_skin_at(x: i32, y: i32, z: i32, skin_d: i32, sheltered: bool, rows
 - **Public API changed:** new `notre_dame::SHOT_NAMES` entries (`colonnade`, `chimera-roof`, `east-apse`), 8 appended material rows in `notre_dame::ROW_NAMES` / `Rows`, new `notre_dame::{ashlar, towers, sacristy, landmarks}` submodules, and `charlemagne_statue.vox` in `RAW_PREFAB_ASSETS` / `PrefabLibrary` / `SculptureManifest` (`+0` `flythrough` or engine knobs)
 - **Budget readings:** `masonry.rs` `600`-chunk `Brick::Uniform` early-out `86.56 %` (`265,942 / 307,200 > 85.00 %`), `234` standalone material rows (`<= 234 <= 256`), `2,315,060 B` (`2.21 MiB < 5.00 MiB`) committed `.vox` bytes, and `393,452 B` (`0.38 MiB < 16.00 MiB`) runtime `Prefab` RAM in `docs/plans/logs/0222.md`
 - **Tip check:** `scripts/lane.sh tip` exit 0 at `bee68eb00` (`live/tip-gate.log`)
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 signed off 2026-12-31 via combined `live/session1.sh`)
 
 ## Followups

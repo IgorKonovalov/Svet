@@ -1,5 +1,17 @@
 {
   "plates": {
+    "fungal-grove-steps": {
+      "file": "fungal-grove-steps.webp",
+      "matches_shot": "fungal-grove",
+      "cap_bytes": 220000,
+      "reproduce": "cargo run --release -p flythrough -- --headless --settled-start --settle-far --source outdoor --trees forest --woods biomes --time 07:00 --lamp off --eye 2336,3152,602,-10,15 --view steps --render 1920x1080 --frames 400 --seed 1 --still-at 399"
+    },
+    "fungal-grove-normals": {
+      "file": "fungal-grove-normals.webp",
+      "matches_shot": "fungal-grove",
+      "cap_bytes": 220000,
+      "reproduce": "cargo run --release -p flythrough -- --headless --settled-start --settle-far --source outdoor --trees forest --woods biomes --time 07:00 --lamp off --eye 2336,3152,602,-10,15 --view normals --render 1920x1080 --frames 400 --seed 1 --still-at 399"
+    },
     "mountains-lake-steps": {
       "file": "mountains-lake-steps.webp",
       "matches_shot": "mountains-lake",

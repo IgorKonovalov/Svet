@@ -1,9 +1,14 @@
 ---
 import meta from "../generated/engine-meta.json";
 
+const fungalShot = meta.shots.find((s) => s.id === "fungal-grove");
 const alpineShot = meta.shots.find((s) => s.id === "mountains-lake");
 const castleShot = meta.shots.find((s) => s.id === "castle-portal");
 
+const fungalSrc = fungalShot?.src ?? "/media/fungal-grove.webp";
+const fungalCli =
+  fungalShot?.cli ??
+  "cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes --time 07:00 --lamp off --eye 2336,3152,602,-10,15";
 const alpineSrc = alpineShot?.src ?? "/media/mountains-lake.webp";
 const alpineCli =
   alpineShot?.cli ??
@@ -67,6 +72,10 @@ const castleCli =
     <figure
       class="curtain-shell"
       data-curtain
+      data-fungal-base={fungalSrc}
+      data-fungal-normals="/showcase/fungal-grove-normals.webp"
+      data-fungal-steps="/showcase/fungal-grove-steps.webp"
+      data-fungal-cli={fungalCli}
       data-alpine-base={alpineSrc}
       data-alpine-normals="/showcase/mountains-lake-normals.webp"
       data-alpine-steps="/showcase/mountains-lake-steps.webp"
@@ -78,7 +87,10 @@ const castleCli =
     >
       <div class="curtain-toolbar">
         <div class="pill-group" role="group" aria-label="Hero scene preset">
-          <button class="pill is-active" type="button" data-curtain-scene="alpine">
+          <button class="pill is-active" type="button" data-curtain-scene="fungal">
+            Fungal Grove
+          </button>
+          <button class="pill" type="button" data-curtain-scene="alpine">
             Alpine Lake
           </button>
           <button class="pill" type="button" data-curtain-scene="castle">
@@ -101,8 +113,8 @@ const castleCli =
       <div class="curtain-stage" data-curtain-stage>
         <img
           class="curtain-img"
-          src={alpineSrc}
-          alt="1.5 km alpine glacial valley rendered in Svet with shaded granite peaks, timberline conifers and reflective lake"
+          src={fungalSrc}
+          alt="Giant procedural mushroom grove rendered in Svet with backlit golden 3D temporal froxel sun shafts and morning mist"
           width="1600"
           height="900"
           fetchpriority="high"
@@ -111,8 +123,8 @@ const castleCli =
         />
         <img
           class="curtain-img curtain-overlay"
-          src="/showcase/mountains-lake-normals.webp"
-          alt="Pixel-registered GPU surface normals buffer for the same alpine glacial valley frame"
+          src="/showcase/fungal-grove-normals.webp"
+          alt="Pixel-registered GPU surface normals buffer for the same giant fungal grove frame"
           width="1600"
           height="900"
           loading="lazy"
@@ -143,7 +155,7 @@ const castleCli =
           lighting on the left, live compute normals and 8&sup3; brick-skip steps on the right.
         </span>
         <code class="mono" data-curtain-cli-text>
-          {alpineCli}
+          {fungalCli}
         </code>
       </figcaption>
     </figure>

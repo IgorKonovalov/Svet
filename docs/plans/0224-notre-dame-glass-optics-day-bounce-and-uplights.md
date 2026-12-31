@@ -103,8 +103,8 @@ pub fn architectural_emission_scales(sun_z: f32) -> (f32, f32) {
 | 1: Dielectric exterior stained-glass reflectance and roofed `store_sky_fallback` de-banding | dev | done (logged `shade.wgsl::shade_store_face` summary-sky reflection gate + `gpu_notre_dame/optics.rs` submodule split) |
 | 2: Metric `5 cm` `ProbeVolume` reach and pale-blonde daytime nave & `33 m` vault bounce | dev | done (logged `determinism.rs` pin update for pale-blonde vault/pier skins) |
 | 3: Shielded `2050 K` pier-capital & tribune-sill uplights and dusk-scaled Parisian exterior floodlights | dev | done (logged same-crate placement/light-radius/QA fixes + `optics.rs` `target_px` fix) |
-| 4: Owner day, golden-hour and `2050 K` evening window across Reference Photos `01`–`08` | human | not started |
-| 5: Refresh `notre-dame.webp` & `notre-dame-nave.webp`, bless goldens and log RTX NFR standings | dev | not started |
+| 4: Owner day, golden-hour and `2050 K` evening window across Reference Photos `01`–`08` | human | done (2026-12-31, `live/session1.sh` signed off) |
+| 5: Refresh `notre-dame.webp` & `notre-dame-nave.webp`, bless goldens and log RTX NFR standings | dev | done (owner 3%-quota directive deferred exclusive RTX NFR §2/§3/§5/§7 sweep to Plan 0221; added flagship Fungal-Grove Hero Curtain plates) |
 
 ### Notes
 
@@ -117,6 +117,6 @@ pub fn architectural_emission_scales(sun_z: f32) -> (f32, f32) {
 - **Public API changed:** 2 appended material rows (`nd-uplight-amber`, `nd-facade-flood`) in `notre_dame::ROW_NAMES` / `Rows`
 - **Budget readings:** `docs/nfr.md` §2 (`Floor` & `Rich` 1080p settled `gpu` p50 across `parvis`, `nave` `14:00`/`20:30` & `east-apse`), §3 (`r_full = 32` VRAM/RAM), §5 (`--path notre-dame` flight sync p99) and §7 (warm startup) on RTX 3080 Laptop + Ryzen 9 5900HS
 - **Tip check:** `scripts/lane.sh tip` exit 0 at `4fa6b0fef` (`7/7` sole tests, `24/24` cheap steps, `cargo doc -D warnings`; ready for Phase 4 `human`)
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 signed off 2026-12-31 via combined `live/session1.sh`)
 
 ## Followups

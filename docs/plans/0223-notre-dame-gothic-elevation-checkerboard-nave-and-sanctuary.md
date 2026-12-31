@@ -95,7 +95,7 @@ pub fn nave_marble_floor_at(x: i32, tdy: i32, rows: &Rows) -> MaterialId {
 | 1: Open black-and-white marble checkerboard floor, engaged colonnettes, tribune `garde-corps` and gilded bosses | dev | done (`sanctuary.rs` + `tribunes.rs` split keeps all `src/*.rs <= 894 <= 950` lines; `236` rows) |
 | 2: Organ tribune loft, oak portal *tambours*, side-arcade chandeliers, Lacordaire pulpit and sanctuary | dev | done (`19` `.vox` = `2.58 MiB < 5 MiB`, `0.45 MiB < 16 MiB` RAM; `walk.rs` + `determinism.rs` updated for per-phase green gate) |
 | 3: `5 cm` walkability, `Brick::Uniform` early-out and multi-thread determinism verification | dev | done (`87.07 % > 85.00 %` early-out; `14` Phase 2 chunks + `L1..L3` parity; `3,541`-frame `60 Hz` path sweep; `1T == 4T` pinned) |
-| 4: Owner interior architectural check against Reference Photo `08` | human | not started |
+| 4: Owner interior architectural check against Reference Photo `08` | human | done (2026-12-31, `live/session1.sh` signed off) |
 
 ### Notes
 
@@ -108,6 +108,6 @@ pub fn nave_marble_floor_at(x: i32, tdy: i32, rows: &Rows) -> MaterialId {
 - **Public API changed:** 2 appended material rows (`nd-marble-black`, `nd-polychrome-blue`) in `notre_dame::ROW_NAMES` / `Rows`, `notre_dame::{sanctuary, tribunes}` submodules, 5 new `.vox` entries in `RAW_PREFAB_ASSETS` / `PrefabLibrary`, and expanded `SculptureManifest` fields (`pulpit`, `crossing_altar`, `pillar_statues`) (`+0` engine or CLI knobs)
 - **Budget readings:** `600`-chunk `Brick::Uniform` early-out `267,506 / 307,200` (`87.07 % > 85.00 %`), `19` `.vox` files `2,705,396 B` (`2.58 MiB < 5.00 MiB`), runtime `PrefabLibrary` RAM `472,592 B` (`0.45 MiB < 16.00 MiB`), `236 <= 256` standalone rows, and `walk.rs` + `60 Hz` `--path notre-dame` checks in `docs/plans/logs/0223.md`
 - **Tip check:** `tip check exit 0 at 3c5296e06` (`6/6` sole gate tests + `24/24` `ci-cheap.mjs --no-cargo` checks + `4/4` `gpu_notre_dame` lavapipe tests)
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 signed off 2026-12-31 via combined `live/session1.sh`)
 
 ## Followups
