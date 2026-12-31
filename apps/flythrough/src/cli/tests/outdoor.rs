@@ -42,79 +42,36 @@ fn retired_outdoor_flags_are_refused() {
     assert!(parse_args_from(argv(&["--light-history-far", "off"])).is_err());
 }
 
-/// `--exposure-strength` reaches the auto exposure outdoors and in the cave, 0.5 by default
-/// and unnamed in the banner; another value is named `exposure strength K` there; the
-/// exposure row names `strength K` while it is not 1; it survives `Q`'s pass through the
-/// symmetric preset; 0, over 1 or a word is refused.
+/// `exposure_strength` and `exposure_rate` overrides on `OutdoorArgs` reach `start_auto` and
+/// format into the banner and exposure row when off their defaults (0.5 and 3.75 EV/s).
 #[test]
-fn the_exposure_strength_reaches_the_run() {
+fn exposure_strength_and_rate_reach_the_run() {
     let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     assert_eq!(r.start_auto().strength, 0.5);
-    let m = r.start_modes(0.0);
-    assert!(!m.line().contains("exposure strength"), "{}", m.line());
-    assert!(m.exposure_row().to_string().contains("  strength 0.50"));
-    for source in ["outdoor", "cave"] {
-        for (v, k) in [("0.5", 0.5f32), ("0.75", 0.75), ("1", 1.0)] {
-            let r = parse_args_from(argv(&["--source", source, "--exposure-strength", v])).unwrap();
-            assert_eq!(r.start_auto().strength, k, "{source} {v}");
-            let mut m = r.start_modes(0.0);
-            let (line, row) = (m.line(), m.exposure_row().to_string());
-            if k == 0.5 {
-                assert!(!line.contains("exposure strength"), "{line}");
-            } else {
-                assert!(line.contains(&format!("exposure strength {k}, ")), "{line}");
-            }
-            if k == 1.0 {
-                assert!(!row.contains("strength"), "{row}");
-                continue;
-            }
-            assert!(row.contains(&format!("  strength {k:.2}")), "{row}");
-            m.press(crate::hud::ModeKey::Exposure, 0.0);
-            let svet_render::exposure::Exposure::Auto(sym) = m.lighting.exposure else {
-                panic!("Q passes through auto symmetric");
-            };
-            assert_eq!(sym.strength, k);
-        }
-    }
-    for bad in ["0", "-0.5", "1.01", "half"] {
-        assert!(
-            parse_args_from(argv(&["--exposure-strength", bad])).is_err(),
-            "{bad}"
-        );
-    }
-}
-
-/// `--exposure-rate` reaches the auto exposure, 3.75 EV/s by default and unnamed; another
-/// value, 0 among them, is named `exposure rate N EV/s`; out of 0 to 64 it is refused.
-#[test]
-fn the_exposure_rate_reaches_the_run() {
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     assert_eq!(
         r.start_auto().rate_ev_s,
         svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S
     );
-    assert_eq!(
-        svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S,
-        3.75
-    );
-    assert!(!r.start_modes(0.0).line().contains("exposure rate"));
-    let r = parse_args_from(argv(&["--source", "outdoor", "--exposure-rate", "3.75"])).unwrap();
-    assert!(!r.start_modes(0.0).line().contains("exposure rate"));
-    for (v, rate) in [("0", 0.0f32), ("1.875", 1.875), ("7.5", 7.5)] {
-        let r = parse_args_from(argv(&["--source", "outdoor", "--exposure-rate", v])).unwrap();
-        assert_eq!(r.start_auto().rate_ev_s, rate);
-        let line = r.start_modes(0.0).line();
-        assert!(
-            line.contains(&format!("exposure rate {rate} EV/s, ")),
-            "{line}"
-        );
-    }
-    for bad in ["-1", "65", "fast"] {
-        assert!(
-            parse_args_from(argv(&["--exposure-rate", bad])).is_err(),
-            "{bad}"
-        );
-    }
+    let m = r.start_modes(0.0);
+    assert!(!m.line().contains("exposure strength"), "{}", m.line());
+    assert!(!m.line().contains("exposure rate"), "{}", m.line());
+    assert!(m.exposure_row().to_string().contains("  strength 0.50"));
+
+    let mut custom = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
+    custom.outdoor.exposure_strength = Some(0.75);
+    custom.outdoor.exposure_rate = Some(7.5);
+    assert_eq!(custom.start_auto().strength, 0.75);
+    assert_eq!(custom.start_auto().rate_ev_s, 7.5);
+    let mut m = custom.start_modes(0.0);
+    let (line, row) = (m.line(), m.exposure_row().to_string());
+    assert!(line.contains("exposure strength 0.75, "), "{line}");
+    assert!(line.contains("exposure rate 7.5 EV/s, "), "{line}");
+    assert!(row.contains("  strength 0.75"), "{row}");
+    m.press(crate::hud::ModeKey::Exposure, 0.0);
+    let svet_render::exposure::Exposure::Auto(sym) = m.lighting.exposure else {
+        panic!("Q passes through auto symmetric");
+    };
+    assert_eq!(sym.strength, 0.75);
 }
 
 /// The light pass arms are built in the loading stage (`run::loading::ARMS`) when the flags

@@ -66,19 +66,19 @@ pub(crate) const WATER_REFL_FULL: u32 = WaterReflection::FullTrace as u32;
 /// The graded horizon's azimuths (ADR-0103; Plan 0124's guess).
 pub(crate) const HORIZON_AZIMUTHS: u32 = 8;
 
-/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_normal_up`]): a clip level's
+/// `Params::lighting2` bit, a reading hook (`LightHooks::far_normal_up`): a clip level's
 /// hit (ADR-0028) takes the normal +z and the face of the z axis, whatever its cell's face.
 pub(crate) const LIGHTING2_HOOK_FAR_NORMAL_UP: u32 = 1 << 1;
 
-/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_lit`]): the key light's
+/// `Params::lighting2` bit, a reading hook (`LightHooks::far_lit`): the key light's
 /// visibility sample at a clip level's hit is 1 wherever the key light reaches the face.
 pub(crate) const LIGHTING2_HOOK_FAR_LIT: u32 = 1 << 2;
 
-/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_material`]): a clip level's
+/// `Params::lighting2` bit, a reading hook (`LightHooks::far_material`): a clip level's
 /// hit takes material 1, whatever its cell's.
 pub(crate) const LIGHTING2_HOOK_FAR_MATERIAL: u32 = 1 << 3;
 
-/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::far_window_up`]): a near walk's
+/// `Params::lighting2` bit, a reading hook (`LightHooks::far_window_up`): a near walk's
 /// hit where the far normal weighs in takes the normal +z.
 pub(crate) const LIGHTING2_HOOK_FAR_WINDOW_UP: u32 = 1 << 13;
 

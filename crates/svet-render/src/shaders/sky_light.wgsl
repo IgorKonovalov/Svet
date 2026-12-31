@@ -325,10 +325,10 @@ fn sun_walk_clip_level(
 // with `w = 1.0` when translucent glass tinted the beam (`0.0` when untinted).
 fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
     if (all(key_light_at(rec.p, rec.n) <= vec3<f32>(0.0))
-        || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {
+        || light_hook(LIGHTING_HOOK_KEY_OFF)) {
         return vec4<f32>(-1.0, 0.0, 0.0, 0.0);
     }
-    if (rec.level > 0u && (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
+    if (rec.level > 0u && light2_hook(LIGHTING2_HOOK_FAR_LIT)) {
         return vec4<f32>(1.0, 1.0, 1.0, 0.0);
     }
     let d = sky.key_dir;
@@ -460,7 +460,7 @@ var<private> ray_lift: vec3<f32> = vec3<f32>(0.0);
 fn set_ray_lift(rec: HitRecord, v: View) {
     ray_lift = vec3<f32>(0.0);
     if (rec.entity || rec.subvoxel != 0u || rec.axis < 0 || normal_mode() != NORMAL_FACE
-        || (params.lighting & LIGHTING_HOOK_NO_STAIR) != 0u) {
+        || light_hook(LIGHTING_HOOK_NO_STAIR)) {
         return;
     }
     let w = far_normal_weight(v, rec.t);
@@ -499,7 +499,7 @@ fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
     if (rec.entity) {
         return vec4<f32>(vec3<f32>(rec.n.x, rec.n.y, abs(rec.n.z)), 0.0);
     }
-    if (rec.axis < 0 || (params.lighting & LIGHTING_HOOK_NO_STAIR) != 0u) {
+    if (rec.axis < 0 || light_hook(LIGHTING_HOOK_NO_STAIR)) {
         return vec4<f32>(rec.n, 0.0);
     }
     if (rec.level > 0u) {
@@ -518,7 +518,7 @@ fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
 // temporal pass colours it as the baked one: times the sky's irradiance above the horizon about
 // the normal. 0 when `LIGHTING_HOOK_SKY_RAYS_OFF` is set.
 fn sky_visibility_sample(rec: HitRecord, ns: vec3<f32>, px: vec2<u32>) -> f32 {
-    if ((params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) != 0u) {
+    if (light_hook(LIGHTING_HOOK_SKY_RAYS_OFF)) {
         return 0.0;
     }
     let fr = sky_ray_frame(rec, ns);
@@ -533,7 +533,6 @@ fn sky_visibility_sample(rec: HitRecord, ns: vec3<f32>, px: vec2<u32>) -> f32 {
         sky_ray_voxels(),
         true,
         (params.lighting & LIGHTING_SHADOW_STYLES) != 0u,
-        (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u,
     );
     skip_entity_sky = false;
     return open;

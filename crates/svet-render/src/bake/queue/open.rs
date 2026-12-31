@@ -421,7 +421,7 @@ impl BakeQueue {
             {
                 // The drain's set (ADR-0080 rule 3) read with the census, over the same pool.
                 profiling::scope!("light queue: refresh waiting");
-                self.refresh_waiting(store, view, true);
+                self.refresh_waiting(gpu, store, view, true);
             }
             profiling::scope!("light queue: view reach census");
             self.view_reach_census(run, eye, view, &cands);

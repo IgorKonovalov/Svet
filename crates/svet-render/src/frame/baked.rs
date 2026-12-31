@@ -343,7 +343,7 @@ impl Frame {
     /// The bake's sky-ray bits ([`crate::bake::BakeRun::sky`]): none with no sky set, else on
     /// with the frame's coarse shadow walk and shadow styles.
     pub(super) fn bake_sky(&self) -> u32 {
-        use crate::bake::{BAKE_SKY_COARSE, BAKE_SKY_END_IS_SKY, BAKE_SKY_ON, BAKE_SKY_STYLES};
+        use crate::bake::{BAKE_SKY_COARSE, BAKE_SKY_ON, BAKE_SKY_STYLES};
         if self.sky.sky.is_none() {
             return 0;
         }
@@ -351,11 +351,6 @@ impl Frame {
             | BAKE_SKY_COARSE
             | if self.has_shadow_styles() {
                 BAKE_SKY_STYLES
-            } else {
-                0
-            }
-            | if self.state.hooks.sky_end_is_sky {
-                BAKE_SKY_END_IS_SKY
             } else {
                 0
             }
@@ -949,6 +944,7 @@ impl<'a> LightStoreMut<'a> {
     }
 
     /// The light passes' reading hooks ([`LightHooks`]; all off by default).
+    #[cfg(feature = "test-support")]
     pub fn set_light_hooks(&mut self, hooks: LightHooks) {
         self.frame.state.hooks = hooks;
     }

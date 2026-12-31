@@ -178,13 +178,11 @@ fn shadowed_styled_walk(o: vec3<f32>, d: vec3<f32>, len: f32, coarse: bool, styl
 // Whether a sky ray from `o` along `d`, capped at `len`, reached the sky (ADR-0070 and its
 // amendment of 2026-11-18): `shadowed_styled_walk` finds no rock, and where the ray ended (the
 // cap, an absent chunk's face or the window's) lies above its column's top (`above_column`).
-// Under the reading hook `end_is_sky` (LIGHTING_HOOK_SKY_END_IS_SKY, or the bake's
-// BAKE_SKY_END_IS_SKY) any end is sky and an absent chunk is air, the rule before the column map.
-fn sky_ray_open(o: vec3<f32>, d: vec3<f32>, len: f32, coarse: bool, styles: bool, end_is_sky: bool) -> bool {
-    sky_rule = !end_is_sky;
+fn sky_ray_open(o: vec3<f32>, d: vec3<f32>, len: f32, coarse: bool, styles: bool) -> bool {
+    sky_rule = true;
     let s = shadowed_styled_walk(o, d, len, coarse, styles);
     sky_rule = false;
-    return !s && (end_is_sky || above_column(march_end));
+    return !s && above_column(march_end);
 }
 
 // The key and sky rays' lift in voxels off a sloped surface; an estimate.
@@ -200,7 +198,7 @@ var<private> skip_entity_sky: bool = false;
 // `nf`, lifted `lift` voxels along the unit normal `g` (a nonzero lift sets the walk's
 // `skip_origin_cell`, so the ray steps out of a solid voxel it starts in), along a direction
 // drawn with density `cos / pi` about `g` from `u` and `v`, capped at `len`, through the shadow
-// walk with `coarse` and `styles` and read by `sky_ray_open` (`end_is_sky` its hook). `g` is the
+// walk with `coarse` and `styles` and read by `sky_ray_open`. `g` is the
 // face's 27-count gradient normal on a world face, so a one-voxel stair reads its slope: the
 // smooth slope's `(1 + c) / 2` under a uniform sky, where rays about each face's axis read the
 // staircase's. Returns the ray's transmittance through SHADOW_ABSORB materials (walk.wgsl's
@@ -216,7 +214,6 @@ fn sky_ray(
     len: f32,
     coarse: bool,
     styles: bool,
-    end_is_sky: bool,
 ) -> f32 {
     let d = cosine_direction(g, u, v);
     if (d.z <= 0.0) {
@@ -226,7 +223,7 @@ fn sky_ray(
     skip_origin_cell = lift != 0.0;
     absorb_on = styles;
     absorb_tau = 0.0;
-    let open = sky_ray_open(o, d, len, coarse, styles, end_is_sky);
+    let open = sky_ray_open(o, d, len, coarse, styles);
     let saw_t = walk.saw_translucent;
     let saw_g = walk.saw_glass;
     let end_t = min(max(dot(march_end - o, d), 0.0), len);
@@ -274,7 +271,6 @@ fn sky_ray_rgb(
     len: f32,
     coarse: bool,
     styles: bool,
-    end_is_sky: bool,
 ) -> vec3<f32> {
     let d = cosine_direction(g, u, v);
     if (d.z <= 0.0) {
@@ -284,7 +280,7 @@ fn sky_ray_rgb(
     skip_origin_cell = lift != 0.0;
     absorb_on = styles;
     absorb_tau = 0.0;
-    let open = sky_ray_open(o, d, len, coarse, styles, end_is_sky);
+    let open = sky_ray_open(o, d, len, coarse, styles);
     let saw_t = walk.saw_translucent;
     let end_t = min(max(dot(march_end - o, d), 0.0), len);
     absorb_on = false;

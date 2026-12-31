@@ -22,7 +22,6 @@ pub struct GfxPlanSnapshot {
     pub kind: UpscalerKind,
     pub probe_spacing: u32,
     pub lighting: Lighting,
-    pub mark_colors: [[f32; 3]; 2],
     pub lod: Option<LodSettings>,
     pub mirror: GpuWorldConfig,
 }
@@ -150,7 +149,6 @@ impl SettingsRun {
             kind: p.kind,
             probe_spacing: p.probe_spacing,
             lighting: p.lighting,
-            mark_colors: p.mark_colors,
             lod: p.lod,
             mirror: p.mirror,
         }

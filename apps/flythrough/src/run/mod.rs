@@ -238,7 +238,6 @@ pub(crate) struct GfxPlan {
     pub(crate) kind: UpscalerKind,
     pub(crate) probe_spacing: u32,
     pub(crate) lighting: Lighting,
-    pub(crate) mark_colors: [[f32; 3]; 2],
     /// The streamed world's LOD rule; `None` on a level.
     pub(crate) lod: Option<LodSettings>,
     pub(crate) mirror: GpuWorldConfig,
@@ -493,7 +492,6 @@ pub(crate) fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
         s.clouds = plan.clouds;
         s.weather = plan.weather;
         s.lod = plan.lod.unwrap_or_default();
-        s.mark_colors = plan.mark_colors;
     });
 }
 
@@ -741,7 +739,6 @@ impl Run {
             kind,
             probe_spacing: settings.probe_spacing,
             lighting: settings.lighting,
-            mark_colors: settings.mark_colors,
             lod: streamed.then_some(settings.lod),
             mirror: self.mirror_config(mirror),
             focus: (!streamed).then_some(self.spawn),

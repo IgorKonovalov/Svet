@@ -3,7 +3,90 @@
 //! The adapter is chosen by what `wgpu` is asked for (the backends an instance enumerates, the
 //! fallback flag, the power preference), never by reading the adapter's backend or vendor back.
 
+use std::sync::{Arc, OnceLock};
+
 use crate::GpuWorldConfig;
+
+/// A terminal or uncaptured fault reported by `wgpu` on a registered device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeviceFault {
+    /// `wgpu`'s device-lost callback fired (`wgpu::Device::set_device_lost_callback`).
+    Lost {
+        /// Formatted `wgpu::DeviceLostReason` and driver message.
+        reason: String,
+    },
+    /// An uncaptured validation, out-of-memory or internal error reached
+    /// `wgpu::Device::on_uncaptured_error`.
+    UncapturedError {
+        /// Formatted `wgpu::Error` text.
+        message: String,
+    },
+}
+
+impl std::fmt::Display for DeviceFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Lost { reason } => write!(f, "device lost: {reason}"),
+            Self::UncapturedError { message } => write!(f, "uncaptured wgpu error: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for DeviceFault {}
+
+fn format_device_lost(reason: wgpu::DeviceLostReason, message: &str) -> String {
+    let trimmed = message.trim();
+    if trimmed.is_empty() {
+        format!("{reason:?}")
+    } else {
+        format!("{reason:?}: {trimmed}")
+    }
+}
+
+/// Shared lock-free latch wired to `wgpu::Device::on_uncaptured_error` and
+/// `wgpu::Device::set_device_lost_callback`.
+#[derive(Debug, Default)]
+pub struct DeviceHealth {
+    lost: OnceLock<String>,
+    uncaptured: OnceLock<String>,
+}
+
+impl DeviceHealth {
+    /// Registers non-panicking `on_uncaptured_error` and `set_device_lost_callback` handlers on
+    /// `device` that latch the first fault of each kind into this [`DeviceHealth`].
+    pub fn register(device: &wgpu::Device) -> Arc<Self> {
+        let health = Arc::new(Self::default());
+        let on_err = Arc::clone(&health);
+        device.on_uncaptured_error(Arc::new(move |err: wgpu::Error| {
+            let _ = on_err.uncaptured.set(err.to_string());
+        }));
+        let on_lost = Arc::clone(&health);
+        device.set_device_lost_callback(move |reason, message| {
+            let _ = on_lost.lost.set(format_device_lost(reason, &message));
+        });
+        health
+    }
+
+    /// Returns the latched [`DeviceFault`], if any ([`DeviceFault::Lost`] takes precedence over
+    /// an earlier [`DeviceFault::UncapturedError`]).
+    pub fn fault(&self) -> Option<DeviceFault> {
+        if let Some(reason) = self.lost.get() {
+            return Some(DeviceFault::Lost {
+                reason: reason.clone(),
+            });
+        }
+        self.uncaptured
+            .get()
+            .map(|message| DeviceFault::UncapturedError {
+                message: message.clone(),
+            })
+    }
+
+    /// Whether neither device-lost nor an uncaptured `wgpu` error has been latched.
+    pub fn is_healthy(&self) -> bool {
+        self.lost.get().is_none() && self.uncaptured.get().is_none()
+    }
+}
 
 /// Which adapter [`headless_device`] opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +177,10 @@ pub fn headless_device(
         required_limits: headless_limits(&adapter.limits()).map_err(DeviceError::Limits)?,
         ..Default::default()
     };
-    pollster::block_on(adapter.request_device(&desc)).map_err(DeviceError::Request)
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&desc)).map_err(DeviceError::Request)?;
+    let _ = DeviceHealth::register(&device);
+    Ok((device, queue))
 }
 
 impl GpuWorldConfig {
@@ -272,5 +358,25 @@ mod tests {
         assert_eq!(e.limit, "max_sampled_textures_per_shader_stage");
         assert_eq!((e.needed, e.offered), (25, 24));
         assert_eq!(e.requested.max_sampled_textures_per_shader_stage, 25);
+    }
+
+    #[test]
+    fn device_health_prefers_lost_over_uncaptured_error() {
+        let health = DeviceHealth::default();
+        assert!(health.is_healthy());
+        assert_eq!(health.fault(), None);
+
+        let _ = health.uncaptured.set("bad copy".to_owned());
+        assert!(!health.is_healthy());
+        assert_eq!(
+            health.fault(),
+            Some(DeviceFault::UncapturedError {
+                message: "bad copy".to_owned(),
+            })
+        );
+
+        let text = format_device_lost(wgpu::DeviceLostReason::Destroyed, "driver reset");
+        let _ = health.lost.set(text.clone());
+        assert_eq!(health.fault(), Some(DeviceFault::Lost { reason: text }));
     }
 }

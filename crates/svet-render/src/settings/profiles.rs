@@ -101,7 +101,6 @@ impl RenderSettings {
                 ..BuildSettings::default()
             },
             output_hint: Some([1920, 1080]),
-            mark_colors: crate::entities::MARK_COLORS,
             bloom_levels: 3,
             bloom_threshold: crate::frame::DEFAULT_BLOOM_THRESHOLD,
             bloom_knee: crate::frame::DEFAULT_BLOOM_KNEE,
@@ -195,7 +194,6 @@ impl RenderSettings {
         ("set_bake_thread", &["bake_thread"]),
         ("set_far_field", &["build.far_draw"]),
         ("set_sync_budget_time", &["build.sync_budget_time"]),
-        ("set_mark_colors", &["mark_colors"]),
         ("set_bloom_levels", &["bloom_levels"]),
         ("set_bloom_threshold", &["bloom_threshold"]),
         ("set_bloom_knee", &["bloom_knee"]),

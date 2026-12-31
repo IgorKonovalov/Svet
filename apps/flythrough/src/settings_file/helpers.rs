@@ -371,34 +371,6 @@ pub(super) fn parse_output_hint(s: &str) -> Result<Option<[u32; 2]>, String> {
     }
 }
 
-pub(super) fn format_mark_colors(c: [[f32; 3]; 2]) -> String {
-    format!(
-        "{},{},{};{},{},{}",
-        fmt_f32(c[0][0]),
-        fmt_f32(c[0][1]),
-        fmt_f32(c[0][2]),
-        fmt_f32(c[1][0]),
-        fmt_f32(c[1][1]),
-        fmt_f32(c[1][2]),
-    )
-}
-
-pub(super) fn parse_mark_colors(s: &str) -> Result<[[f32; 3]; 2], String> {
-    let err = || format!("expected r0,g0,b0;r1,g1,b1 in 0..=1, got {s:?}");
-    let (a, b) = s.trim().split_once(';').ok_or_else(err)?;
-    let triple = |part: &str| -> Result<[f32; 3], String> {
-        let xs: Vec<f32> = part
-            .split(',')
-            .map(|x| parse_float_str(x, 0.0, 1.0))
-            .collect::<Result<_, _>>()?;
-        match xs[..] {
-            [r, g, b] => Ok([r, g, b]),
-            _ => Err(err()),
-        }
-    };
-    Ok([triple(a)?, triple(b)?])
-}
-
 // --- Metric distance formatters ---
 
 pub(super) fn m_lamp_reach(s: &RenderSettings, _: Profile, vs: f32) -> Option<String> {

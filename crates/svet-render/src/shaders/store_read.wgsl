@@ -369,8 +369,7 @@ fn store_summary_sky(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
 
 // The no-record prior's sky visibility for face `face` of voxel `v` (hit `p`, lifted along `n`
 // for the column), whose own cell holds none: the chunk's own summary's while no dig job is
-// queued for the chunk (its summary not SKY_STALE); else, with LIGHTING_HOOK_COLUMN_PRIOR, the
-// column's answer held (`column_estimate`), or where the face holds the no-record value
+// queued for the chunk (its summary not SKY_STALE); else, where the face holds the no-record value
 // (`no_record_holds`: the face in the open or where no sky ray is drawn,
 // `drawn` false, mirror.wgsl's `sky_ray_drawn`) that value (`no_record_value`) where the chunk's
 // summary is not stale; 0 in
@@ -385,9 +384,6 @@ fn store_sky_fallback(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, n:
     let own = store_summary_sky(head, c, face);
     if (own.y > 0.0) {
         return own;
-    }
-    if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
-        return vec2<f32>(column_estimate(p, n), 1.0);
     }
     if (no_record_holds(p, n, drawn) && !summary_stale(head, c)) {
         return vec2<f32>(no_record_value(head, c, face, p, n).x, 1.0);

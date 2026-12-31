@@ -1209,8 +1209,7 @@ fn the_store_read_by_normal_leaves_near_faces_alone() {
 /// floor's bricks of the central chunk (3, 3, 1), their `+z` direction, baked alone under
 /// `Sky::uniform(1.0)` at 256 samples a brick direction. An upward ray from the floor meets the
 /// ceiling 288 voxels up, past the bake's 256-voxel cap (the light radius 4), and ends under its
-/// column's top (ADR-0070's amendment): every baked visibility reads 0 exactly. The same bake
-/// with every end counted as sky (`LightHooks::sky_end_is_sky`) is printed.
+/// column's top (ADR-0070's amendment): every baked visibility reads 0 exactly.
 #[test]
 fn a_sealed_cavern_wider_than_the_cap_reads_no_sky() {
     let f = |p: [i32; 3]| {
@@ -1238,32 +1237,20 @@ fn a_sealed_cavern_wider_than_the_cap_reads_no_sky() {
         },
         ..test_counts(256)
     };
-    let mut read = |end_is_sky: bool| {
-        rig.frame
-            .light_mut()
-            .set_light_hooks(svet_render::settings::LightHooks {
-                sky_end_is_sky: end_is_sky,
-                ..Default::default()
-            });
-        let report = rig.bake(&settings);
-        let (vis, _) = sky_cells_of(&rig.blocks());
-        let v: Vec<f32> = vis
-            .iter()
-            .filter(|((b, f), _)| b[2] == 9 && *f == 5)
-            .map(|(_, v)| v.expect("baked under a sky"))
-            .collect();
-        (report.faces, v)
-    };
-    let (faces, rule) = read(false);
-    let (_, built) = read(true);
+    let report = rig.bake(&settings);
+    let (vis, _) = sky_cells_of(&rig.blocks());
+    let rule: Vec<f32> = vis
+        .iter()
+        .filter(|((b, f), _)| b[2] == 9 && *f == 5)
+        .map(|(_, v)| v.expect("baked under a sky"))
+        .collect();
     let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
     println!(
-        "{faces} faces, {} floor bricks: column rule max {:?} mean {}, every end sky mean {} max {:?}",
+        "{} faces, {} floor bricks: column rule max {:?} mean {}",
+        report.faces,
         rule.len(),
         rule.iter().copied().reduce(f32::max),
         mean(&rule),
-        mean(&built),
-        built.iter().copied().reduce(f32::max),
     );
     assert_eq!(rule.len(), 64, "the floor's 64 bricks");
     assert!(rule.iter().all(|&v| v == 0.0), "{rule:?}");

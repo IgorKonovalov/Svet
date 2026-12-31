@@ -60,7 +60,7 @@ fn pair_step(s: f32, hp: vec4<f32>, accepted: bool, e: f32, seed_age: f32) -> ve
     let b = hp.z + (s - hp.z) / SKY_SHORT;
     let in_band = abs(b - r) <= sky_band(r);
     var sc = s;
-    if (n0 > SKY_SHORT && in_band && (params.lighting & LIGHTING_HOOK_NO_CLAMP) == 0u) {
+    if (n0 > SKY_SHORT && in_band && !light_hook(LIGHTING_HOOK_NO_CLAMP)) {
         sc = min(s, FIREFLY_K * max(r, b));
     }
     var n = n0;
@@ -76,8 +76,7 @@ fn sky_band(g: f32) -> f32 {
         + SKY_BAND_EPS;
 }
 
-// The frames of a no-ray value's fade (rule 3's F, ADR-0046's FADE), and the samples a reset
-// pair seeded from a stale record counts under LIGHTING_HOOK_SEED_STALE_F.
+// The frames of a no-ray value's fade (rule 3's F, ADR-0046's FADE).
 const FADE_F: f32 = 16.0;
 
 // The no-ray value's fade (ADR-0076 rule 3, one fade of FADE_F frames for every source): a
@@ -87,7 +86,7 @@ const FADE_F: f32 = 16.0;
 // frames left in the pair's w past the cap `cap`; a target that moves mid-ramp is reached by
 // the same frame. A reset pixel shows `t` at once. Returns x and w.
 fn no_ray_fade(t: f32, hp: vec4<f32>, accepted: bool, cap: f32) -> vec2<f32> {
-    if (!accepted || (params.lighting & LIGHTING_HOOK_NO_FADE) != 0u) {
+    if (!accepted || light_hook(LIGHTING_HOOK_NO_FADE)) {
         return vec2<f32>(t, cap);
     }
     let left = clamp(floor(hp.w - cap + 0.5), 0.0, FADE_F);
@@ -139,9 +138,6 @@ fn sky_source(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f
         }
         if (store_summary_sky(head, v >> vec3<u32>(6u), face).y > 0.0) {
             return SOURCE_OWN_SUMMARY;
-        }
-        if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
-            return SOURCE_COLUMN;
         }
         return u32(no_record_value(head, v >> vec3<u32>(6u), face, p, nf).y);
     }
@@ -400,8 +396,7 @@ fn far_sky_horizon_level(p: vec3<f32>, n: vec3<f32>, nf: vec3<f32>, k0: u32, ope
 // `switch_t[1]` and `switch_t[2]` so ambient sky occlusion has zero ring jump in flight.
 fn far_sky_horizon(p: vec3<f32>, n: vec3<f32>, nf: vec3<f32>, level: u32, dist: f32) -> f32 {
     let open_frac = clamp(0.5 * (1.0 + n.z), 0.0, 1.0);
-    if (open_frac <= 0.0 || far.levels == 0u || far.window <= 0
-        || (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u) {
+    if (open_frac <= 0.0 || far.levels == 0u || far.window <= 0) {
         return open_frac;
     }
     var u_ring = 1.0;
@@ -556,7 +551,7 @@ fn history_agrees(prev: HitRecord, rec: HitRecord, pp: vec3<f32>, tol: f32, own_
     if (distance(prev.p, pp) > tol) {
         return false;
     }
-    if ((params.lighting & LIGHTING_HOOK_ANY_HISTORY) != 0u) {
+    if (light_hook(LIGHTING_HOOK_ANY_HISTORY)) {
         return true;
     }
     if (stair_w > 0.5) {

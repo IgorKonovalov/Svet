@@ -134,13 +134,25 @@ impl BakeQueue {
             } else {
                 2 * run.mirror.mirrored_chunks() + 8192
             };
+            let mirror = run.mirror;
             let eye = self.eye;
-            let evict_r = self.active_radius.map(|r| r + ACTIVE_BAKE_HYSTERESIS);
+            let bake_r = self.active_radius;
+            let evict_r = bake_r.map(|r| r + ACTIVE_BAKE_HYSTERESIS);
+            let touched = &mut self.touched;
             self.sealed.prune_capped(
                 ring_cap,
                 SHELLS_CAP_BYTES,
-                self.active_radius.is_some() && eye_changed,
-                |c| world.contains(ChunkCoord(c)) && Self::in_ring_at(eye, evict_r, c),
+                bake_r.is_some() && eye_changed,
+                |c| {
+                    let cc = ChunkCoord(c);
+                    (world.contains(cc) || (mirror.is_mirrored(cc) && !mirror.is_lod(cc)))
+                        && Self::in_ring_at(eye, evict_r, c)
+                },
+                |c| {
+                    if Self::in_ring_at(eye, bake_r, c) {
+                        touched.insert(c);
+                    }
+                },
             );
         }
         self.forget_unheld(run.mirror, changes, &unheld);
@@ -381,7 +393,7 @@ impl BakeQueue {
     ) -> Result<(u64, bool), BakeError> {
         let cap = {
             profiling::scope!("light queue: withdraw passed");
-            self.refresh_waiting(store, view, false);
+            self.refresh_waiting(run.mirror, store, view, false);
             let cap = view.samples.unwrap_or_else(|| {
                 let slice = self.step_slice();
                 self.stats.slice_ms = slice;
@@ -733,6 +745,12 @@ impl BakeQueue {
             self.stats.from_bytes += held;
             self.stats.from_bytes_max = self.stats.from_bytes_max.max(held);
             self.land_waiting(run.mirror, store);
+            self.pool_border_blocked = !self.pool_stale
+                && !self.pool.is_empty()
+                && self
+                    .pool
+                    .keys()
+                    .all(|&c| self.is_border_blocked(run.mirror, c));
             if self.stats.rule_missed.landed_at.is_none() {
                 if !self.view_waiting.is_empty() {
                     self.waiting_armed = true;

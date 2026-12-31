@@ -14,6 +14,7 @@ fn the_internal_size_rounds_the_output_over_the_scale() {
 
 /// `LightHooks::sky_rays_off` sets its own `Params::lighting` bit without overlapping any other
 /// hook or `Lighting::flags` bit (Plan 0158 Phase 2).
+#[cfg(feature = "test-support")]
 #[test]
 fn sky_rays_off_sets_its_own_lighting_hook_bit() {
     use super::{LIGHTING_HOOK_SKY_RAYS_OFF, LightHooks, Lighting};
@@ -36,6 +37,7 @@ fn the_default_second_word_holds_the_sun_walk() {
 
 /// The far field's reading hooks each set their own bit of the second word alone, free of
 /// every `Lighting` bit there and of the first word's hooks; the default sets none.
+#[cfg(feature = "test-support")]
 #[test]
 fn the_far_hooks_set_their_own_second_word_bits() {
     use super::{

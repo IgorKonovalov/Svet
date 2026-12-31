@@ -100,7 +100,6 @@ impl RenderSettings {
                     Some([1280, 720])
                 }
             }
-            "mark_colors" => s.mark_colors.swap(0, 1),
             "bloom_levels" => s.bloom_levels = if s.bloom_levels == 3 { 5 } else { 3 },
             "bloom_threshold" => s.bloom_threshold += 0.5,
             "bloom_knee" => s.bloom_knee /= 2.0,

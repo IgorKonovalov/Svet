@@ -115,7 +115,7 @@ pub(crate) const PALETTE: usize = 256;
 /// The marks buffer's bytes: two words per instance slot.
 pub(crate) const MARK_BUFFER_BYTES: u64 = (MAX_ENTITY_PARTS * 2 * 4) as u64;
 /// The colours a consumer reaches for first (ADR-0074): a blue, then an orange, the pair the
-/// colour-blind guidance names. The render settings' default `mark_colors`.
+/// colour-blind guidance names.
 pub const MARK_COLORS: [[f32; 3]; 2] = [[0.35, 0.65, 1.0], [1.0, 0.55, 0.15]];
 /// A slot's owner word: its run's first slot in the low 11 bits, then these.
 pub(crate) const MARK_LIVE: u32 = 1 << 11;

@@ -161,10 +161,9 @@ mod flicker {
             let (mut rig, cam) = support::terms::hills_rig()?;
             let cam = pitched(&cam, -30.0);
             let mut s = strip_frame(&mut rig, split_sky(), &cam);
-            s.frame.light_mut().set_light_hooks(svet_render::settings::LightHooks {
-                pool: false,
-                ..Default::default()
-            });
+            s.frame
+                .light_mut()
+                .set_light_hooks(svet_render::settings::LightHooks::default());
             // Drained before the dig, so the split reads one state on any binary.
             let mut n = 0;
             while n < 30_000 && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {

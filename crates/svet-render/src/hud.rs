@@ -417,11 +417,14 @@ impl HudOverlay {
                 mapped_at_creation: contents.is_some(),
             });
             if let Some(bytes) = contents {
-                b.slice(..)
-                    .get_mapped_range_mut()
-                    .expect("mapped at creation")
-                    .copy_from_slice(bytes);
-                b.unmap();
+                if let Ok(mut view) = b.slice(..).get_mapped_range_mut() {
+                    view.copy_from_slice(bytes);
+                    drop(view);
+                    b.unmap();
+                } else {
+                    b.unmap();
+                    queue.write_buffer(&b, 0, bytes);
+                }
             }
             b
         };

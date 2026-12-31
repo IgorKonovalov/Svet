@@ -142,25 +142,16 @@ impl Mix {
         }
     }
 
-    /// `flag`'s value `v` as a finite number; [`Mix::check`] holds it to its range once every
-    /// flag is read.
-    pub(crate) fn parse(flag: &str, v: &str) -> Result<f32, String> {
-        v.parse::<f32>()
-            .ok()
-            .filter(|x| x.is_finite())
-            .ok_or_else(|| format!("{flag} takes a number, not {v}"))
-    }
-
-    /// Each flag's value within its range for this mix's mode.
+    /// Each mix value within its range for this mix's mode.
     pub(crate) fn check(&self) -> Result<(), String> {
-        for (flag, v, r) in [
-            ("--echo-db", self.echo_db, self.echo_range()),
-            ("--tail-db", self.tail_db, self.tail_range()),
-            ("--predelay-ms", self.predelay_ms, Self::PREDELAY_MS),
+        for (name, v, r) in [
+            ("echo_db", self.echo_db, self.echo_range()),
+            ("tail_db", self.tail_db, self.tail_range()),
+            ("predelay_ms", self.predelay_ms, Self::PREDELAY_MS),
         ] {
             if !r.contains(&v) {
                 return Err(format!(
-                    "{flag} takes {} to {}, not {v}",
+                    "{name} takes {} to {}, not {v}",
                     r.start(),
                     r.end()
                 ));
@@ -664,24 +655,17 @@ mod tests {
     use crate::cli::parse_args_from;
     use crate::test_support::argv;
 
-    /// The balance flags parse within their ranges, set the mixer's settings and print the
+    /// The balance mix checks within its ranges, sets the mixer's settings and prints the
     /// mix line; the keys' steps stop at the ranges' ends (the trims at -24 and +12 dB over
     /// the room curves, the absolute ranges under `--flat-mix`).
     #[test]
     fn the_balance_flags_and_steps() {
-        let a = parse_args_from(argv(&[
-            "--room",
-            "12",
-            "--echo-db",
-            "6",
-            "--tail-db",
-            "-9",
-            "--predelay-ms",
-            "30",
-            "--tail-glide",
-            "--direct-delay",
-        ]))
-        .expect("parses");
+        let mut a = parse_args_from(argv(&["--room", "12", "--direct-delay"])).expect("parses");
+        a.audio.mix.echo_db = 6.0;
+        a.audio.mix.tail_db = -9.0;
+        a.audio.mix.predelay_ms = 30.0;
+        a.audio.mix.glide = true;
+        a.audio.mix.check().expect("in range");
         assert_eq!(
             a.audio.mix.line(),
             "mix: echoes +6 dB (room +6.0 dB before any room), tail -9 dB (room +0.0 dB), \
@@ -696,7 +680,9 @@ mod tests {
         assert_eq!(s.echo_by_room, MixSettings::default().echo_by_room);
         assert_eq!(Mix::default().settings(), MixSettings::default());
 
-        let flat = parse_args_from(argv(&["--flat-mix", "--echo-db", "9"])).expect("parses");
+        let mut flat = parse_args_from(argv(&["--flat-mix"])).expect("parses");
+        flat.audio.mix.echo_db = 9.0;
+        flat.audio.mix.check().expect("in range");
         assert_eq!(
             flat.audio.mix.line(),
             "mix: echoes +9 dB (room flat), tail +0 dB (room flat), pre-delay 0 ms, tail lines \
@@ -709,21 +695,53 @@ mod tests {
                 ..MixSettings::flat()
             }
         );
-        // The Phase 12 picks replay under --flat-mix; over the curves the trims stop at +12.
-        assert!(parse_args_from(argv(&["--flat-mix", "--echo-db", "30"])).is_ok());
-        assert!(parse_args_from(argv(&["--echo-db", "30", "--flat-mix"])).is_ok());
+        // Over `--flat-mix` echo trim allows up to +30 dB; over the curves the trims stop at +12.
+        assert!(
+            Mix {
+                flat: true,
+                echo_db: 30.0,
+                ..Mix::default()
+            }
+            .check()
+            .is_ok()
+        );
         for bad in [
-            &["--echo-db", "13"][..],
-            &["--tail-db", "-25"],
-            &["--echo-db", "-25"],
-            &["--tail-db", "13"],
-            &["--flat-mix", "--echo-db", "31"],
-            &["--flat-mix", "--tail-db", "7"],
-            &["--predelay-ms", "-1"],
-            &["--predelay-ms", "x"],
-            &["--echo-db", "inf"],
+            Mix {
+                echo_db: 13.0,
+                ..Mix::default()
+            },
+            Mix {
+                tail_db: -25.0,
+                ..Mix::default()
+            },
+            Mix {
+                echo_db: -25.0,
+                ..Mix::default()
+            },
+            Mix {
+                tail_db: 13.0,
+                ..Mix::default()
+            },
+            Mix {
+                flat: true,
+                echo_db: 31.0,
+                ..Mix::default()
+            },
+            Mix {
+                flat: true,
+                tail_db: 7.0,
+                ..Mix::default()
+            },
+            Mix {
+                predelay_ms: -1.0,
+                ..Mix::default()
+            },
+            Mix {
+                echo_db: f32::INFINITY,
+                ..Mix::default()
+            },
         ] {
-            assert!(parse_args_from(argv(bad)).is_err(), "{bad:?}");
+            assert!(bad.check().is_err(), "{bad:?}");
         }
         let top = Mix::default().step(40.0, 40.0, 400.0);
         assert_eq!(

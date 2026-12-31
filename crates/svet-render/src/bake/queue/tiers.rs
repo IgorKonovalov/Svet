@@ -175,7 +175,13 @@ impl BakeQueue {
     /// shell) or the pool changed since the last read and [`WAITING_EVERY`] steps have passed.
     /// A read walks the pool and the jobs once, scoring each by its angle term alone
     /// ([`angle_term`]), into the set's kept allocation.
-    pub(super) fn refresh_waiting(&mut self, store: &Store, view: &QueueView, force: bool) {
+    pub(super) fn refresh_waiting(
+        &mut self,
+        gpu: &Shadow,
+        store: &Store,
+        view: &QueueView,
+        force: bool,
+    ) {
         let eye = view.eye.map(|v| (v / 64.0).floor() as i32);
         let key = (
             eye,
@@ -198,12 +204,15 @@ impl BakeQueue {
         };
         let mut set = std::mem::take(&mut self.view_waiting);
         set.clear();
-        // A candidate with no block or a lesser one; a full block re-baking whole (ring 3) is
+        // A candidate with no block or a lesser one, excluding border-blocked chunks whose
+        // blocker lies outside the resident sphere; a full block re-baking whole (ring 3) is
         // not waiting for its light.
         set.extend(
             self.pool
                 .iter()
-                .filter(|&(&c, &(has, coarse))| (has == 0 || coarse) && in_view(c))
+                .filter(|&(&c, &(has, coarse))| {
+                    (has == 0 || coarse) && in_view(c) && !self.is_border_blocked(gpu, c)
+                })
                 .map(|(&c, _)| c),
         );
         // A chunk in a job still waits for its light: one with no block or a lesser one, not
@@ -235,14 +244,15 @@ impl BakeQueue {
         self.slice.step_ms(waiting)
     }
 
-    /// Whether chunk `c` waits for no record: not mirrored full, faceless, sealed, or holding
-    /// a block at its band's count.
+    /// Whether chunk `c` waits for no record: not mirrored full, faceless, sealed, border-blocked
+    /// outside the resident sphere, or holding a block at its band's count.
     pub(super) fn landed(&self, gpu: &Shadow, store: &Store, c: [i32; 3]) -> bool {
         let cc = ChunkCoord(c);
         !gpu.is_mirrored(cc)
             || gpu.is_lod(cc)
             || self.faceless.contains(&c)
             || self.sealed.holds(c)
+            || self.is_border_blocked(gpu, c)
             || (store.blocks.contains_key(&c) && !self.lesser(store, c))
     }
 }

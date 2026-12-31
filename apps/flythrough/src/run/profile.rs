@@ -332,15 +332,13 @@ impl Run {
         self.args.bake.dig_reach = target.bake.dig_reach;
         self.args.bake.tiers = target.bake.tiers;
         self.args.bake.thread = Some(target.bake_thread);
-        self.args.extra.mark_colors = target.mark_colors;
 
         if let Some(g) = self.gfx.as_mut() {
             let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
             let streamed = self.stream.is_some();
             let lod_r_full = self.args.lod_r_full();
             let (light_cap, probe_spacing) = (self.args.light_cap, self.args.light.probe_spacing);
-            let (missing_light, mark_colors) =
-                (self.args.bake.missing_light, self.args.extra.mark_colors);
+            let missing_light = self.args.bake.missing_light;
             let (lighting, look, color) = (self.modes.lighting, self.modes.look, self.modes.color);
             let (
                 bloom,
@@ -374,7 +372,7 @@ impl Run {
                 crate::run::set_upscaler(s, kind, scale);
                 (s.light_cap, s.probe_spacing, s.missing_light) =
                     (light_cap, probe_spacing, missing_light);
-                (s.bake, s.bake_thread, s.mark_colors) = (bake, bake_thread, mark_colors);
+                (s.bake, s.bake_thread) = (bake, bake_thread);
                 bloom.write_into(s);
                 (
                     s.aerial,

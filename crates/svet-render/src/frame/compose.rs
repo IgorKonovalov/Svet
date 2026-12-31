@@ -170,12 +170,8 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_SKY_RAY_ALWAYS", LIGHTING_HOOK_SKY_RAY_ALWAYS),
     ("LIGHTING_HOOK_NO_CLAMP", LIGHTING_HOOK_NO_CLAMP),
     ("LIGHTING_HOOK_SKY_RAYS_OFF", LIGHTING_HOOK_SKY_RAYS_OFF),
-    ("LIGHTING_HOOK_SKY_END_IS_SKY", LIGHTING_HOOK_SKY_END_IS_SKY),
     ("LIGHTING_HOOK_KEY_NO_JITTER", LIGHTING_HOOK_KEY_NO_JITTER),
-    ("LIGHTING_HOOK_COLUMN_PRIOR", LIGHTING_HOOK_COLUMN_PRIOR),
     ("LIGHTING_HOOK_NO_FADE", LIGHTING_HOOK_NO_FADE),
-    ("LIGHTING_HOOK_POOL", LIGHTING_HOOK_POOL),
-    ("LIGHTING_HOOK_SEED_STALE_F", LIGHTING_HOOK_SEED_STALE_F),
     ("SKY_HISTORY", SKY_HISTORY),
     // The list of lights (`frame/lights.rs`).
     ("MAX_LIGHTS", MAX_LIGHTS as u32),
@@ -378,17 +374,25 @@ pub(crate) fn device_has_f16(device: &wgpu::Device) -> bool {
     device.features().contains(wgpu::Features::SHADER_F16)
 }
 
-/// [`PRELUDE`] as WGSL, prefixed with [`hf_header`] only when `hf_mode` is `Some(shader_f16)`.
-fn prelude_with_hf(hf_mode: Option<bool>) -> String {
+/// [`PRELUDE`] as WGSL, prefixed with [`hf_header`] only when `hf_mode` is `Some(shader_f16)`,
+/// and `const ENABLE_LIGHT_HOOKS: bool` set from `enable_hooks` so non-`test-support` builds
+/// constant-fold every `light_hook` / `light2_hook` check to `false` (Plan 0220 Phase 3).
+pub(crate) fn prelude_with_hf_and_hooks(hf_mode: Option<bool>, enable_hooks: bool) -> String {
     let mut s = match hf_mode {
         Some(shader_f16) => String::from(hf_header(shader_f16)),
         None => String::new(),
     };
     s.push_str("// The constants Rust defines (frame/compose.rs).\n");
+    let _ = writeln!(s, "const ENABLE_LIGHT_HOOKS: bool = {enable_hooks};");
     for (name, value) in PRELUDE {
         let _ = writeln!(s, "const {name}: u32 = {value}u;");
     }
     s
+}
+
+/// [`PRELUDE`] as WGSL, prefixed with [`hf_header`] only when `hf_mode` is `Some(shader_f16)`.
+fn prelude_with_hf(hf_mode: Option<bool>) -> String {
+    prelude_with_hf_and_hooks(hf_mode, cfg!(feature = "test-support"))
 }
 
 /// [`PRELUDE`] as WGSL with no `hf` header.

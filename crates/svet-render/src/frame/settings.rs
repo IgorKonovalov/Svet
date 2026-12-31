@@ -28,8 +28,10 @@ macro_rules! named_enum {
 }
 pub(crate) use named_enum;
 
+#[cfg(feature = "test-support")]
 mod hooks;
 mod sky_light;
+#[cfg(feature = "test-support")]
 pub use self::hooks::LightHooks;
 pub use self::sky_light::*;
 
@@ -209,11 +211,11 @@ pub(crate) const LIGHTING_INDIRECT: u32 = 1 << 12;
 /// exposure state's `current`.
 pub(crate) const LIGHTING_AUTO_EXPOSURE: u32 = 1 << 13;
 
-/// `Params::lighting` bit, a reading hook ([`LightHooks::key_off`]): the light pass adds no key
+/// `Params::lighting` bit, a reading hook (`LightHooks::key_off`): the light pass adds no key
 /// light sample, so the direct part's sky term is the sky rays' alone.
 pub(crate) const LIGHTING_HOOK_KEY_OFF: u32 = 1 << 16;
 
-/// `Params::lighting` bit, a reading hook ([`LightHooks::any_history`]): the temporal pass
+/// `Params::lighting` bit, a reading hook (`LightHooks::any_history`): the temporal pass
 /// accepts a reprojected tap whatever its material and normal (the thing and the position
 /// tests still hold).
 pub(crate) const LIGHTING_HOOK_ANY_HISTORY: u32 = 1 << 17;
@@ -254,50 +256,32 @@ pub fn shadow_absorb(sigma: f32) -> u32 {
     SHADOW_ABSORB | (milli << SHADOW_SIGMA_SHIFT)
 }
 
-/// `Params::lighting` bit, a reading hook ([`LightHooks::no_stair`]): the far normal's stair
+/// `Params::lighting` bit, a reading hook (`LightHooks::no_stair`): the far normal's stair
 /// rules are off (the history test keeps its material and face-blend normal tests, and the key
 /// and sky rays are not lifted).
 pub(crate) const LIGHTING_HOOK_NO_STAIR: u32 = 1 << 19;
 
-/// `Params::lighting` bit, a reading hook ([`LightHooks::sky_ray_always`]): the light pass
+/// `Params::lighting` bit, a reading hook (`LightHooks::sky_ray_always`): the light pass
 /// casts the sky rays at every hit, a face with a fresh baked sky visibility too, and the
 /// temporal pass takes the visibility pair's mean there instead of the baked value.
 pub(crate) const LIGHTING_HOOK_SKY_RAY_ALWAYS: u32 = 1 << 20;
 
-/// `Params::lighting` bit, a reading hook ([`LightHooks::no_clamp`]): the visibility pair's
+/// `Params::lighting` bit, a reading hook (`LightHooks::no_clamp`): the visibility pair's
 /// firefly clamp is off.
 pub(crate) const LIGHTING_HOOK_NO_CLAMP: u32 = 1 << 21;
 
-/// `Params::lighting` bit, a reading hook ([`LightHooks::sky_rays_off`]): the light pass casts
+/// `Params::lighting` bit, a reading hook (`LightHooks::sky_rays_off`): the light pass casts
 /// no live sky rays and `temporal.wgsl` skips far-record sky horizon terms (for white-box
 /// term-isolation tests).
 pub(crate) const LIGHTING_HOOK_SKY_RAYS_OFF: u32 = 1 << 22;
 
-/// `Params::lighting` bit, a reading hook ([`LightHooks::sky_end_is_sky`]): a sky ray that ends
-/// without a hit has reached the sky wherever it ends, and an absent chunk is air to it.
-pub(crate) const LIGHTING_HOOK_SKY_END_IS_SKY: u32 = 1 << 23;
-
-/// `Params::lighting` bit, a reading hook ([`LightHooks::key_no_jitter`]): the key light's
+/// `Params::lighting` bit, a reading hook (`LightHooks::key_no_jitter`): the key light's
 /// shadow ray runs along the disc's centre, its sample on the disc fixed.
 pub(crate) const LIGHTING_HOOK_KEY_NO_JITTER: u32 = 1 << 25;
 
-/// `Params::lighting` bit, a reading hook ([`LightHooks::column_prior`]): a face with no record
-/// and no fresh own summary holds the column's answer with no sky ray (the prior's arm B).
-pub(crate) const LIGHTING_HOOK_COLUMN_PRIOR: u32 = 1 << 27;
-
-/// `Params::lighting` bit, a reading hook ([`LightHooks::no_fade`]): a no-ray sky value's change
+/// `Params::lighting` bit, a reading hook (`LightHooks::no_fade`): a no-ray sky value's change
 /// shows at once instead of riding the fade (temporal.wgsl `no_ray_fade`).
 pub(crate) const LIGHTING_HOOK_NO_FADE: u32 = 1 << 28;
-
-/// `Params::lighting` bit, a reading hook ([`LightHooks::pool`]): the a-trous variance pass
-/// pools each young pixel's pair means with its neighbours' by age (atrous.wgsl
-/// `pooled_pair`); without it the means are taken as they are.
-pub(crate) const LIGHTING_HOOK_POOL: u32 = 1 << 29;
-
-/// `Params::lighting` bit, a reading hook ([`LightHooks::seed_stale_f`]): a reset pair seeded from
-/// a stale record counts FADE_F samples instead of SEED_AGE (temporal.wgsl). Bits 1, 3, 4, 7, 11,
-/// 14, 15, 24, 26 and 31 are free.
-pub(crate) const LIGHTING_HOOK_SEED_STALE_F: u32 = 1 << 30;
 
 /// `Params::flags` bit: trace the shadow ray.
 pub(crate) const FLAG_SHADOWS: u32 = 1;

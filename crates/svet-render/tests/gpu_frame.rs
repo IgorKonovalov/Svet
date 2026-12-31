@@ -1961,3 +1961,6 @@ fn default_outdoor_frame_coalesces_compute_passes_untimed_and_in_whole_frame_tim
 
 #[path = "gpu_frame/phase4.rs"]
 mod phase4;
+
+#[path = "gpu_frame/device_health.rs"]
+mod device_health;

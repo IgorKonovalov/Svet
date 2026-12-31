@@ -977,3 +977,18 @@ Mesa `26.2.5` llvmpipe LLVM `23.1.3`, commit `b59c0dde6`,
   - `BindCache::KEEP = 64` + `far_sun` `BindCache::io_at` hold `(0, 0)` `(bind_groups_built,
     views_built)` recreations across `16`-frame intermittent pass idle gaps (`sky`, `subvoxel`,
     `fall_map`, `far_sun`).
+
+## Small-residency `--settled-start`, `DeviceHealth`, `LightHooks` constant-folding & close gate ([Plan 0220](../plans/done/0220-small-residency-settle-device-lost-and-knob-cleanup.md), `b724b3bae`, 2026-12-31)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, `4.68 GHz` uncapped, Mesa `26.2.5`
+llvmpipe LLVM `23.1.3` + NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, commit `b724b3bae`,
+[`docs/plans/done/logs/0220.md`](../plans/done/logs/0220.md)):
+
+- **Small-residency lavapipe `--settled-start` (`< 15 s` met, down from `150 s` `120 s` pre-roll cap + `30 s` settle stall):**
+  - `--source outdoor --residency 2,2 --render 320x180 --frames 2 --settled-start` (`--release`, `shared` lock, load `4.24`): process wall **`14.855 s`**, frame 0 submitted at **`14,114 ms`**, pre-roll **`662 ms`** (`4` steps, `27` chunks baked), settle **`152 ms`** (`33 full, 0 lod chunks, 0 jobs, 0 to refine, 0 provisional`).
+  - `--source outdoor --residency 3,4 --near 2 --render 320x180 --frames 2 --settled-start` (`--release`, `shared` lock, load `4.24`): frame 0 submitted at **`14,980 ms`**, pre-roll **`991 ms`** (`7` steps, `98` chunks baked), settle **`146 ms`** (`123 full, 134 lod chunks, 0 jobs, 0 to refine, 0 provisional`); intermediate `r_full = 6..=8` (`MIN_R_FULL = 6`) also filters outer `ReachMode::Full` reach-crossing chunks in `pre_roll_near_chunks`.
+- **Close gate & area soak (`perf-lock.sh exclusive` in `<= 20 min` holds, `12 jobs / 16G`):**
+  - Workspace `gate` (`2,978` tests across CPU `190.9 s` + 3 GPU holds `1,037.3 s`, `812.7 s`, `312.2 s`, `load 2.45..9.30` + post-fix `gpu_frame`/`gpu_golden`/`gpu_still` `45/45` in `188.4 s`): **`2,978 / 2,978` PASS**; all newly added Plan 0220 gate tests `< 10 s` on lavapipe (`device_health` `6.83 s` & `0.125 s` 4-thread readback sync, `compose_tests` `1.09 s`, `equality` `0.52–1.59 s`).
+  - `--sole --since 31a121db6`: **`7 / 7` PASS** (`81.6 s`).
+  - Area soak (`gpu_still`, `gpu_path::the_ruins_path_run_writes_its_report`, `gpu_bake`, `gpu_shutdown`, `gpu_frame`, `gpu_sun`): **`18 / 18` PASS** (`202.5 s` lavapipe + `65.5 s` RTX `the_pipeline_cache_pays_on_a_hardware_adapter`), clearing overnight soak #6 and soak #9.
+- **Knob & WGSL cuts (`scripts/budgets.json`, `scripts/loc.mjs`):** `flythrough flags` lowered `-11` (`164 -> 153`, `cli/mod.rs` `836 < 900` lines), `render settings rows` lowered `-1` (`73 -> 72`, `mark_colors` moved to app layer), `-100` net WGSL lines (`-16` uniform branches removed from non-`test-support` pipelines via `ENABLE_LIGHT_HOOKS = false` + 4 deleted `LightHooks` arms), `0` `apps/*` deps in `svet-script-wasm`, and `docs/backlog.md <= 3,000` words enforced in `check-nfr-words.mjs`.

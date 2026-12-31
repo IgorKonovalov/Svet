@@ -78,7 +78,7 @@ pub fn architectural_emission_scales(sun_z: f32) -> (f32, f32) {
 
 - **Preventing `BakeQueue` emitter-candidate bloat from architectural uplight strips:** Do not paint continuous `100`-voxel emissive lines; place compact `2 x 2`-voxel (`10 x 10 cm`) `nd-uplight-amber` / `nd-facade-flood` luminaire pucks spaced every `28–36` voxels behind a `3`-voxel stone shielding lip (`1–2` exposed air faces per puck), keeping emitter `LightSample` counts per chunk comparable to existing chandeliers (`pool_full == 0`, `BAKE_SE = 0.5`).
 - **Disjoint `best_material` domains for `Frame::set_emission_scale`:** Because `bake::Store` records one `best_material` (`tail & 0xFFFFu`) per cell, keep `nd-facade-flood` pucks strictly outside the `>= 24`-voxel (`1.2 m`) outer cathedral perimeter walls and roof sheathing so exterior stone cells bind `rows.facade_flood` (`0.0` in daytime) while interior cells bind `rows.uplight_amber` or `rows.candle_flame`.
-- **Coordination with [Plan 0220](0220-small-residency-settle-device-lost-and-knob-cleanup.md) (`LightHooks` gating):** `gpu_notre_dame.rs` uses `svet_render::test_support` (`LightHooks`), which `Plan 0220` Phase 3 retains under `test-support`; rebase cleanly after `0220` merges.
+- **Coordination with [Plan 0220](done/0220-small-residency-settle-device-lost-and-knob-cleanup.md) (`LightHooks` gating):** `gpu_notre_dame.rs` uses `svet_render::test_support` (`LightHooks`), which `Plan 0220` Phase 3 retains under `test-support`; rebase cleanly after `0220` merges.
 
 ## What this plan does NOT do
 

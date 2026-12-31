@@ -168,18 +168,21 @@ impl Sealed {
     /// walked this call.
     #[cfg(test)]
     pub(crate) fn prune(&mut self, mirrored: usize, keep: impl Fn([i32; 3]) -> bool) -> usize {
-        self.prune_capped(2 * mirrored + 8192, usize::MAX, false, keep)
+        self.prune_capped(2 * mirrored + 8192, usize::MAX, false, keep, |_| {})
     }
 
     /// Bounded active-ring prune (ADR-0143): triggers whenever `force` is set (camera moved),
     /// `verdicts` exceeds `max_entries`, or worker `Shells` exceed `max_shell_bytes`, walking up
     /// to [`PRUNE_PER_STEP`] chunks per call so CPU memory stays bounded without frame spikes.
+    /// Calls `on_unsealed` for each removed chunk whose verdict read sealed so [`BakeQueue`] can
+    /// re-evaluate candidacy if the chunk is still inside the active bake ring.
     pub(crate) fn prune_capped(
         &mut self,
         max_entries: usize,
         max_shell_bytes: usize,
         force: bool,
         keep: impl Fn([i32; 3]) -> bool,
+        mut on_unsealed: impl FnMut([i32; 3]),
     ) -> usize {
         if !self.pending.is_empty() {
             return 0;
@@ -211,6 +214,7 @@ impl Sealed {
             if self.verdicts.remove(&c).is_some_and(|v| v.0) {
                 self.count -= 1;
                 note_change(&mut self.books_touched, c);
+                on_unsealed(c);
             }
             if let Some(s) = shells.as_mut() {
                 s.remove(c);
