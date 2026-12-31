@@ -168,3 +168,148 @@ fn uncaptured_error_and_device_destroy_latch_health_and_degrade_readbacks_cleanl
     hud.encode(&mut post_enc, &view, 16, 16);
     let _post_hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
 }
+
+/// Plan 0220 Phase 2: concurrent readbacks across four threads sharing one `wgpu::Device`
+/// synchronize with callbacks drained onto sibling threads' `UserClosures` stacks and never
+/// return `None` or zeroed bytes (`try_read_rgba8`, `try_read_buffer`, `PassTimer::read_all_ms`,
+/// and `PassTimer::try_read_all_ms`).
+#[test]
+fn concurrent_multithread_readbacks_on_shared_device_never_drop_callbacks_or_zero_bytes() {
+    const THREADS: usize = 4;
+    const ROUNDS: usize = 24;
+    const TEX_BYTES: usize = 4 * 4 * 4;
+
+    let Some((device, queue)) = timed_device() else {
+        return;
+    };
+    let health = DeviceHealth::register(&device);
+    let barrier = std::sync::Barrier::new(THREADS);
+
+    std::thread::scope(|s| {
+        let handles: Vec<_> = (0..THREADS)
+            .map(|tid| {
+                let (device, queue, barrier) = (&device, &queue, &barrier);
+                s.spawn(move || {
+                    let tex = device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("mt readback tex"),
+                        size: wgpu::Extent3d {
+                            width: 4,
+                            height: 4,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+                        view_formats: &[],
+                    });
+                    let timer = PassTimer::new(device, queue);
+                    let mut timer_try_hits = 0usize;
+                    barrier.wait();
+
+                    for round in 0..ROUNDS {
+                        let px = [(tid as u8) + 1, (round as u8) + 1, 0xA5, 0xFF];
+                        let want: Vec<u8> = px.iter().copied().cycle().take(TEX_BYTES).collect();
+                        let row_stride = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
+                        let src = device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("mt readback src"),
+                            size: (row_stride * 4) as u64,
+                            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                            mapped_at_creation: false,
+                        });
+                        let mut padded = vec![0u8; row_stride * 4];
+                        for y in 0..4 {
+                            let off = y * row_stride;
+                            padded[off..off + 16].copy_from_slice(&want[y * 16..(y + 1) * 16]);
+                        }
+                        queue.write_buffer(&src, 0, &padded);
+
+                        let mut enc = device
+                            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                        enc.copy_buffer_to_texture(
+                            wgpu::TexelCopyBufferInfo {
+                                buffer: &src,
+                                layout: wgpu::TexelCopyBufferLayout {
+                                    offset: 0,
+                                    bytes_per_row: Some(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+                                    rows_per_image: Some(4),
+                                },
+                            },
+                            tex.as_image_copy(),
+                            wgpu::Extent3d {
+                                width: 4,
+                                height: 4,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                        if let Some(t) = timer.as_ref() {
+                            {
+                                let _pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                                    label: Some("mt health timed"),
+                                    timestamp_writes: Some(t.writes()),
+                                });
+                            }
+                            t.resolve(&mut enc);
+                        }
+                        queue.submit([enc.finish()]);
+
+                        let got_tex = svet_render::debug::try_read_rgba8(device, queue, &tex)
+                            .unwrap_or_else(|| {
+                                panic!("thread {tid} round {round}: try_read_rgba8 returned None")
+                            });
+                        assert_eq!(
+                            got_tex, want,
+                            "thread {tid} round {round}: try_read_rgba8 returned zeroed/wrong bytes"
+                        );
+
+                        let got_buf =
+                            svet_render::debug::try_read_buffer(device, queue, &src, 0, 16)
+                                .unwrap_or_else(|| {
+                                    panic!(
+                                        "thread {tid} round {round}: try_read_buffer returned None"
+                                    )
+                                });
+                        assert_eq!(
+                            got_buf,
+                            &want[..16],
+                            "thread {tid} round {round}: try_read_buffer returned zeroed/wrong bytes"
+                        );
+
+                        if let Some(t) = timer.as_ref() {
+                            let ms = t.read_all_ms();
+                            assert_eq!(ms.len(), 1);
+                            assert!(ms[0].is_finite() && ms[0] >= 0.0);
+                            if let Some((aged, age)) = t.try_read_all_ms_aged() {
+                                assert_eq!(aged.len(), 1);
+                                assert_eq!(
+                                    age, 0,
+                                    "thread {tid} round {round}: ReadbackRing::read left newest slot uncollected (age={age})"
+                                );
+                                timer_try_hits += 1;
+                            }
+                            let _ = t.try_read_all_ms();
+                        }
+                    }
+
+                    if timer.is_some() {
+                        assert_eq!(
+                            timer_try_hits, ROUNDS,
+                            "thread {tid}: ReadbackRing::read must collect every round synchronously"
+                        );
+                    }
+                })
+            })
+            .collect();
+
+        for h in handles {
+            h.join().expect("worker thread panicked");
+        }
+    });
+
+    assert!(
+        health.is_healthy(),
+        "shared device faulted: {:?}",
+        health.fault()
+    );
+}

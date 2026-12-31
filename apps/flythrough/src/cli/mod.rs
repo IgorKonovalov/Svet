@@ -319,7 +319,7 @@ impl RenderSize {
 }
 
 /// Render-setting leaves without dedicated CLI flags (plus custom `AutoExposure` base curves from
-/// `settings.toml`) so all 62 `RenderSettings::FIELDS` flow through `Args` into `Modes`,
+/// `settings.toml`) so every `RenderSettings::FIELDS` leaf flows through `Args` into `Modes`,
 /// `GfxPlan`, and `Frame` (ADR-0058, Plan 0073).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ExtraSettings {
@@ -340,7 +340,6 @@ pub(crate) struct ExtraSettings {
     pub(crate) light_chunk_cap: u32,
     pub(crate) light_sync_samples: u32,
     pub(crate) sync_budget_bytes: u64,
-    pub(crate) mark_colors: [[f32; 3]; 2],
 }
 
 impl Default for ExtraSettings {
@@ -363,7 +362,6 @@ impl Default for ExtraSettings {
             light_chunk_cap: build.light_chunk_cap,
             light_sync_samples: build.light_sync_samples,
             sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
-            mark_colors: svet_render::entities::MARK_COLORS,
         }
     }
 }

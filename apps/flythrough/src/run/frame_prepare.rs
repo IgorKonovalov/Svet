@@ -386,7 +386,7 @@ impl Run {
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);
-        self.modes.walkers.ghost_color = Some(self.args.extra.mark_colors[0]);
+        self.modes.walkers.ghost_color = Some(svet_render::entities::MARK_COLORS[0]);
         let fed = scoped!(
             "entities: feed",
             crate::entities::feed(

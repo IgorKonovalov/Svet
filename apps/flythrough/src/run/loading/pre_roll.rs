@@ -51,18 +51,27 @@ pub(crate) fn first_light_line(st: &svet_render::bake::QueueStats, frame: u32) -
 }
 
 /// Near chunks `PreRoll` waits for around `center`: the `(-near..=near)^3` cube clamped on
-/// streamed worlds (`r_full: Some(rf)`) to the streamer's full sphere `d2 <= rf^2` so small
-/// residencies never wait on corners the streamer keeps LOD-only or nonresident.
+/// streamed worlds (`r_full: Some(rf)`) to the streamer's full sphere `d2 <= rf^2` — and, when
+/// `reach_mode` is [`svet_render::bake::ReachMode::Full`] and `center`'s own reach fits inside
+/// `rf` (leaving `ReachMode::Full` active on `Band::Near`), filtered to chunks whose light reach
+/// at `lr` does not cross `rf` — so intermediate and small residencies never wait on chunks the
+/// streamer or `ReachMode::Full` refuses at a still camera.
 pub(super) fn pre_roll_near_chunks(
     center: ChunkCoord,
     near: i32,
     r_full: Option<i32>,
+    lr: i32,
+    reach_mode: svet_render::bake::ReachMode,
 ) -> Vec<ChunkCoord> {
     let near = near.max(0);
     let r = r_full.map_or(near, |rf| near.min(rf.max(0)));
     let r_full2 = r_full.map(|rf| {
         let rf = i64::from(rf.max(0));
         rf * rf
+    });
+    let filter_full_reach = r_full.filter(|&rf| rf > 0).filter(|&rf| {
+        reach_mode == svet_render::bake::ReachMode::Full
+            && !svet_render::bake::reach_crosses(center, center.0, lr, rf)
     });
     (-r..=r)
         .flat_map(|z| {
@@ -71,11 +80,12 @@ pub(super) fn pre_roll_near_chunks(
                     let d2 = i64::from(x) * i64::from(x)
                         + i64::from(y) * i64::from(y)
                         + i64::from(z) * i64::from(z);
-                    r_full2.is_none_or(|cap| d2 <= cap).then_some(ChunkCoord([
-                        center.0[0] + x,
-                        center.0[1] + y,
-                        center.0[2] + z,
-                    ]))
+                    let coord = ChunkCoord([center.0[0] + x, center.0[1] + y, center.0[2] + z]);
+                    (r_full2.is_none_or(|cap| d2 <= cap)
+                        && filter_full_reach.is_none_or(|rf| {
+                            !svet_render::bake::reach_crosses(coord, center.0, lr, rf)
+                        }))
+                    .then_some(coord)
                 })
             })
         })
@@ -159,7 +169,13 @@ impl Run {
         let near = if mode == PreRollMode::Off {
             Vec::new()
         } else {
-            pre_roll_near_chunks(center, self.args.bake.near, r_full)
+            pre_roll_near_chunks(
+                center,
+                self.args.bake.near,
+                r_full,
+                self.args.light.radius(),
+                self.args.bake.reach,
+            )
         };
         l.progress.enter(Startup::Near);
         l.progress.set(0, Some(near.len() as u64));
@@ -555,18 +571,68 @@ impl Run {
 #[cfg(test)]
 mod tests {
     use super::pre_roll_near_chunks;
+    use svet_render::bake::{ReachMode, reach_crosses};
     use svet_world::ChunkCoord;
 
     #[test]
     fn pre_roll_near_chunks_clamps_to_streamed_r_full_sphere() {
         let c = ChunkCoord([4, -3, 2]);
-        assert_eq!(pre_roll_near_chunks(c, 2, None).len(), 125);
-        assert_eq!(pre_roll_near_chunks(c, 2, Some(4)).len(), 125);
-        assert_eq!(pre_roll_near_chunks(c, 2, Some(3)).len(), 117);
-        assert_eq!(pre_roll_near_chunks(c, 2, Some(2)).len(), 33);
-        assert_eq!(pre_roll_near_chunks(c, 1, Some(2)).len(), 27);
-        assert_eq!(pre_roll_near_chunks(c, 1, Some(1)).len(), 7);
-        for got in pre_roll_near_chunks(c, 2, Some(2)) {
+        assert_eq!(
+            pre_roll_near_chunks(c, 2, None, 4, ReachMode::Full).len(),
+            125
+        );
+        assert_eq!(
+            pre_roll_near_chunks(c, 2, Some(9), 4, ReachMode::Full).len(),
+            125
+        );
+        // Intermediate `r_full = 6..=8` at `lr = 4`: `center`'s reach fits (`29 <= rf^2`), so
+        // `ReachMode::Full` stays active on `Band::Near` and outer `(-2..=2)^3` chunks whose reach
+        // crosses `rf` are filtered out; `ReachMode::Partial` keeps all 125.
+        assert_eq!(
+            pre_roll_near_chunks(c, 2, Some(8), 4, ReachMode::Full).len(),
+            81
+        );
+        assert_eq!(
+            pre_roll_near_chunks(c, 2, Some(7), 4, ReachMode::Full).len(),
+            25
+        );
+        assert_eq!(
+            pre_roll_near_chunks(c, 2, Some(6), 4, ReachMode::Full),
+            vec![c]
+        );
+        assert_eq!(
+            pre_roll_near_chunks(c, 2, Some(6), 4, ReachMode::Partial).len(),
+            125
+        );
+        for rf in 6..=8 {
+            for got in pre_roll_near_chunks(c, 2, Some(rf), 4, ReachMode::Full) {
+                assert!(
+                    !reach_crosses(got, c.0, 4, rf),
+                    "{got:?} crosses r_full={rf} under ReachMode::Full"
+                );
+            }
+        }
+        assert_eq!(
+            pre_roll_near_chunks(c, 2, Some(4), 4, ReachMode::Full).len(),
+            125
+        );
+        assert_eq!(
+            pre_roll_near_chunks(c, 2, Some(3), 4, ReachMode::Full).len(),
+            117
+        );
+        assert_eq!(
+            pre_roll_near_chunks(c, 2, Some(2), 4, ReachMode::Full).len(),
+            33
+        );
+        assert_eq!(
+            pre_roll_near_chunks(c, 1, Some(2), 4, ReachMode::Full).len(),
+            27
+        );
+        assert_eq!(
+            pre_roll_near_chunks(c, 1, Some(1), 4, ReachMode::Full).len(),
+            7
+        );
+        for got in pre_roll_near_chunks(c, 2, Some(2), 4, ReachMode::Full) {
             let d2: i32 = [0, 1, 2]
                 .into_iter()
                 .map(|k| (got.0[k] - c.0[k]).pow(2))

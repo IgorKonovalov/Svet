@@ -222,18 +222,16 @@ fn try_map_and_copy<T>(
     staging: &wgpu::Buffer,
     f: impl FnOnce(&[u8]) -> T,
 ) -> Option<T> {
-    let done = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
-    let flag = std::sync::Arc::clone(&done);
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
     staging.map_async(wgpu::MapMode::Read, .., move |r| {
-        flag.store(
-            if r.is_ok() { 1 } else { 2 },
-            std::sync::atomic::Ordering::Release,
-        );
+        let _ = tx.send(r.is_ok());
     });
     if device.poll(wgpu::PollType::wait_indefinitely()).is_err() {
         return None;
     }
-    if done.load(std::sync::atomic::Ordering::Acquire) != 1 {
+    // Wait for `tx`: when a sibling thread's `device.poll` drained this callback onto its
+    // `UserClosures` stack, `recv` waits for that closure to finish or drop `tx` on device loss.
+    if !rx.recv().unwrap_or(false) {
         return None;
     }
     let out = staging.get_mapped_range(..).ok().map(|b| f(&b));

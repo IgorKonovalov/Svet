@@ -152,11 +152,29 @@ impl ReadbackRing {
         device: &wgpu::Device,
         f: impl FnOnce(&[u8]) -> T,
     ) -> Option<(T, u64)> {
+        use std::sync::atomic::Ordering;
         let mut st = self.lock();
         st.request_maps();
-        if device.poll(wgpu::PollType::wait_indefinitely()).is_err() {
-            st.fail_pending();
-            return None;
+        loop {
+            if device.poll(wgpu::PollType::wait_indefinitely()).is_err() {
+                st.fail_pending();
+                return None;
+            }
+            // Another thread sharing `device` may have drained a `map_async` callback onto its
+            // `UserClosures` stack before invoking it; yield and poll until every live callback
+            // either stores its status or drops its `Arc` on device loss.
+            let in_flight = st.slots.iter().any(|s| {
+                matches!(
+                    &s.phase,
+                    RingPhase::Mapping(_, done)
+                        if done.load(Ordering::Acquire) == 0
+                            && std::sync::Arc::strong_count(done) > 1
+                )
+            });
+            if !in_flight {
+                break;
+            }
+            std::thread::yield_now();
         }
         st.collect();
         st.newest_with(f)

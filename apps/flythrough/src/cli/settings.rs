@@ -300,12 +300,11 @@ impl Args {
             light_chunk_cap: s.build.light_chunk_cap,
             light_sync_samples: s.build.light_sync_samples,
             sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
-            mark_colors: svet_render::entities::MARK_COLORS,
         };
     }
 
-    /// Seeds `Args` from `resolved` for every leaf named in `edits` (all 62 `RenderSettings::FIELDS`
-    /// leaves, applied under CLI flags for `Layer::File` or above CLI flags for `Layer::Window`).
+    /// Seeds `Args` from `resolved` for every leaf named in `edits` (every `RenderSettings::FIELDS`
+    /// leaf, applied under CLI flags for `Layer::File` or above CLI flags for `Layer::Window`).
     pub(crate) fn apply_file_settings(
         &mut self,
         s: &RenderSettings,

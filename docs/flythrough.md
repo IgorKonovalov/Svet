@@ -249,7 +249,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 | Model viewer and assets | `.rig` viewer, live WGSL shader watch, material file, `.vox` startup stamps and asset folders | `--model`, `--clip`, `--watch-shaders`, `--materials`, `--vox`, `--vox-clear`, `--library-dir`, `--structures-dir` |
 | Audio | Sound device, acoustic profile and room mix | `--audio`, `--acoustics`, `--flat-mix`, `--direct-delay` |
 | Loading | Loading screen toggle during startup and in-process rebuilds | `--loading-screen` |
-| Diagnostics | Loading slice, loading-frame quit and stepped pre-roll | `--load-slice`, `--quit-at-loading-frame`, `--pre-roll-stepped` |
+| Diagnostics | Loading slice and stepped pre-roll | `--load-slice`, `--pre-roll-stepped` |
 | Render settings | Named quality profiles, `--settings` dump, bake tiers, dual-filter bloom and 3D froxel volumetrics | `--settings`, `--profile`, `--bake-tiers`, `--bloom`, `--bloom-threshold`, `--bloom-knee`, `--bloom-strength`, `--volumetrics` |
 | Inspector | Loopback control socket for agents and `svet-editor` | `--inspect [ADDR]` |
 
