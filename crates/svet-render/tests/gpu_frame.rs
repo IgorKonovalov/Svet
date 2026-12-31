@@ -1964,3 +1964,6 @@ mod phase4;
 
 #[path = "gpu_frame/device_health.rs"]
 mod device_health;
+
+#[path = "gpu_frame/lifecycle.rs"]
+mod lifecycle;

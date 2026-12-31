@@ -1,6 +1,6 @@
 # 0226: Consumer lifecycle, enclosed profiles and API ergonomics
 
-> **Status:** approved 2026-12-31
+> **Status:** in-progress
 > **Created:** 2026-12-31
 > **Milestone:** M1 / M2 / M4 / M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0001, ADR-0006, ADR-0055, ADR-0057, ADR-0088, ADR-0105, ADR-0138, ADR-0145
@@ -120,13 +120,17 @@ impl Pacing {
 
 ## Implementation log
 
+Readings log: [`docs/plans/logs/0226.md`](logs/0226.md).
+
 | phase | owner | state |
 |---|---|---|
-| 1: World-swap micro-rubble reset, `Frame::clear_rubble`, and enclosed `RenderSettings` helpers | dev | not started |
+| 1: World-swap micro-rubble reset, `Frame::clear_rubble`, and enclosed `RenderSettings` helpers | dev | done (`FRAME_PUB_FNS` `76 -> 77` in `surface.rs`; `gpu_frame/lifecycle.rs` submodule) |
 | 2: Unified `GpuWorldConfig::device_request`, `sync_and_submit`, and bake sync-submit guard | dev | not started |
 | 3: Coordinate conversions, `Frame::invalidate_edit`, `Output::clock`, `Frame::resize_output`, `Pacing::cap`, and guide | dev | not started |
 
 ### Notes
+
+- **Phase 1 same-crate test files:** Bumped `FRAME_PUB_FNS` `76 -> 77` in `crates/svet-render/tests/cpu/surface.rs` for the approved `Frame::clear_rubble` method, and mounted `crates/svet-render/tests/gpu_frame/lifecycle.rs` inside `gpu_frame.rs` (`+0` `gpu_*` test binaries) so `crates/svet-render/tests/gpu_frame.rs` stays under `check-file-size.mjs`'s 2,000-line test file cap.
 
 ### Close triggers
 

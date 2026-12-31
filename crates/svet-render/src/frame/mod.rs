@@ -270,6 +270,12 @@ impl Frame {
         self.rubble.push(spawns);
     }
 
+    /// Clears all live and pending Tier 3 GPU micro-rubble chips in `O(1)` while retaining
+    /// any allocated ring buffer (`ADR-0138`, `Plan 0226` Phase 1).
+    pub fn clear_rubble(&mut self) {
+        self.rubble.clear();
+    }
+
     /// Profile-derived chip ring capacity (`16,384` on `Portable`, `65,536` on `Floor`/`Rich`).
     pub(super) fn rubble_capacity(&self) -> u32 {
         if self.weather.quality == crate::WeatherQuality::Low
@@ -660,7 +666,9 @@ impl Frame {
     pub fn prepare_entities(&self) {
         let rich = self.state.water_reflection == settings::WaterReflection::FullTrace;
         let froxels = self.media.quality != crate::media::VolumetricQuality::Off
-            && (rich || self.sky.aerial || self.media.has_volumes());
+            && ((self.sky.sky.is_some() && self.sky.aerial)
+                || self.media.has_volumes()
+                || self.weather.has_haze());
         self.pipes.prepare_entities(&self.device, rich, froxels);
     }
 

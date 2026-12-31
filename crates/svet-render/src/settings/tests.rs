@@ -225,6 +225,39 @@ fn every_profile_draws_the_far_field() {
     }
 }
 
+/// Plan 0226 Phase 1: `RenderSettings::enclosed(p)` equals `RenderSettings::profile(p).without_sky()`
+/// for every `Profile::ALL`, disabling only `aerial`, `grass`, `foliage_detail` and
+/// `build.far_draw` while leaving `volumetrics` and all other fields untouched.
+#[test]
+fn enclosed_profiles_disable_sky_surface_passes_only() {
+    for p in Profile::ALL {
+        let base = RenderSettings::profile(p);
+        let enc = RenderSettings::enclosed(p);
+        assert_eq!(enc, base.clone().without_sky(), "{}", p.name());
+        assert!(!enc.aerial, "{} aerial", p.name());
+        assert_eq!(enc.grass, Grass::Off, "{} grass", p.name());
+        assert_eq!(
+            enc.foliage_detail,
+            FoliageDetail::Off,
+            "{} foliage_detail",
+            p.name()
+        );
+        assert!(!enc.build.far_draw, "{} build.far_draw", p.name());
+        assert_eq!(
+            enc.volumetrics,
+            base.volumetrics,
+            "{} volumetrics",
+            p.name()
+        );
+        let mut expected = base;
+        expected.aerial = false;
+        expected.grass = Grass::Off;
+        expected.foliage_detail = FoliageDetail::Off;
+        expected.build.far_draw = false;
+        assert_eq!(enc, expected, "{} non-sky fields", p.name());
+    }
+}
+
 /// Each field's test value changes that field alone.
 #[test]
 fn each_test_value_changes_its_field_alone() {
