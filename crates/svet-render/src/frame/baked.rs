@@ -18,8 +18,6 @@ pub(super) const COUNTER_BYTES: u64 = STORE_STATS_BYTES + REJECTION_BYTES + 4;
 /// Holds the light-sample ranges out to every chunk of `extent`'s reach (its farthest corner from
 /// the focus chunk, plus the light radius and one, for a job's box) and syncs until they settle.
 pub(super) fn hold_reach(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
     gpu: &mut GpuWorld,
     world: &svet_world::World,
     extent: svet_world::ChunkExtent,
@@ -37,9 +35,7 @@ pub(super) fn hold_reach(
     gpu.hold_lights(reach);
     let mut refused = 0;
     loop {
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let synced = gpu.sync(world, &mut enc);
-        queue.submit([enc.finish()]);
+        let synced = gpu.sync_and_submit(world);
         if let Ok(s) = synced {
             refused += s.light_refused;
         }
@@ -644,11 +640,13 @@ impl<'a> LightStoreMut<'a> {
         settings: &crate::bake::BakeSettings,
         progress: &mut dyn FnMut(&crate::bake::BakeProgress),
     ) -> Result<crate::bake::BakeReport, crate::bake::BakeError> {
+        #[cfg(debug_assertions)]
+        gpu.assert_syncs_submitted();
         let device = &self.frame.device.clone();
         let queue = &self.frame.queue.clone();
         self.frame.join_bake(Some(queue));
         self.frame.fit_store(true);
-        hold_reach(device, queue, gpu, world, extent)?;
+        hold_reach(gpu, world, extent)?;
         self.frame.baked.dig_boxes.clear();
         let params = self.frame.bake_params(gpu, settings);
         self.frame.far.write_uniform(queue, gpu);
@@ -846,6 +844,10 @@ impl<'a> LightStoreMut<'a> {
         world: &svet_world::World,
         view: &crate::bake::QueueView,
     ) -> Option<Result<crate::bake::QueueStats, crate::bake::BakeError>> {
+        #[cfg(debug_assertions)]
+        if self.frame.queue_running() {
+            gpu.assert_syncs_submitted();
+        }
         let t0 = crate::bake::StepStart::now();
         if let Some(e) = self.frame.baked.failed.take() {
             return Some(Err(e));
@@ -887,13 +889,15 @@ impl<'a> LightStoreMut<'a> {
     ) -> Option<Result<crate::bake::DigReport, crate::bake::BakeError>> {
         let device = &self.frame.device.clone();
         let queue = &self.frame.queue.clone();
-        if self.frame.baked.dig_boxes.is_empty() {
+        if self.frame.baked.dig_boxes.is_empty() || self.frame.baked.store.piece().is_none() {
             return None;
         }
+        #[cfg(debug_assertions)]
+        gpu.assert_syncs_submitted();
         self.frame.join_bake(Some(queue));
         let piece = self.frame.baked.store.piece()?;
         let boxes = std::mem::take(&mut self.frame.baked.dig_boxes);
-        if let Err(e) = hold_reach(device, queue, gpu, world, piece) {
+        if let Err(e) = hold_reach(gpu, world, piece) {
             return Some(Err(e));
         }
         let params = self.frame.bake_params(gpu, settings);

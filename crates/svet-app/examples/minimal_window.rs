@@ -66,8 +66,9 @@ pub(crate) struct Demo(pub(crate) Option<(GpuWorld, Frame, Presenter, LightSetti
 
 impl App for Demo {
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
-        let limits = mirror_config().limits(adapter).expect("a capable adapter");
-        (wgpu::Features::empty(), limits)
+        mirror_config()
+            .device_request(adapter)
+            .expect("a capable adapter")
     }
     fn init(&mut self, gpu: &Gpu) {
         let (dev, queue, world) = (&gpu.device, &gpu.queue, &world());

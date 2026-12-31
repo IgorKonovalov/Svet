@@ -90,3 +90,33 @@ fn a_configs_limits_are_what_its_device_asks_for() {
         ("max_storage_buffers_per_shader_stage", 13, 8)
     );
 }
+
+/// Plan 0226 Phase 2: `GpuWorldConfig::device_request_within` pairs `limits_within` with
+/// `wgpu::Features::SHADER_F16` when offered (`wgpu::Features::empty()` when absent).
+#[test]
+fn a_configs_device_request_pairs_shader_f16_with_its_limits() {
+    use svet_render::{GpuWorldConfig, wgpu::Features};
+    let cfg = GpuWorldConfig {
+        budget_bytes: 512 << 20,
+        ..GpuWorldConfig::default()
+    };
+    let o = offer(16, 1 << 30);
+    let want_limits = cfg.limits_within(&o).expect("16 buffers");
+
+    let (feat_f16, lim_f16) = cfg
+        .device_request_within(Features::SHADER_F16 | Features::TIMESTAMP_QUERY, &o)
+        .expect("capable offer");
+    assert_eq!(feat_f16, Features::SHADER_F16);
+    assert_eq!(lim_f16, want_limits);
+
+    let (feat_empty, lim_empty) = cfg
+        .device_request_within(Features::TIMESTAMP_QUERY, &o)
+        .expect("capable offer without SHADER_F16");
+    assert_eq!(feat_empty, Features::empty());
+    assert_eq!(lim_empty, want_limits);
+
+    let err = cfg
+        .device_request_within(Features::SHADER_F16, &offer(8, 1 << 30))
+        .expect_err("8 buffers");
+    assert_eq!(err.limit, "max_storage_buffers_per_shader_stage");
+}

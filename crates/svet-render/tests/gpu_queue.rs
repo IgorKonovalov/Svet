@@ -457,3 +457,174 @@ fn temporal_specializes_store_fading_and_switches_during_active_fades() {
         "STORE_FADING = false must be bit-identical to STORE_FADING = true in steady state"
     );
 }
+
+/// Plan 0226 Phase 2: `GpuWorld::sync_and_submit` mirrors pending chunks onto the mirror's
+/// stored device/queue in one call, and submitting an explicit `mirror.sync(&world, &mut enc)`
+/// encoder before `bake_queue_step` or `bake_until` (without an intervening caller `device.poll`)
+/// passes cleanly while `bake_until` catches an unsubmitted non-empty encoder naming
+/// `queue.submit` and `sync_and_submit`.
+#[test]
+fn sync_and_submit_mirrors_chunks_and_submitted_encoder_passes_without_caller_poll() {
+    let Some((device, queue)) = software_device(32 << 20, wgpu::Features::empty()) else {
+        return;
+    };
+    let (mut writer, _residency) = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &UniformSource(AIR),
+        &table(),
+    )
+    .into_writer();
+    fill(&mut writer, [16, 16, 16], [48, 48, 32], ROCK);
+    fill(&mut writer, [24, 24, 48], [32, 32, 50], ORE);
+    let world = std::sync::Arc::clone(writer.world());
+
+    let cfg = GpuWorldConfig {
+        budget_bytes: 16 << 20,
+        light_radius: 1,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut mirror = svet_render::GpuWorld::with_config(&device, &queue, cfg);
+    assert_eq!(mirror.mirrored_chunks(), 0);
+
+    let st = mirror.sync_and_submit(&world).expect("sync_and_submit");
+    assert_eq!(st.chunks, 1);
+    assert!(st.writes > 0);
+    assert_eq!(st.pending_chunks, 0);
+    assert_eq!(mirror.mirrored_chunks(), 1);
+    assert!(mirror.is_mirrored(svet_world::ChunkCoord([0, 0, 0])));
+
+    let threads = svet_render::ThreadPlan {
+        pipelines: 4,
+        ..svet_render::ThreadPlan::here(None)
+    };
+    let mut frame = Frame::with_threads(&device, &queue, [16, 12], [16, 12], threads);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        lamp_bounce: false,
+        exposure: Exposure::Manual(8.0),
+        bake_pool_bytes: 16 << 20,
+        ..Lighting::default()
+    });
+    let bake_cfg = BakeSettings {
+        round: 4,
+        brick_samples: 4,
+        ..BakeSettings::default()
+    };
+    frame.light_mut().start_bake_queue(
+        &mirror,
+        bake_cfg.clone(),
+        svet_render::bake::Slice::DEFAULT,
+    );
+    let cam = camera_looking_x([20.5, 32.5, 40.5]);
+    let view = svet_render::bake::QueueView::from_camera(&cam, [16, 12]);
+    frame
+        .light_mut()
+        .bake_queue_step(&mut mirror, &world, &view)
+        .expect("queue running")
+        .expect("step after sync_and_submit");
+
+    // Explicit `sync` + `queue.submit` with NO caller `device.poll` before `bake_queue_step`.
+    fill(&mut writer, [18, 18, 32], [22, 22, 36], ROCK);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let st2 = mirror.sync(&world, &mut enc).expect("sync edit");
+    assert!(st2.writes > 0);
+    queue.submit([enc.finish()]);
+    frame
+        .light_mut()
+        .bake_queue_step(&mut mirror, &world, &view)
+        .expect("queue running")
+        .expect("step right after queue.submit without manual device.poll");
+
+    #[cfg(debug_assertions)]
+    {
+        fill(&mut writer, [36, 36, 32], [40, 40, 36], ROCK);
+        let mut unsubmitted =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let st3 = mirror
+            .sync(&world, &mut unsubmitted)
+            .expect("sync unsubmitted");
+        assert!(st3.writes > 0);
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = frame.light_mut().bake_until(
+                &mut mirror,
+                &world,
+                world.extent(),
+                &bake_cfg,
+                &mut |_| {},
+            );
+        }))
+        .expect_err("bake_until must panic on unsubmitted sync encoder");
+        let msg = panicked
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panicked.downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        assert!(
+            msg.contains("unsubmitted")
+                && msg.contains("queue.submit")
+                && msg.contains("sync_and_submit"),
+            "expected panic message naming unsubmitted, queue.submit and sync_and_submit, got: {msg:?}"
+        );
+        queue.submit([unsubmitted.finish()]);
+        frame
+            .light_mut()
+            .bake_until(&mut mirror, &world, world.extent(), &bake_cfg, &mut |_| {})
+            .expect("bake_until succeeds once encoder is submitted");
+    }
+}
+
+/// Plan 0226 Phase 2: under `#[cfg(debug_assertions)]`, calling `bake_queue_step` while a
+/// non-empty `GpuWorld::sync` encoder has not yet been passed to `queue.submit` panics naming
+/// `unsubmitted`, `queue.submit` and `sync_and_submit`.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "unsubmitted")]
+fn bake_queue_step_panics_when_non_empty_sync_encoder_is_unsubmitted() {
+    let Some((device, queue)) = software_device(16 << 20, wgpu::Features::empty()) else {
+        panic!("unsubmitted (skipped: no test adapter)");
+    };
+    let (mut writer, _residency) = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &UniformSource(AIR),
+        &table(),
+    )
+    .into_writer();
+    fill(&mut writer, [16, 16, 16], [32, 32, 32], ROCK);
+    let world = std::sync::Arc::clone(writer.world());
+    let cfg = GpuWorldConfig {
+        budget_bytes: 16 << 20,
+        light_radius: 1,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut mirror = svet_render::GpuWorld::with_config(&device, &queue, cfg);
+    let threads = svet_render::ThreadPlan {
+        pipelines: 4,
+        ..svet_render::ThreadPlan::here(None)
+    };
+    let mut frame = Frame::with_threads(&device, &queue, [16, 12], [16, 12], threads);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        lamp_bounce: false,
+        exposure: Exposure::Manual(8.0),
+        bake_pool_bytes: 16 << 20,
+        ..Lighting::default()
+    });
+    frame.light_mut().start_bake_queue(
+        &mirror,
+        BakeSettings {
+            round: 4,
+            brick_samples: 4,
+            ..BakeSettings::default()
+        },
+        svet_render::bake::Slice::DEFAULT,
+    );
+
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let st = mirror.sync(&world, &mut enc).expect("sync");
+    assert!(st.writes > 0);
+    let view =
+        svet_render::bake::QueueView::from_camera(&camera_looking_x([20.0, 20.0, 40.0]), [16, 12]);
+    let _ = frame
+        .light_mut()
+        .bake_queue_step(&mut mirror, &world, &view);
+}

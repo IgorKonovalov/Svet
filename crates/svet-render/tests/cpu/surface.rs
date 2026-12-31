@@ -26,8 +26,9 @@ const FRAME_PUB_FNS: usize = 77;
 /// you cut; raise it only with a reason in the commit.
 const LIGHT_HANDLE_PUB_FNS: usize = 39;
 /// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
-/// in the commit (`+2` for `sync_far_skirt` and `far_skirt_bytes`, Plan 0202 Phase 1).
-const GPU_WORLD_PUB_FNS: usize = 59;
+/// in the commit (`+2` for `sync_far_skirt` and `far_skirt_bytes`, Plan 0202 Phase 1; `+1` for
+/// `sync_and_submit`, Plan 0226 Phase 2).
+const GPU_WORLD_PUB_FNS: usize = 60;
 /// The files that hold an `impl Frame` block. A file that loses its block (moved, renamed or
 /// merged) fails the test by name, so a count can't read 0 by accident; update the list with
 /// the move.
