@@ -345,7 +345,8 @@ fn subvoxel_host_voxel(p: vec3<f32>) -> vec3<i32> {
     let base = vec3<i32>(floor(p));
     let max_d = i32(SUBVOXEL_MAX_BLADE_VOX) + 1;
     let down_end = 7 + max(max_d - 1, 0);
-    let total = down_end + 11;
+    // Runtime uniform guard prevents DXC from fully unrolling 24 copies of `mirror_solid_at`.
+    let total = select(down_end + 11, 0, params.units_per_shard == 0u);
     for (var k = 0; k < total; k++) {
         var off = vec3<i32>(0);
         if (k == 1) {
