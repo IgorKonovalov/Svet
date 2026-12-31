@@ -252,25 +252,11 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     let jitter = select(0.5, froxel_ign(gid, ign_frame), (params.history & 4u) != 0u);
     let t_sample_m = t0_m + jitter * max(slice_end_m - t0_m - 1e-3, 0.0);
     let w = view0.origin + d * (t_sample_m * inv_vox_m);
-    if (froxel_point_in_window(w) && mirror_solid_at(vec3<i32>(floor(w)))) {
-        let out_solid = froxel_temporal_blend(
-            gid,
-            grid,
-            w_center,
-            t0_m,
-            t1_m,
-            vox_m,
-            depth_bounds.y,
-            vec4<f32>(0.0),
-            0.0,
-            false,
-            eff_still,
-            min_edit_age,
-        );
-        textureStore(scatter_out, vec3<i32>(gid), out_solid);
-        return;
-    }
-
+    var curr = vec4<f32>(0.0);
+    var blend_anim_rate = 0.0;
+    var blend_has_anim_env = false;
+    let sample_solid = froxel_point_in_window(w) && mirror_solid_at(vec3<i32>(floor(w)));
+    if (!sample_solid) {
     let w_m = w * vox_m;
     let w_center_m = w_center * vox_m;
     let time_s = froxel_u.env_params.x;
@@ -454,29 +440,12 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     let has_env_light_scatter = lights.count > 0u && any(env_light_sigma_s > vec3<f32>(0.0));
     let has_sky_scatter = any(sky_direct_per_vis > vec3<f32>(0.0));
     let has_mist_ambient = any(mist_ambient > vec3<f32>(0.0));
-    if (total_sigma_t <= 0.0
+    let is_empty = total_sigma_t <= 0.0
         && !has_vol_scatter
         && !has_env_light_scatter
         && !has_sky_scatter
         && !has_mist_ambient
-        && all(vol_emission <= vec3<f32>(0.0))) {
-        let out_empty = froxel_temporal_blend(
-            gid,
-            grid,
-            w_center,
-            t0_m,
-            t1_m,
-            vox_m,
-            depth_bounds.y,
-            vec4<f32>(0.0),
-            0.0,
-            false,
-            eff_still,
-            min_edit_age,
-        );
-        textureStore(scatter_out, vec3<i32>(gid), out_empty);
-        return;
-    }
+        && all(vol_emission <= vec3<f32>(0.0));
 
     let has_anim_env = !has_vol_scatter
         && sky_aerial_on
@@ -486,29 +455,13 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Once 8 IGN strata have converged at rest (`eff_still > 7.5`) outside any decaying edit cone
     // or disocclusion, froxels without active convection (`w_drift == 0`) preserve `hist`
     // identically without re-marching shadows (`Plan 0218` Phase 2).
-    if (froxel_u.tune_params.z > 0.5
+    let frozen_rest = froxel_u.tune_params.z > 0.5
         && min_edit_age > 0u
         && eff_still > 7.5
         && 0.5 * (t0_m + t1_m) <= depth_bounds.y + 1.5 * max(t1_m - t0_m, 1e-3)
-        && (max(froxel_u.env_params.y, 0.0) <= 0.0 || (vol_anim_rate <= 0.0 && !has_anim_env))) {
-        let out_rest = froxel_temporal_blend(
-            gid,
-            grid,
-            w_center,
-            t0_m,
-            t1_m,
-            vox_m,
-            depth_bounds.y,
-            vec4<f32>(0.0),
-            0.0,
-            false,
-            eff_still,
-            min_edit_age,
-        );
-        textureStore(scatter_out, vec3<i32>(gid), out_rest);
-        return;
-    }
+        && (max(froxel_u.env_params.y, 0.0) <= 0.0 || (vol_anim_rate <= 0.0 && !has_anim_env));
 
+    if (!is_empty && !frozen_rest) {
     var s_abs = vol_emission + mist_ambient;
     if (has_vol_scatter && has_sky && outdoors) {
         s_abs += vol_ambient_sigma_s * (froxel_sky_e[5].xyz * (1.0 / PI));
@@ -635,65 +588,40 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (blocked) {
                 continue;
             }
-            var vis = vec3<f32>(1.0);
-            if (need_walk) {
-                let saw_g = walk.saw_glass;
-                let end_w = march_end;
-                let end0 = max(dot(end_w - w, ray_dir), 0.0);
-                let far_v = froxel_far_sun_vis(end_w, ray_dir, inv_vox_m);
-                if (far_v <= 0.0) {
-                    continue;
-                }
-                if ((saw_g || came_bridged) && params.translucent_layers > 0u) {
-                    let parity = gid.x + gid.y + gid.z;
-                    if (came_bridged) {
-                        vis = froxel_filter_glass(
-                            came_p,
-                            ray_dir,
-                            vec3<f32>(0.0),
-                            false,
-                            t_sample_m,
-                            inv_vox_m,
-                            parity,
-                        ) * far_v;
-                    } else {
-                        let gt0 = translucent_transmit_dist(w, ray_dir, end0);
-                        if (gt0.w >= 0.0) {
-                            let p_glass = w + ray_dir * gt0.w;
-                            vis = froxel_filter_glass(
-                                p_glass,
-                                ray_dir,
-                                gt0.xyz,
-                                true,
-                                t_sample_m,
-                                inv_vox_m,
-                                parity,
-                            ) * far_v;
-                        } else {
-                            vis = vec3<f32>(far_v);
-                        }
+            let end_w = select(sun_exit_w, march_end, need_walk);
+            let far_v = froxel_far_sun_vis(end_w, ray_dir, inv_vox_m);
+            if (far_v <= 0.0) {
+                continue;
+            }
+            var do_filter = false;
+            var filter_p = came_p;
+            var filter_tint = vec3<f32>(0.0);
+            var filter_has_tint = false;
+            if (params.translucent_layers > 0u) {
+                if (came_bridged) {
+                    do_filter = true;
+                } else if (need_walk && walk.saw_glass) {
+                    let end0 = max(dot(end_w - w, ray_dir), 0.0);
+                    let gt0 = translucent_transmit_dist(w, ray_dir, end0);
+                    if (gt0.w >= 0.0) {
+                        do_filter = true;
+                        filter_p = w + ray_dir * gt0.w;
+                        filter_tint = gt0.xyz;
+                        filter_has_tint = true;
                     }
-                } else {
-                    vis = vec3<f32>(far_v);
                 }
-            } else {
-                let far_v = froxel_far_sun_vis(sun_exit_w, ray_dir, inv_vox_m);
-                if (far_v <= 0.0) {
-                    continue;
-                }
-                if (came_bridged && params.translucent_layers > 0u) {
-                    vis = froxel_filter_glass(
-                        came_p,
-                        ray_dir,
-                        vec3<f32>(0.0),
-                        false,
-                        t_sample_m,
-                        inv_vox_m,
-                        gid.x + gid.y + gid.z,
-                    ) * far_v;
-                } else {
-                    vis = vec3<f32>(far_v);
-                }
+            }
+            var vis = vec3<f32>(far_v);
+            if (do_filter) {
+                vis = froxel_filter_glass(
+                    filter_p,
+                    ray_dir,
+                    filter_tint,
+                    filter_has_tint,
+                    t_sample_m,
+                    inv_vox_m,
+                    gid.x + gid.y + gid.z,
+                ) * far_v;
             }
             if (any(vis > vec3<f32>(0.0))) {
                 if (clouds_bsm_active()) {
@@ -733,10 +661,14 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     let ex = exposure_now();
-    let curr = vec4<f32>(
+    curr = vec4<f32>(
         clamp(s_abs * ex, vec3<f32>(0.0), vec3<f32>(HDR_MAX)),
         clamp(total_sigma_t, 0.0, HDR_MAX),
     );
+    blend_anim_rate = vol_anim_rate;
+    blend_has_anim_env = has_anim_env;
+    }
+    }
     let out_val = froxel_temporal_blend(
         gid,
         grid,
@@ -746,8 +678,8 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         vox_m,
         depth_bounds.y,
         curr,
-        vol_anim_rate,
-        has_anim_env,
+        blend_anim_rate,
+        blend_has_anim_env,
         eff_still,
         min_edit_age,
     );

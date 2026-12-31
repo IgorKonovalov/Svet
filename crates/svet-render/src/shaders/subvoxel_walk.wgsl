@@ -43,7 +43,7 @@ struct SvHit {
     axis: i32,
 };
 
-fn svw_is_slot(entry: u32) -> bool {
+fn svw_is_slot(entry: u32, data_len: u32) -> bool {
     if (entry == 0u || entry == SUBVOXEL_DIR_EMPTY) {
         return false;
     }
@@ -52,7 +52,7 @@ fn svw_is_slot(entry: u32) -> bool {
     let max_slots = subvoxel.pool_info.y;
     return slot < max_slots
         && slot_words >= SUBVOXEL_SLOT_HEADER_WORDS + 1088u
-        && SUBVOXEL_POOL_BASE + (slot + 1u) * slot_words <= arrayLength(&subvoxel_data);
+        && SUBVOXEL_POOL_BASE + (slot + 1u) * slot_words <= data_len;
 }
 
 fn svw_mat_roles(m: u32) -> u32 {
@@ -318,7 +318,7 @@ struct SvCellSample {
 
 // Samples rest sub-voxel `rc` relative to brick `b`, seamlessly crossing into a neighbor brick
 // when wind or entity push bends vegetation across a brick edge.
-fn svw_sample_rest_cell(b: vec3<i32>, payload_base: u32, rc: vec3<i32>) -> SvCellSample {
+fn svw_sample_rest_cell(b: vec3<i32>, payload_base: u32, rc: vec3<i32>, data_len: u32) -> SvCellSample {
     if (rc.x >= 0 && rc.x < 32 && rc.y >= 0 && rc.y < 32 && rc.z >= 0 && rc.z < 32) {
         let cu = vec3<u32>(rc);
         return SvCellSample(svw_read_cell(payload_base, cu), payload_base, b, cu);
@@ -332,7 +332,7 @@ fn svw_sample_rest_cell(b: vec3<i32>, payload_base: u32, rc: vec3<i32>) -> SvCel
         return SvCellSample(0u, payload_base, b, vec3<u32>(0u));
     }
     let entry = subvoxel_data[SUBVOXEL_DIR_BASE + svw_dir_idx(nb)];
-    if (!svw_is_slot(entry)) {
+    if (!svw_is_slot(entry, data_len)) {
         return SvCellSample(0u, payload_base, b, vec3<u32>(0u));
     }
     let n_payload = SUBVOXEL_POOL_BASE + (entry - 1u) * subvoxel.pool_info.x + SUBVOXEL_SLOT_HEADER_WORDS;
@@ -394,6 +394,7 @@ fn svw_march_brick(
     t_enter: f32,
     t_exit: f32,
     enter_axis: i32,
+    data_len: u32,
 ) -> SvRawHit {
     var miss = SvRawHit(BIG, 0u, 0u, vec3<i32>(0), vec3<u32>(0u), 0u);
     let slot_words = subvoxel.pool_info.x;
@@ -449,8 +450,11 @@ fn svw_march_brick(
     let t_delta_m = select(vec3<f32>(BIG), abs(2.0 * inv), moving);
     var t_m = t_enter;
     var m_axis = enter_axis;
+    // Runtime uniform guards prevent DXC from unrolling the nested macro/fine DDA loops.
+    let max_m_steps = select(12, 0, slot_words == 0u);
+    let max_f_steps = select(24, 0, slot_words == 0u);
 
-    for (var m_step = 0; m_step < 12; m_step++) {
+    for (var m_step = 0; m_step < max_m_steps; m_step++) {
         if (t_m >= t_exit || any(mc < vec3<i32>(0)) || any(mc > vec3<i32>(3))) {
             break;
         }
@@ -486,7 +490,7 @@ fn svw_march_brick(
             let vine_up_x = i32(round(w_vine_ref.x));
             let vine_up_y = i32(round(w_vine_ref.y));
 
-            for (var f_step = 0; f_step < 24; f_step++) {
+            for (var f_step = 0; f_step < max_f_steps; f_step++) {
                 if (t_f >= t_f_end || any(fc < f_lo) || any(fc > f_hi)) {
                     break;
                 }
@@ -526,7 +530,7 @@ fn svw_march_brick(
                             fc.y - i32(round(disp.y * 4.0)),
                             fc.z + i32(round(droop * 4.0)),
                         );
-                        samp = svw_sample_rest_cell(b, payload_base, rc);
+                        samp = svw_sample_rest_cell(b, payload_base, rc, data_len);
                     }
                     if (samp.occ == 0u && has_vine && has_wind) {
                         var v_nib = select(nibble, 0u, has_grass);
@@ -544,7 +548,7 @@ fn svw_march_brick(
                             fc.y - i32(round(v_disp.y * 4.0)),
                             fc.z - i32(round(lift * 4.0)),
                         );
-                        let vs = svw_sample_rest_cell(b, payload_base, vrc);
+                        let vs = svw_sample_rest_cell(b, payload_base, vrc, data_len);
                         if (vs.occ != 0u
                             && (!has_leaf
                                 || svw_read_col_tag(vs.payload, vs.cell.x, vs.cell.y) >= 2u))
@@ -651,7 +655,8 @@ fn svw_march_brick(
 // Primary-ray outer brick DDA over the toroidal `128 x 128 x 32` directory within `[0, min(t_limit, R)]`.
 fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
     var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0), -1);
-    if ((subvoxel.origin_mode.w & 11) == 0 || arrayLength(&subvoxel_data) <= SUBVOXEL_POOL_BASE) {
+    let data_len = arrayLength(&subvoxel_data);
+    if ((subvoxel.origin_mode.w & 11) == 0 || data_len <= SUBVOXEL_POOL_BASE) {
         return miss;
     }
     let vox_m = max(params.voxel_size, 1e-4);
@@ -693,7 +698,8 @@ fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
     var raw = SvRawHit(BIG, 0u, 0u, vec3<i32>(0), vec3<u32>(0u), 0u);
     var hit_slot = 0u;
     var hit_b = vec3<i32>(0);
-    for (var step = 0; step < 128; step++) {
+    let max_b_steps = select(128, 0, subvoxel.pool_info.x == 0u);
+    for (var step = 0; step < max_b_steps; step++) {
         if (t_b >= t1 || any(b < orig) || any(b >= orig + dims)) {
             break;
         }
@@ -702,8 +708,8 @@ fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
         let t_next_b = select(select(t_max_b.z, t_max_b.y, by), t_max_b.x, bx);
 
         let entry = subvoxel_data[SUBVOXEL_DIR_BASE + svw_dir_idx(b)];
-        if (svw_is_slot(entry)) {
-            let h = svw_march_brick(entry - 1u, b, o, d, inv, t_b, min(t_next_b, t1), b_axis);
+        if (svw_is_slot(entry, data_len)) {
+            let h = svw_march_brick(entry - 1u, b, o, d, inv, t_b, min(t_next_b, t1), b_axis, data_len);
             if (h.t < BIG) {
                 raw = h;
                 hit_slot = entry - 1u;
