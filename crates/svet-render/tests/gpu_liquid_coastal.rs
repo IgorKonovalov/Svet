@@ -1058,6 +1058,7 @@ fn populate_submerged_valley_clips(world: &World, rock: u16) {
 /// (`mips 1, 2, 3` at `d_r = 512, 1600, 5200`) in underwater `shade.wgsl` match the exact
 /// `cos/sin` + mip-0 `column_top_if_loaded` reference with `SSIM >= 0.999`.
 #[test]
+#[ignore = "soak"]
 fn underwater_distant_valley_horizon_matches_mip0_reference_ssim() {
     let Some((device, queue)) = device() else {
         return;

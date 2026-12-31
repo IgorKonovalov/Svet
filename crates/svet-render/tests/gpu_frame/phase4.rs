@@ -14,11 +14,10 @@ use svet_render::{
 use svet_world::lod::{ClipChunk, ClipCoord};
 
 /// Plan 0218 Phase 4 Done-when (a): `P_WATER_WAVE`, `P_FALL_MAP_CLOSE`, `P_FALL_MAP_SCATTER`, and
-/// `P_PROBE_BLEND` compile and run without `WALK_WGSL` or `MIRROR_WGSL`, and building all
-/// `LIGHT_MODULES` specialization variants parses/creates `1` shared `wgpu::ShaderModule` (`>= 7`
-/// fewer module parses).
+/// `P_PROBE_BLEND` omit `WALK_WGSL` and `MIRROR_WGSL`, while their paired walking passes retain
+/// both.
 #[test]
-fn non_walking_passes_drop_walk_and_light_shares_one_shader_module() {
+fn non_walking_passes_drop_walk_and_mirror() {
     for slim in [
         "water wave",
         "fall map close",
@@ -38,7 +37,14 @@ fn non_walking_passes_drop_walk_and_light_shares_one_shader_module() {
             "`{walking}` must retain WALK_WGSL and MIRROR_WGSL"
         );
     }
+}
 
+/// Plan 0218 Phase 4 Done-when (a): building all `LIGHT_MODULES` specialization variants
+/// parses/creates `1` shared `wgpu::ShaderModule` (`>= 7` fewer module parses), and `probe_trace`
+/// + walk-free `probe_blend` compile and run on the GPU without validation errors.
+#[test]
+#[ignore = "soak"]
+fn light_variants_share_one_shader_module_and_probe_blend_runs_walk_free() {
     let Some((device, queue)) = device() else {
         return;
     };
