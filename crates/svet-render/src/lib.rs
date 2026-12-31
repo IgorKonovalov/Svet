@@ -79,7 +79,7 @@ pub mod debug {
     pub use crate::readback::{
         StepHistogram, THUMB_BYTES, THUMB_HEIGHT, THUMB_RING_SLOTS, THUMB_WIDTH, ThumbnailTap,
         read_buffer, read_float, read_r32i, read_rgba8, read_rgba16f, read_rgba16u, read_rgba32f,
-        read_texels4,
+        read_texels4, try_read_buffer, try_read_rgba8,
     };
     pub use crate::rubble::{
         CHIP_ALIVE, CHIP_SLEEPING, RUBBLE_CAPACITY_FULL, RUBBLE_CAPACITY_PORTABLE, RubbleChip,
@@ -206,7 +206,9 @@ pub use bake::{BakeError, BakeSettings};
 pub use cache::{CacheStatus, ColdReason, ShaderCache};
 pub use camera::{Camera, View};
 pub use clouds::{CloudQuality, Clouds};
-pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};
+pub use device::{
+    DeviceError, DeviceFault, DeviceHealth, DevicePreference, LimitsError, headless_device,
+};
 pub use entities::{DisplayPose, EntityMirror, EntityUploadError, Mark, ModelHandle};
 pub use frame::{
     FRAME_PASSES, Frame, FrameInput, FrameWarmup, Light, LightStore, LightStoreMut, LiquidParams,

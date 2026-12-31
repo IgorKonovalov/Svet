@@ -731,22 +731,32 @@ impl ExposurePass {
                 continue;
             };
             match done.load(Ordering::Acquire) {
-                0 => continue,
+                0 => {
+                    if Arc::strong_count(done) == 1 {
+                        newest = None;
+                        slot.phase = Phase::Idle;
+                    }
+                    continue;
+                }
                 1 => {
-                    let r = {
-                        let n = size_of::<ExposureState>() as u64;
-                        let bytes = slot
-                            .buffer
-                            .get_mapped_range(..n)
-                            .expect("exposure readback mapped");
-                        ExposureState::from_bytes(&bytes).readout()
-                    };
+                    let n = size_of::<ExposureState>() as u64;
+                    let r = slot
+                        .buffer
+                        .get_mapped_range(..n)
+                        .ok()
+                        .map(|bytes| ExposureState::from_bytes(&bytes).readout());
                     slot.buffer.unmap();
-                    if newest.is_none_or(|n| r.frame.wrapping_sub(n.frame) as i32 > 0) {
-                        newest = Some(r);
+                    if let Some(r) = r {
+                        if newest.is_none_or(|n| r.frame.wrapping_sub(n.frame) as i32 > 0) {
+                            newest = Some(r);
+                        }
+                    } else {
+                        newest = None;
                     }
                 }
-                _ => {}
+                _ => {
+                    newest = None;
+                }
             }
             slot.phase = Phase::Idle;
         }

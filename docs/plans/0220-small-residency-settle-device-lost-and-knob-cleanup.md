@@ -95,12 +95,13 @@ Readings log: [`docs/plans/logs/0220.md`](logs/0220.md).
 | phase | owner | state |
 |---|---|---|
 | 1: Small-residency pre-roll/settle convergence and active-ring `BakeQueue` pool sync | dev | done (same-crate `bake/queue/{books,open,reads,sealed,split_tests,step}.rs` touched; `bake_thread.rs` and `gpu_path.rs` needed no edits) |
-| 2: `wgpu` device-lost / uncaptured-error callbacks and fallible GPU readback recovery | dev | not started |
+| 2: `wgpu` device-lost / uncaptured-error callbacks and fallible GPU readback recovery | dev | done (same-crate `shell_health.rs`, `shell_tests.rs`, `tests/gpu_frame/device_health.rs` extracted for file-size caps) |
 | 3: `LightHooks` and `mark_colors` cuts, CLI flag pruning, Wasm guest decoupling, and `backlog.md` word gate | dev | not started |
 
 ### Notes
 
 - **Phase 1 same-crate scope notes:** `Sealed::prune_capped` (`crates/svet-render/src/bake/queue/{sealed,step}.rs`) and `QueueRead::{to_refine, pool_border_blocked}` (`crates/svet-render/src/bake/queue/{books,open,reads,split_tests}.rs`) were updated inside `svet-render` alongside `bake/queue/{mod,reach,tiers}.rs` and `bake/store.rs`; `frame/bake_thread.rs` and `apps/flythrough/tests/gpu_path.rs` needed no edits (`Books` implements `QueueRead` for the threaded queue, and existing `gpu_path::the_ruins_path_run_writes_its_report` already exercises `--path ruins` + `run.json` under debug assertions).
+- **Phase 2 same-crate scope notes:** Extracted `ShellDeviceHealth` and `ValidationEpisode` into `crates/svet-app/src/shell_health.rs` (tested in `crates/svet-app/src/shell_tests.rs`) and `crates/svet-render/tests/gpu_frame/device_health.rs` to stay within `check-file-size.mjs`'s `1,200`-line source and `2,000`-line test caps.
 
 ### Close triggers
 

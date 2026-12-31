@@ -4,6 +4,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[path = "shell_health.rs"]
+mod health;
+use health::{ShellDeviceHealth, ValidationAction, ValidationEpisode};
+
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -459,6 +463,7 @@ pub fn run_headless<A: App>(mut app: A, config: HeadlessConfig) -> Result<(), Sh
         ..Default::default()
     }))
     .map_err(|e| ShellError::Setup(format!("no device: {e}")))?;
+    let health = ShellDeviceHealth::register(&device);
     let gpu = Gpu {
         adapter,
         device,
@@ -486,7 +491,12 @@ pub fn run_headless<A: App>(mut app: A, config: HeadlessConfig) -> Result<(), Sh
     let mut input = Input::default();
     let mut last = now();
     let mut present_ms = 0.0;
+    let mut lost_err: Option<ShellError> = None;
     loop {
+        if let Some(reason) = health.lost_reason() {
+            lost_err = Some(ShellError::Setup(format!("device lost: {reason}")));
+            break;
+        }
         let t = now();
         let dt = (t - last).as_secs_f32();
         last = t;
@@ -501,7 +511,11 @@ pub fn run_headless<A: App>(mut app: A, config: HeadlessConfig) -> Result<(), Sh
         }
         // Keep the queue from running ahead of the GPU, as presenting would.
         let tp = now();
-        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        if let Err(e) = gpu.device.poll(wgpu::PollType::wait_indefinitely()) {
+            log::error!("headless: device poll failed: {e}");
+            lost_err = Some(ShellError::Setup(format!("device poll failed: {e}")));
+            break;
+        }
         present_ms = ms_since(tp);
     }
     drop(view);
@@ -516,7 +530,7 @@ pub fn run_headless<A: App>(mut app: A, config: HeadlessConfig) -> Result<(), Sh
     stage("queue", || drop(queue));
     stage("device", || drop(device));
     stage("adapter", || drop(adapter));
-    Ok(())
+    lost_err.map_or(Ok(()), Err)
 }
 
 /// The surface format the window configures, from `offered` in the surface's order of
@@ -628,6 +642,8 @@ struct State {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     gpu: Gpu,
+    health: Arc<ShellDeviceHealth>,
+    validation: ValidationEpisode,
 }
 
 /// Focus and surface-size gate for window events, cursor re-grab and minimized-window skips.
@@ -798,8 +814,8 @@ impl<A: App> Shell<A> {
         if let Some(State {
             window,
             surface,
-            config: _,
             gpu,
+            ..
         }) = state
         {
             let Gpu {
@@ -869,6 +885,7 @@ impl<A: App> Shell<A> {
             ..Default::default()
         }))
         .map_err(|e| e.to_string())?;
+        let health = ShellDeviceHealth::register(&device);
         self.mark("device created");
 
         let size = window.inner_size();
@@ -924,6 +941,8 @@ impl<A: App> Shell<A> {
             surface,
             config,
             gpu,
+            health,
+            validation: ValidationEpisode::default(),
         })
     }
 
@@ -952,6 +971,11 @@ impl<A: App> Shell<A> {
         let Some(state) = self.state.as_mut() else {
             return;
         };
+        if let Some(reason) = state.health.lost_reason() {
+            self.error = Some(ShellError::Setup(format!("device lost: {reason}")));
+            event_loop.exit();
+            return;
+        }
         let live = state.window.inner_size();
         if !self.gate.should_reconfigure([live.width, live.height]) {
             return;
@@ -961,10 +985,41 @@ impl<A: App> Shell<A> {
         self.times.acquire_ms += ms_since(ta);
         let texture = match acquired {
             wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Timeout
-            | wgpu::CurrentSurfaceTexture::Occluded
-            | wgpu::CurrentSurfaceTexture::Validation => return,
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
+                state.validation.on_acquired();
+                t
+            }
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return,
+            wgpu::CurrentSurfaceTexture::Validation => {
+                let lost = state.health.lost_reason().is_some();
+                let detail = state
+                    .health
+                    .fault_summary()
+                    .unwrap_or_else(|| "surface validation failure".to_owned());
+                match state.validation.on_validation(lost) {
+                    ValidationAction::LogAndReconfigure => {
+                        log::error!(
+                            "surface acquire returned Validation ({detail}); reconfiguring once"
+                        );
+                        let live = state.window.inner_size();
+                        if self.gate.should_reconfigure([live.width, live.height]) {
+                            state.surface.configure(&state.gpu.device, &state.config);
+                        }
+                    }
+                    ValidationAction::LogAndExit => {
+                        log::error!("surface acquire returned Validation ({detail}); exiting");
+                        self.error = Some(ShellError::Setup(format!("surface acquire: {detail}")));
+                        event_loop.exit();
+                    }
+                    ValidationAction::ExitQuietly => {
+                        self.error = Some(ShellError::Setup(format!(
+                            "surface acquire did not recover after Validation ({detail})"
+                        )));
+                        event_loop.exit();
+                    }
+                }
+                return;
+            }
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 let live = state.window.inner_size();
                 if self.gate.should_reconfigure([live.width, live.height]) {

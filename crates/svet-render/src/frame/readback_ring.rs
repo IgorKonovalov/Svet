@@ -154,9 +154,10 @@ impl ReadbackRing {
     ) -> Option<(T, u64)> {
         let mut st = self.lock();
         st.request_maps();
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("device poll for the read-back ring");
+        if device.poll(wgpu::PollType::wait_indefinitely()).is_err() {
+            st.fail_pending();
+            return None;
+        }
         st.collect();
         st.newest_with(f)
     }
@@ -181,7 +182,8 @@ impl RingState {
     }
 
     /// Takes the bytes of every slot that finished mapping, keeping the newest copy's, and
-    /// frees those slots.
+    /// frees those slots. Any failed or dropped map invalidates stale bytes so subsequent reads
+    /// return `None` cleanly after device loss.
     pub(super) fn collect(&mut self) {
         for slot in &mut self.slots {
             let RingPhase::Mapping(at, done) = &slot.phase else {
@@ -189,20 +191,44 @@ impl RingState {
             };
             let at = *at;
             match done.load(std::sync::atomic::Ordering::Acquire) {
-                0 => continue,
+                0 => {
+                    if std::sync::Arc::strong_count(done) == 1 {
+                        self.newest = None;
+                        self.bytes.clear();
+                        slot.phase = RingPhase::Idle;
+                    }
+                    continue;
+                }
                 1 => {
                     if self.newest.is_none_or(|n| at > n) {
-                        let bytes = slot
-                            .buffer
-                            .get_mapped_range(..)
-                            .expect("read-back slot mapped");
-                        self.bytes.clear();
-                        self.bytes.extend_from_slice(&bytes);
-                        self.newest = Some(at);
+                        if let Ok(bytes) = slot.buffer.get_mapped_range(..) {
+                            self.bytes.clear();
+                            self.bytes.extend_from_slice(&bytes);
+                            self.newest = Some(at);
+                        } else {
+                            self.newest = None;
+                            self.bytes.clear();
+                        }
                     }
                     slot.buffer.unmap();
                 }
-                _ => {}
+                _ => {
+                    self.newest = None;
+                    self.bytes.clear();
+                }
+            }
+            slot.phase = RingPhase::Idle;
+        }
+    }
+
+    pub(super) fn fail_pending(&mut self) {
+        self.newest = None;
+        self.bytes.clear();
+        for slot in &mut self.slots {
+            if let RingPhase::Mapping(_, done) = &slot.phase
+                && done.load(std::sync::atomic::Ordering::Acquire) == 1
+            {
+                slot.buffer.unmap();
             }
             slot.phase = RingPhase::Idle;
         }
