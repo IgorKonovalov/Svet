@@ -4,7 +4,10 @@
 //! index (`Plan 0177 Phases 2 and 3`, `Plan 0222 Phase 1`).
 
 pub use crate::ashlar::ashlar_skin_at;
-pub use crate::sanctuary::{cathedral_floor_at, nave_marble_floor_at};
+pub use crate::sanctuary::{
+    cathedral_floor_at, choir_screen_at, crossing_sanctuary_at, nave_marble_floor_at,
+    organ_loft_and_tambours_at,
+};
 
 use crate::Rows;
 use crate::buttresses::{BUTTRESS_MAX_D, FLYER_INNER_Y, PINNACLE_TOP_Z, flying_buttresses_at};
@@ -294,6 +297,10 @@ pub fn west_massif_ground_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> O
         return north_tower_stair_at(x, y, z, pad, rows);
     }
 
+    if let Some(m) = organ_loft_and_tambours_at(x, y, z, pad, rows) {
+        return Some(m);
+    }
+
     if x < WEST_INNER_X {
         if let Some(m) = west_portal_carve(x, y, z, pad, rows) {
             return Some(m);
@@ -538,6 +545,9 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
     }
 
     if z < GROUND_STORY_TOP_Z {
+        if let Some(m) = crossing_sanctuary_at(x, y, z, pad, rows) {
+            return Some(m);
+        }
         if let Some(m) = west_massif_ground_at(x, y, z, pad, rows) {
             return Some(m);
         }
@@ -672,6 +682,10 @@ fn straight_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
             mid_arcade_band
         });
     }
+    if x1 >= CHOIR_START_X - pad && x0 < CHOIR_END_X + pad && a_max >= 252 - p2 && a_min < 280 + p2
+    {
+        mask = mask.or(band_mask(0, 96 + pad));
+    }
     if x1 >= 156
         && outside_crossing
         && a_max >= MAIN_ARCADE_A_LO - p2
@@ -729,13 +743,9 @@ fn straight_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
         if hits_outer_wall || near_part {
             mask = mask.or(full_ground);
         } else if hits_door_wall {
-            let in_open_door = matches!(
-                bay_u_range,
-                Some((_, u_max, blen))
-                    if u_max < (if blen >= 130 { 32 } else { 28 }) - pad
-            );
+            let in_open_door = matches!(bay_u_range, Some((_, u_max, _)) if u_max < 23 - pad);
             mask = mask.or(if in_open_door {
-                band_mask(66 - pad, ground_top)
+                band_mask(64 - pad, ground_top)
             } else {
                 full_ground
             });
@@ -846,7 +856,13 @@ pub fn cathedral_z_bands_for_xy_box(
         }
         if x0 < 108 + pad {
             mask = mask.or(band_mask(0, 960 + pad));
+        } else if x0 < 126 + pad {
+            mask = mask.or(band_mask(0, 200 + pad));
         }
+    }
+
+    if x1 >= 1296 - pad && x0 < 1548 + pad && y1 >= -108 - pad && y0 < 108 + pad {
+        mask = mask.or(band_mask(0, 18 + pad));
     }
 
     if x1 >= CROSSING_START_X - 28 - pad && x0 < CROSSING_END_X + 28 + pad {

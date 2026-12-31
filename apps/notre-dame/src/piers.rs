@@ -191,6 +191,11 @@ pub fn straight_piers_and_aisles_at(
                 return Some(AIR);
             }
             // Three concentric stepped Gothic archivolt orders across `a in [246, 296)`:
+            if (CHOIR_START_X..CHOIR_END_X).contains(&x)
+                && let Some(m) = crate::sanctuary::choir_screen_at(x, a, z, pad, rows)
+            {
+                return Some(m);
+            }
             let order_step = if (258..278).contains(&a) {
                 0
             } else if (250..286).contains(&a) {

@@ -84,12 +84,17 @@ fn vox_prefabs_under_5_mib_shared_arc_reuse_under_16_mib_ram_and_shots_in_air() 
         1,
         "10 choir stalls must share 1 Arc<Prefab> with Rot"
     );
-    assert_eq!(m.high_altar.len(), 1);
-    assert_eq!(m.chandeliers.len(), 12);
+    assert_eq!(m.high_altar.len(), 3);
+    assert_eq!(
+        unique_ptrs(&m.high_altar),
+        2,
+        "High Altar Pieta + 2 kneeling royal statues share 2 unique Arc<Prefab>s"
+    );
+    assert_eq!(m.chandeliers.len(), 24);
     assert_eq!(
         unique_ptrs(&m.chandeliers),
         1,
-        "12 candlelit chandeliers must share 1 Arc<Prefab>"
+        "24 side-arcade candlelit chandeliers must share 1 Arc<Prefab>"
     );
     assert_eq!(m.votives.len(), 6);
     assert_eq!(
@@ -97,6 +102,9 @@ fn vox_prefabs_under_5_mib_shared_arc_reuse_under_16_mib_ram_and_shots_in_air() 
         1,
         "6 votive stands must share 1 Arc<Prefab>"
     );
+    assert_eq!(m.pulpit.len(), 1);
+    assert_eq!(m.crossing_altar.len(), 1);
+    assert_eq!(m.pillar_statues.len(), 2);
     assert_eq!(m.charlemagne.len(), 1);
 
     let runtime_ram = m.library.total_ram_bytes();
@@ -393,4 +401,314 @@ fn st_thomas_turns_180_deg_toward_fleche_and_le_stryge_stands_on_north_tower_ped
         dot > 0,
         "--shot chimera-roof must face forward across Le Stryge"
     );
+}
+
+/// Plan 0223 Phase 2 Done-when (a) and (b):
+/// - (a) Axial horizontal rays looking due west along `y in [-24, 24], z in [6, 188]` from
+///   `x = 240` hit dark-oak portal *tambour* / Organ Tribune Loft masonry (`0` open `AIR`
+///   tunnel to `x < 0` sky).
+/// - (b) `24` chandeliers (`14` Nave + `10` Choir) hang inside the side-arcade arches
+///   (`|two_dy| in [248, 288]`) with `0` chandelier voxels inside the central nave corridor
+///   `|two_dy| < 210`.
+#[test]
+fn organ_loft_portal_tambours_and_24_side_arcade_chandeliers_clear_nave_axis() {
+    use notre_dame::plan::{
+        CHOIR_END_X, CHOIR_START_X, NAVE_END_X, NAVE_START_X, centerline_y, two_dy,
+    };
+
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+    let m = src.sculpture_manifest();
+
+    // (a) Axial horizontal rays looking due west from `x = 240` along `y in [-24, 24], z in [6, 188]`:
+    let is_tambour_or_loft = |mat: u16| -> bool {
+        mat == rows.choir_oak
+            || mat == rows.oak_timber
+            || mat == rows.oak_beam
+            || mat == rows.oak_plank
+            || mat == rows.organ_pipe
+            || mat == rows.gilt
+            || mat == rows.iron
+            || rows.is_stone(mat)
+    };
+    let mut oak_hits = 0usize;
+    let mut loft_stone_hits = 0usize;
+    for z in 6..=188 {
+        for y in -24..=24 {
+            let mut hit = None;
+            for x in (40..=240).rev() {
+                let mat = src.material([x, y, z]);
+                if mat != AIR {
+                    hit = Some((x, mat));
+                    break;
+                }
+            }
+            let (hx, hmat) = hit.unwrap_or_else(|| {
+                panic!("open AIR sky tunnel looking west along y={y}, z={z} from x=240")
+            });
+            assert!(
+                hx >= 40 && is_tambour_or_loft(hmat),
+                "west ray at (y={y}, z={z}) hit unexpected material {hmat} at x={hx}"
+            );
+            if hmat == rows.choir_oak || hmat == rows.oak_timber || hmat == rows.oak_beam {
+                oak_hits += 1;
+            } else if rows.is_stone(hmat) {
+                loft_stone_hits += 1;
+            }
+        }
+    }
+    assert!(
+        oak_hits >= 5_000 && loft_stone_hits >= 500,
+        "west elevation must combine dark-oak tambour/balustrade ({oak_hits}) and vaulted stone organ loft ({loft_stone_hits})"
+    );
+    assert_eq!(src.material([30, 52, 15]), rows.gilt);
+    assert_eq!(src.material([31, 52, 15]), rows.iron);
+    assert_eq!(src.material([30, 52, 25]), rows.choir_oak);
+
+    // (b) `24` chandeliers (`14` Nave + `10` Choir) inside side-arcade arches (`|two_dy| in [248, 288]`),
+    // with `0` chandelier voxels in the central nave/choir corridor `|two_dy| < 210`.
+    assert_eq!(m.chandeliers.len(), 24);
+    assert_eq!(unique_ptrs(&m.chandeliers), 1);
+    let mut nave_chandeliers = 0usize;
+    let mut choir_chandeliers = 0usize;
+    for (prefab, origin, rot) in &m.chandeliers {
+        let sz = rot.apply_size(prefab.size());
+        let cx = origin.0[0] + sz[0] as i32 / 2;
+        if (NAVE_START_X..NAVE_END_X).contains(&cx) {
+            nave_chandeliers += 1;
+        } else if (CHOIR_START_X..CHOIR_END_X).contains(&cx) {
+            choir_chandeliers += 1;
+        }
+        let mut solid_vox = 0usize;
+        for dz in 0..sz[2] as i32 {
+            for dy in 0..sz[1] as i32 {
+                for dx in 0..sz[0] as i32 {
+                    let p = [origin.0[0] + dx, origin.0[1] + dy, origin.0[2] + dz];
+                    let mat = src.material(p);
+                    if mat == rows.bronze
+                        || mat == rows.gilt
+                        || mat == rows.wax
+                        || mat == rows.candle_flame
+                    {
+                        solid_vox += 1;
+                        let tdy_abs = two_dy(p[0], p[1]).abs();
+                        assert!(
+                            (248..=288).contains(&tdy_abs),
+                            "chandelier voxel at {p:?} escaped side-arcade arch band [248, 288]: |two_dy|={tdy_abs}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            solid_vox >= 800,
+            "chandelier at {:?} missing bronze/gilt/candle voxels ({solid_vox})",
+            origin.0
+        );
+    }
+    assert_eq!((nave_chandeliers, choir_chandeliers), (14, 10));
+
+    for x in (NAVE_START_X..CHOIR_END_X).step_by(7) {
+        if (1276..1556).contains(&x) {
+            continue;
+        }
+        let cy = centerline_y(x);
+        for dy in (-104..=103).step_by(8) {
+            let y = cy + dy;
+            assert!(two_dy(x, y).abs() < 210);
+            for z in (128..224).step_by(8) {
+                let mat = src.material([x, y, z]);
+                assert!(
+                    mat != rows.bronze
+                        && mat != rows.wax
+                        && mat != rows.candle_flame
+                        && mat != rows.gilt,
+                    "chandelier voxel ({mat}) intruded into central corridor at ({x}, {y}, {z})"
+                );
+            }
+        }
+    }
+}
+
+/// Plan 0223 Phase 2 Done-when (c):
+/// South-pier Lacordaire pulpit, stepped Crossing Sanctuary platform (`z = 0..18`) + bronze
+/// Touret crossing altar, SE-pier *Vierge du Pilier*, SW-pier St. Denis, north/south polychrome
+/// *clôture du chœur*, kneeling Louis XIII & Louis XIV beside the *Pietà*, and side-chapel
+/// `nd-iron` grilles are all stamped within `< 5 MiB` `.vox` and `< 16 MiB` `Prefab` RAM.
+#[test]
+fn lacordaire_pulpit_crossing_sanctuary_touret_altar_choir_screen_and_chapel_grilles() {
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // (c.1) South-pier carved-oak Lacordaire pulpit (`x in [858, 894), y in [-152, -96), z in [0, 142)`):
+    let mut pulpit_oak = 0usize;
+    let mut pulpit_gilt = 0usize;
+    for z in (0..142).step_by(2) {
+        for y in (-150..-96).step_by(2) {
+            for x in (860..892).step_by(2) {
+                let mat = src.material([x, y, z]);
+                if mat == rows.choir_oak || mat == rows.oak_timber || mat == rows.oak_plank {
+                    pulpit_oak += 1;
+                } else if mat == rows.gilt {
+                    pulpit_gilt += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        pulpit_oak >= 2_000 && pulpit_gilt >= 40,
+        "Lacordaire pulpit missing carved oak ({pulpit_oak}) or gilt accents ({pulpit_gilt})"
+    );
+
+    // (c.2) Stepped Crossing Sanctuary platform (`z = 0..18`) + bronze Touret crossing altar:
+    assert_ne!(src.material([1302, 0, 5]), AIR, "step 1 at z=5");
+    assert_eq!(src.material([1302, 0, 6]), AIR, "step 1 tread air at z=6");
+    assert_ne!(src.material([1314, 0, 11]), AIR, "step 2 at z=11");
+    assert_eq!(src.material([1314, 0, 12]), AIR, "step 2 tread air at z=12");
+    assert_ne!(
+        src.material([1380, 0, 17]),
+        AIR,
+        "top sanctuary deck at z=17"
+    );
+    assert_eq!(
+        src.material([1380, 0, 18]),
+        AIR,
+        "top sanctuary air at z=18"
+    );
+    assert_eq!(
+        src.material([1297, 0, 5]),
+        rows.marble_black,
+        "black marble step nosing"
+    );
+
+    let mut touret_bronze = 0usize;
+    let mut touret_gilt = 0usize;
+    for z in 18..40 {
+        for y in (-26..26).step_by(2) {
+            for x in (1437..1467).step_by(2) {
+                let mat = src.material([x, y, z]);
+                if mat == rows.bronze {
+                    touret_bronze += 1;
+                } else if mat == rows.gilt {
+                    touret_gilt += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        touret_bronze >= 1_000 && touret_gilt >= 60,
+        "Touret crossing altar missing bronze ({touret_bronze}) or gilt bas-reliefs ({touret_gilt})"
+    );
+
+    // (c.3) SE-pier Vierge du Pilier (`[1524..1540, -126..-110, 0..74)`) & SW-pier St. Denis (`[1292..1308, ...]`):
+    for (label, x0) in [("Vierge du Pilier (SE)", 1524), ("St. Denis (SW)", 1292)] {
+        let mut marble_vox = 0usize;
+        let mut gilt_vox = 0usize;
+        for z in 28..74 {
+            for y in -126..-110 {
+                for x in x0..x0 + 16 {
+                    let mat = src.material([x, y, z]);
+                    if mat == rows.marble {
+                        marble_vox += 1;
+                    } else if mat == rows.gilt {
+                        gilt_vox += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            marble_vox >= 800 && gilt_vox >= 20,
+            "{label} missing sculpted marble ({marble_vox}) or gilt attributes ({gilt_vox})"
+        );
+    }
+
+    assert_choir_screen_royal_statues_and_chapel_grilles(&src);
+}
+
+fn assert_choir_screen_royal_statues_and_chapel_grilles(src: &NotreDameSource) {
+    use notre_dame::{chapels, plan::centerline_y};
+    let rows = src.rows;
+
+    // (c.4) North and South 14th-century polychrome Choir Screen (`cloture du choeur`):
+    for (side, sign) in [("North", 1), ("South", -1)] {
+        let mut blue_vox = 0usize;
+        let mut relief_vox = 0usize;
+        let mut gilt_vox = 0usize;
+        for x in 1580i32..1990 {
+            if (x - 1670).abs() <= 16 || (x - 1784).abs() <= 16 || (x - 1898).abs() <= 16 {
+                continue;
+            }
+            let cy = centerline_y(x);
+            for d in 127..=138 {
+                let y = cy + if sign > 0 { d } else { -d - 1 };
+                for z in (22..88).step_by(2) {
+                    let mat = src.material([x, y, z]);
+                    if mat == rows.polychrome_blue {
+                        blue_vox += 1;
+                    } else if mat == rows.marble || mat == rows.velvet {
+                        relief_vox += 1;
+                    } else if mat == rows.gilt {
+                        gilt_vox += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            blue_vox >= 400 && relief_vox >= 400 && gilt_vox >= 100,
+            "{side} cloture du choeur missing polychrome blue ({blue_vox}), sculpted reliefs ({relief_vox}) or gilt ({gilt_vox})"
+        );
+    }
+
+    // (c.5) Kneeling Louis XIII (North) & Louis XIV (South) flanking Coustou's Pieta + gilded cross:
+    for (monarch, y_lo, y_hi) in [
+        ("Louis XIV (South)", APSE_CY - 82, APSE_CY - 58),
+        ("Louis XIII (North)", APSE_CY + 58, APSE_CY + 82),
+    ] {
+        let mut king_marble = 0usize;
+        let mut king_gilt = 0usize;
+        for z in 20..64 {
+            for y in y_lo..y_hi {
+                for x in 2142..2170 {
+                    let mat = src.material([x, y, z]);
+                    if mat == rows.marble {
+                        king_marble += 1;
+                    } else if mat == rows.gilt {
+                        king_gilt += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            king_marble >= 1_500 && king_gilt >= 30,
+            "{monarch} missing kneeling marble figure ({king_marble}) or gilded crown ({king_gilt})"
+        );
+    }
+    let cross_gilt = (92..130)
+        .filter(|&z| src.material([2136 + 65, APSE_CY, z]) == rows.gilt)
+        .count();
+    assert!(
+        cross_gilt >= 30,
+        "gilded sanctuary cross missing behind Coustou's Pieta ({cross_gilt})"
+    );
+
+    // (c.6) Side-chapel wrought-iron (`nd-iron`) grilles across Nave, Choir and Chevet chapels:
+    for c in chapels().iter().step_by(4) {
+        let [dx, dy] = c.door_center;
+        let mut iron_vox = 0usize;
+        for z in 64..86 {
+            for oy in -6..=6 {
+                for ox in -6..=6 {
+                    if src.material([dx + ox, dy + oy, z]) == rows.iron {
+                        iron_vox += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            iron_vox >= 15,
+            "chapel {} ({:?}) missing wrought-iron overdoor/side grille (iron={iron_vox})",
+            c.index,
+            c.group
+        );
+    }
 }

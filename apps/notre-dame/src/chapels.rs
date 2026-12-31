@@ -336,6 +336,45 @@ fn wall_stone(z: i32, rows: &Rows) -> MaterialId {
     }
 }
 
+/// Evaluates a pierced Gothic wrought-iron & gilt side-chapel grille (`nd-iron` + `nd-gilt`)
+/// recessed inside the `a in [728, 736)` central plane of the `20`-voxel chapel arcade wall
+/// (`Plan 0223 Phase 2`).
+#[inline]
+fn chapel_iron_grille_at(
+    u: i32,
+    wall_a: i32,
+    z: i32,
+    z_top: i32,
+    pad: i32,
+    rows: &Rows,
+) -> MaterialId {
+    if !(728 - 2 * pad..736 + 2 * pad).contains(&wall_a) {
+        return AIR;
+    }
+    if pad > 0 {
+        return rows.iron;
+    }
+    let on_rail = z == 26 || z == 46 || z == 64 || z >= z_top - 2;
+    if on_rail {
+        return if z >= z_top - 2 && u.rem_euclid(4) == 0 {
+            rows.gilt
+        } else {
+            rows.iron
+        };
+    }
+    if u.rem_euclid(4) == 0 {
+        return if z == z_top - 3 || (z == 63 && u.rem_euclid(8) == 0) {
+            rows.gilt
+        } else {
+            rows.iron
+        };
+    }
+    if z >= 66 && (u.rem_euclid(8) - 4).abs() == 2 && z.rem_euclid(6) < 2 {
+        return rows.iron;
+    }
+    AIR
+}
+
 /// Evaluates straight Nave (`x in [296, 1,276)`) and Choir (`x in [1,556, 2,126)`) perimeter
 /// chapels across `a in [OUTER_AISLE_A_HI - 2*pad, OUTER_WALL_A_HI + 2*pad)`.
 pub fn straight_chapel_at(
@@ -393,20 +432,39 @@ pub fn straight_chapel_at(
         ));
     }
 
-    // Chapel threshold arcade wall (`a in [712, 752)`): open pointed-arch doorway into outer aisle.
+    // Chapel threshold arcade wall (`a in [712, 752)`): open `45 x 64`-voxel central entrance
+    // framed by folded `nd-iron` gate wings, pointed overdoor *imposte* grille (`z >= 64`), and
+    // twin flanking Gothic wrought-iron side-lancet screens (`Plan 0223 Phase 2`).
     if a < CHAPEL_WALL_A_HI + 2 * pad {
         let u = (in_bay - bay_len / 2).abs();
         let eff_half = (door_half - pad).max(16);
         if u < eff_half {
             let arch_z = pointed_door_z(u, eff_half) - pad;
             if z < arch_z {
-                return Some(AIR);
+                if u <= 22 - pad && z < 64 - pad {
+                    return Some(AIR);
+                }
+                return Some(chapel_iron_grille_at(u, a, z, arch_z, pad, rows));
             }
             if z < arch_z + 7 {
                 return Some(rows.trim);
             }
         } else if u < eff_half + 5 && z < CHAPEL_DOOR_CROWN_Z + 6 {
             return Some(rows.trim);
+        } else {
+            let side_lo = eff_half + 5;
+            let side_hi = bay_len / 2 - 12;
+            if (side_lo..side_hi).contains(&u) {
+                let side_mid = (side_lo + side_hi) / 2;
+                let side_half = ((side_hi - side_lo) / 2).max(4);
+                let side_arch = 78 - ((u - side_mid).abs() * 10) / side_half;
+                if (26..side_arch - pad).contains(&z) {
+                    return Some(chapel_iron_grille_at(u, a, z, side_arch, pad, rows));
+                }
+                if (23..26).contains(&z) || (side_arch - pad..side_arch + 4).contains(&z) {
+                    return Some(rows.trim);
+                }
+            }
         }
         return Some(wall_stone(z, rows));
     }
@@ -512,13 +570,17 @@ pub fn chevet_chapel_at(
         ));
     }
 
-    // Radiating chapel threshold arcade ring (`two_r in [712, 752)`): open pointed doorway (`53` voxels wide).
+    // Radiating chapel threshold arcade ring (`two_r in [712, 752)`): open `45 x 64`-voxel
+    // entrance framed by wrought-iron gate wings and pointed overdoor tympanum grille.
     if two_r < CHAPEL_WALL_A_HI + 2 * pad {
         let eff_half = (26 - pad).max(14);
         if v_abs <= eff_half {
             let arch_z = pointed_door_z(v_abs, eff_half) - pad;
             if z < arch_z {
-                return Some(AIR);
+                if v_abs <= 22 - pad && z < 64 - pad {
+                    return Some(AIR);
+                }
+                return Some(chapel_iron_grille_at(v_abs, two_r, z, arch_z, pad, rows));
             }
             if z < arch_z + 7 {
                 return Some(rows.trim);

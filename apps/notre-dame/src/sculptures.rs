@@ -1,8 +1,9 @@
-//! Bespoke in-repo `.vox` sculptures, *flèche* copper apostles, chimera gargoyles and
-//! shared `(Arc<Prefab>, VoxelCoord, Rot)` placement builder (`ADR-0132`, `Plan 0179 Phase 2`).
+//! Bespoke in-repo `.vox` sculptures, *flèche* copper apostles, chimera gargoyles,
+//! Lacordaire pulpit, Touret crossing altar, *Vierge du Pilier*, royal statues and
+//! shared `(Arc<Prefab>, VoxelCoord, Rot)` placement builder (`ADR-0132`, `Plan 0223 Phase 2`).
 //!
-//! All `13` compact `.vox` models under `assets/prefabs/` (`< 5 MiB` committed, `< 16 MiB`
-//! runtime `Prefab` RAM) are parsed once and reused across `89` world placements via
+//! All `19` compact `.vox` models under `assets/prefabs/` (`< 5 MiB` committed, `< 16 MiB`
+//! runtime `Prefab` RAM) are parsed once and reused across world placements via
 //! `svet_world::StampedSource`, sharing both `Arc<Prefab>` bricks and lazy `CLIP_LEVELS`
 //! coarse mip caches.
 
@@ -31,9 +32,15 @@ const HIGH_ALTAR_PIETA_VOX: &[u8] = include_bytes!("../assets/prefabs/high_altar
 const CHANDELIER_VOX: &[u8] = include_bytes!("../assets/prefabs/chandelier.vox");
 const VOTIVE_STAND_VOX: &[u8] = include_bytes!("../assets/prefabs/votive_stand.vox");
 const CHARLEMAGNE_STATUE_VOX: &[u8] = include_bytes!("../assets/prefabs/charlemagne_statue.vox");
+const LACORDAIRE_PULPIT_VOX: &[u8] = include_bytes!("../assets/prefabs/lacordaire_pulpit.vox");
+const TOURET_CROSSING_ALTAR_VOX: &[u8] =
+    include_bytes!("../assets/prefabs/touret_crossing_altar.vox");
+const VIERGE_DU_PILIER_VOX: &[u8] = include_bytes!("../assets/prefabs/vierge_du_pilier.vox");
+const ST_DENIS_STATUE_VOX: &[u8] = include_bytes!("../assets/prefabs/st_denis_statue.vox");
+const ROYAL_STATUE_VOX: &[u8] = include_bytes!("../assets/prefabs/royal_statue.vox");
 
 /// All committed `.vox` sculpture and furnishing assets for size-budget verification.
-pub const RAW_PREFAB_ASSETS: [(&str, &[u8]); 14] = [
+pub const RAW_PREFAB_ASSETS: [(&str, &[u8]); 19] = [
     ("portal_tympanum_central.vox", PORTAL_TYMPANUM_CENTRAL_VOX),
     ("portal_tympanum_side.vox", PORTAL_TYMPANUM_SIDE_VOX),
     ("king_statue_a.vox", KING_STATUE_A_VOX),
@@ -48,6 +55,11 @@ pub const RAW_PREFAB_ASSETS: [(&str, &[u8]); 14] = [
     ("chandelier.vox", CHANDELIER_VOX),
     ("votive_stand.vox", VOTIVE_STAND_VOX),
     ("charlemagne_statue.vox", CHARLEMAGNE_STATUE_VOX),
+    ("lacordaire_pulpit.vox", LACORDAIRE_PULPIT_VOX),
+    ("touret_crossing_altar.vox", TOURET_CROSSING_ALTAR_VOX),
+    ("vierge_du_pilier.vox", VIERGE_DU_PILIER_VOX),
+    ("st_denis_statue.vox", ST_DENIS_STATUE_VOX),
+    ("royal_statue.vox", ROYAL_STATUE_VOX),
 ];
 
 /// Exact 90-degree counterclockwise rotation around `+z` (`(x, y, z) -> (-y, x, z)`).
@@ -82,11 +94,16 @@ pub struct PrefabLibrary {
     pub chandelier: Arc<Prefab>,
     pub votive_stand: Arc<Prefab>,
     pub charlemagne: Arc<Prefab>,
+    pub pulpit: Arc<Prefab>,
+    pub crossing_altar: Arc<Prefab>,
+    pub vierge_du_pilier: Arc<Prefab>,
+    pub st_denis: Arc<Prefab>,
+    pub royal_statue: Arc<Prefab>,
 }
 
 impl PrefabLibrary {
-    /// Returns all `14` unique [`Arc<Prefab>`] assets in this library.
-    pub fn unique_prefabs(&self) -> [&Arc<Prefab>; 14] {
+    /// Returns all `19` unique [`Arc<Prefab>`] assets in this library.
+    pub fn unique_prefabs(&self) -> [&Arc<Prefab>; 19] {
         [
             &self.portal_tympanum_central,
             &self.portal_tympanum_side,
@@ -102,6 +119,11 @@ impl PrefabLibrary {
             &self.chandelier,
             &self.votive_stand,
             &self.charlemagne,
+            &self.pulpit,
+            &self.crossing_altar,
+            &self.vierge_du_pilier,
+            &self.st_denis,
+            &self.royal_statue,
         ]
     }
 
@@ -126,6 +148,11 @@ struct ParsedModels {
     chandelier: VoxModel,
     votive_stand: VoxModel,
     charlemagne: VoxModel,
+    pulpit: VoxModel,
+    crossing_altar: VoxModel,
+    vierge_du_pilier: VoxModel,
+    st_denis: VoxModel,
+    royal_statue: VoxModel,
 }
 
 fn parse_first_model(name: &str, bytes: &[u8]) -> VoxModel {
@@ -160,10 +187,15 @@ fn parsed_models() -> &'static ParsedModels {
         chandelier: parse_first_model("chandelier.vox", CHANDELIER_VOX),
         votive_stand: parse_first_model("votive_stand.vox", VOTIVE_STAND_VOX),
         charlemagne: parse_first_model("charlemagne_statue.vox", CHARLEMAGNE_STATUE_VOX),
+        pulpit: parse_first_model("lacordaire_pulpit.vox", LACORDAIRE_PULPIT_VOX),
+        crossing_altar: parse_first_model("touret_crossing_altar.vox", TOURET_CROSSING_ALTAR_VOX),
+        vierge_du_pilier: parse_first_model("vierge_du_pilier.vox", VIERGE_DU_PILIER_VOX),
+        st_denis: parse_first_model("st_denis_statue.vox", ST_DENIS_STATUE_VOX),
+        royal_statue: parse_first_model("royal_statue.vox", ROYAL_STATUE_VOX),
     })
 }
 
-/// Builds the canonical `.vox` palette map (`0 -> Slot::Skip`, `1..=15 -> rows.*`).
+/// Builds the canonical `.vox` palette map (`0 -> Slot::Skip`, `1..=19 -> rows.*`).
 pub fn vox_map(rows: &Rows) -> VoxMap {
     let mut map = VoxMap::new();
     map.set(0, Slot::Skip)
@@ -181,7 +213,11 @@ pub fn vox_map(rows: &Rows) -> VoxMap {
         .set(12, Slot::Material(rows.candle_flame))
         .set(13, Slot::Material(rows.velvet))
         .set(14, Slot::Material(rows.oak_timber))
-        .set(15, Slot::Material(rows.lead_batten));
+        .set(15, Slot::Material(rows.lead_batten))
+        .set(16, Slot::Material(rows.oak_plank))
+        .set(17, Slot::Material(rows.marble_black))
+        .set(18, Slot::Material(rows.polychrome_blue))
+        .set(19, Slot::Material(rows.iron));
     map
 }
 
@@ -209,6 +245,11 @@ fn build_library_uncached(rows: &Rows) -> Arc<PrefabLibrary> {
         chandelier: conv("chandelier", &m.chandelier),
         votive_stand: conv("votive_stand", &m.votive_stand),
         charlemagne: conv("charlemagne_statue", &m.charlemagne),
+        pulpit: conv("lacordaire_pulpit", &m.pulpit),
+        crossing_altar: conv("touret_crossing_altar", &m.crossing_altar),
+        vierge_du_pilier: conv("vierge_du_pilier", &m.vierge_du_pilier),
+        st_denis: conv("st_denis_statue", &m.st_denis),
+        royal_statue: conv("royal_statue", &m.royal_statue),
     })
 }
 
@@ -241,6 +282,9 @@ pub struct SculptureManifest {
     pub high_altar: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
     pub chandeliers: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
     pub votives: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub pulpit: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub crossing_altar: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+    pub pillar_statues: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
     pub charlemagne: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
 }
 
@@ -257,6 +301,9 @@ impl SculptureManifest {
                 + self.high_altar.len()
                 + self.chandeliers.len()
                 + self.votives.len()
+                + self.pulpit.len()
+                + self.crossing_altar.len()
+                + self.pillar_statues.len()
                 + self.charlemagne.len(),
         );
         out.extend(self.portal_tympana.iter().cloned());
@@ -268,6 +315,9 @@ impl SculptureManifest {
         out.extend(self.high_altar.iter().cloned());
         out.extend(self.chandeliers.iter().cloned());
         out.extend(self.votives.iter().cloned());
+        out.extend(self.pulpit.iter().cloned());
+        out.extend(self.crossing_altar.iter().cloned());
+        out.extend(self.pillar_statues.iter().cloned());
         out.extend(self.charlemagne.iter().cloned());
         out
     }
@@ -312,11 +362,7 @@ pub fn manifest(rows: &Rows) -> SculptureManifest {
     // 3. `16` verdigris-copper *fleche* apostles & evangelists along the 4 diagonal ridges.
     let fleche_apostles = crate::fleche::apostle_placements(&lib);
 
-    // 4. `14` *Galerie des Chimeres* statues perched on stepped foliate stone pedestals
-    // (`CHIMERA_PEDESTAL_TOP_Z = 954`, leaving the `x in [18, 82)` sky-bridge walkway open):
-    // `12` along the western balustrade overlooking the Parvis plus *Le Stryge* (`y = 106`)
-    // and its winged horned companion (`y = 125`) at the North Tower east gallery corner
-    // looking east past the Nave West Gable toward Viollet-le-Duc's *fleche* (Photo `04`).
+    // 4. `14` *Galerie des Chimeres* statues perched on stepped foliate stone pedestals.
     let mut chimeras: Vec<(Arc<Prefab>, VoxelCoord, Rot)> = CHIMERA_WEST_YS
         .into_iter()
         .enumerate()
@@ -347,11 +393,8 @@ pub fn manifest(rows: &Rows) -> SculptureManifest {
         rot_180(),
     ));
 
-    // 5. Liturgical furnishings (Cavaille-Coll organ, 10 choir stalls, high altar Pieta,
-    // 12 candlelit chandeliers, 6 sanctuary votive stands) + 6. Rochet's 1878 bronze
-    // Charlemagne equestrian monument on the South Parvis pedestal (`z = 58`).
-    let (organ, choir_stalls, high_altar, chandeliers, votives) =
-        crate::furnishings::furnishing_placements(&lib);
+    // 5. Liturgical furnishings + 6. Rochet's 1878 bronze Charlemagne equestrian monument.
+    let f = crate::furnishings::furnishing_placements(&lib);
     let charlemagne_sz = lib.charlemagne.size();
     let charlemagne = vec![(
         Arc::clone(&lib.charlemagne),
@@ -369,11 +412,14 @@ pub fn manifest(rows: &Rows) -> SculptureManifest {
         gallery_of_kings,
         fleche_apostles,
         chimeras,
-        organ,
-        choir_stalls,
-        high_altar,
-        chandeliers,
-        votives,
+        organ: f.organ,
+        choir_stalls: f.choir_stalls,
+        high_altar: f.high_altar,
+        chandeliers: f.chandeliers,
+        votives: f.votives,
+        pulpit: f.pulpit,
+        crossing_altar: f.crossing_altar,
+        pillar_statues: f.pillar_statues,
         charlemagne,
     }
 }

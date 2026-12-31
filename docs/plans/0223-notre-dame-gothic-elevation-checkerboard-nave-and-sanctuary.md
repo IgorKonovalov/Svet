@@ -93,13 +93,14 @@ pub fn nave_marble_floor_at(x: i32, tdy: i32, rows: &Rows) -> MaterialId {
 | phase | owner | state |
 |---|---|---|
 | 1: Open black-and-white marble checkerboard floor, engaged colonnettes, tribune `garde-corps` and gilded bosses | dev | done (`sanctuary.rs` + `tribunes.rs` split keeps all `src/*.rs <= 894 <= 950` lines; `236` rows) |
-| 2: Organ tribune loft, oak portal *tambours*, side-arcade chandeliers, Lacordaire pulpit and sanctuary | dev | not started |
+| 2: Organ tribune loft, oak portal *tambours*, side-arcade chandeliers, Lacordaire pulpit and sanctuary | dev | done (`19` `.vox` = `2.58 MiB < 5 MiB`, `0.45 MiB < 16 MiB` RAM; `walk.rs` + `determinism.rs` updated for per-phase green gate) |
 | 3: `5 cm` walkability, `Brick::Uniform` early-out and multi-thread determinism verification | dev | not started |
 | 4: Owner interior architectural check against Reference Photo `08` | human | not started |
 
 ### Notes
 
 - Phase 1 extracted `apps/notre-dame/src/sanctuary.rs` and `apps/notre-dame/src/tribunes.rs` (re-exported via `bays.rs` and `lib.rs`) so every `apps/notre-dame/src/*.rs` file stays `<= 894 <= 950` lines, and bumped the `234 -> 236` material-row ceiling and `1T == 4T` determinism pin in `tests/cpu/{sculptures,determinism}.rs` so `lane.sh phase` passes cleanly per phase.
+- Phase 2 placed the Organ Tribune Loft, portal *tambours*, stepped Crossing Sanctuary platform and 14th-century Choir Screen inside `sanctuary.rs` (re-exported by `bays.rs`), and updated `tests/cpu/{walk,determinism}.rs` in Phase 2 so `scripts/lane.sh phase` stays green before Phase 3's expanded walkability, early-out and path-clearance verification.
 
 ### Close triggers
 

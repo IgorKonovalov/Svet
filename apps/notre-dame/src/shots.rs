@@ -78,19 +78,22 @@ pub fn shot(name: &str) -> Option<Shot> {
             eye: [-2600, -2300, 1560],
             target: [1050, 80, 380],
         },
-        // Central 12 m Nave looking east toward the Crossing and bent Choir, framing
-        // monocylindrical piers, vaulted tribunes, clerestory tracery and 33 m sexpartite vaults.
+        // Central 12 m Nave looking east across the open chair-free black-and-white marble
+        // checkerboard floor toward the stepped Crossing Sanctuary + Touret altar, framing
+        // side-arcade chandeliers, Lacordaire pulpit, 3-shaft colonnettes, tribune garde-corps
+        // and 33 m sexpartite vaults with gilded bosses (Reference Photo 08).
         "nave" => Shot {
             name,
             eye: [360, 0, 44],
-            target: [1420, 8, 360],
+            target: [1420, 6, 260],
         },
-        // South Transept arm looking north across the four clustered Crossing piers up into
-        // the 33 m Crossing groin vault and the 12.9 m North Transept Rose Window.
+        // South Transept arm looking north across the stepped Crossing Sanctuary platform,
+        // Touret bronze altar, Vierge du Pilier & St. Denis up into the 33 m Crossing
+        // medallion boss and the 13.1 m North Transept Rose Window.
         "crossing" => Shot {
             name,
             eye: [1416, -260, 52],
-            target: [1416, 480, 460],
+            target: [1416, 480, 380],
         },
         // Walkable North vaulted Tribune Gallery overlooking the central Nave arcades,
         // opposite South Tribune, high clerestory lancets and sexpartite rib vaults.
@@ -134,12 +137,12 @@ pub fn shot(name: &str) -> Option<Shot> {
             eye: [1416, -180, 320],
             target: [1416, -518, 480],
         },
-        // Central Nave looking west-upward toward the monumental Cavaille-Coll Grand Organ
-        // pipe towers and the glowing 12.9 m West Rose Window framed directly above it.
+        // Central Nave looking west-upward toward the dark-oak portal tambour, vaulted
+        // Organ Tribune Loft, 5-tower Cavaille-Coll Grand Organ and 9.6 m West Rose Window.
         "organ" => Shot {
             name,
             eye: [480, 0, 120],
-            target: [80, 0, 340],
+            target: [80, 0, 310],
         },
         // Walkable 46 m Galerie des Chimeres sky-bridge framing the perched Stryx and
         // projecting gargoyles along the western balustrade overlooking the Parvis.
@@ -156,12 +159,13 @@ pub fn shot(name: &str) -> Option<Shot> {
             eye: [58, 120, 974],
             target: [340, 14, 892],
         },
-        // West Choir axis looking east down the carved oak Stalles du Choeur, hanging
-        // candlelit chandeliers, sanctuary votive racks, High Altar and marble Pieta.
+        // West Choir axis looking east down the open marble Choir floor, carved oak Stalles
+        // du Choeur, polychrome 14th-century Choir Screen, side-arcade chandeliers, kneeling
+        // Louis XIII & Louis XIV, High Altar, marble Pieta and gilded sanctuary cross.
         "choir" => Shot {
             name,
             eye: [1640, 12, 56],
-            target: [2160, 34, 64],
+            target: [2160, 34, 68],
         },
         _ => return None,
     })

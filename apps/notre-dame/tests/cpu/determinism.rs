@@ -124,7 +124,7 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
     );
     assert_eq!(
         (near_1, clip_1),
-        (0xe175_c352_8917_e491, 0x77fc_e940_2684_8e33),
+        (0x68a3_4663_4cba_49cd, 0x2a27_2bb8_8480_dea0),
         "pinned near/clip L1..3 hash drifted: near={near_1:#018x}, clip={clip_1:#018x}"
     );
 

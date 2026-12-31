@@ -68,28 +68,58 @@ fn walk_to_xy(
 #[test]
 fn five_cm_body_walks_from_parvis_through_all_three_west_portals_to_crossing() {
     let src = NotreDameSource::standalone(1);
-    // Compact `600`-chunk ground corridor (`x in [-128, 1472)`, `y in [-256, 256)`, `z in [-64, 128)`)
-    // covering the Parvis threshold steps, all three West Portals, Nave, Inner Aisles and Crossing.
+    // Compact ground corridor (`x in [-128, 1600)`, `y in [-384, 384)`, `z in [-64, 128)`)
+    // covering the Parvis steps, all three West Portal *tambours*, Nave, Aisles and the
+    // stepped `z = 0..18` Crossing Sanctuary platform.
     let world = World::generate(
-        ChunkExtent::new([-2, -4, -1], [23, 4, 2]),
+        ChunkExtent::new([-2, -6, -1], [25, 6, 2]),
         &src,
         &materials(),
     )
     .with_voxel_size(0.05);
 
     let ctrl = CharacterController::new(ControllerSettings::for_voxel_size(0.05));
+    let south_waypoints: &[[i32; 2]] = &[
+        [66, SOUTH_PORTAL_Y + 22],
+        [66, -276],
+        [136, -276],
+        [136, -194],
+        [1380, -194],
+        [1380, 0],
+    ];
+    let central_waypoints: &[[i32; 2]] = &[[66, 24], [66, 82], [140, 82], [180, 0], [1380, 0]];
+    let north_waypoints: &[[i32; 2]] = &[
+        [66, NORTH_PORTAL_Y - 24],
+        [66, 256],
+        [136, 256],
+        [136, 194],
+        [1380, 194],
+        [1380, 0],
+    ];
 
-    for (portal_name, py, leaf_y) in [
+    for (portal_name, py, leaf_y, waypoints) in [
         (
             "South Portal (St. Anne)",
             SOUTH_PORTAL_Y,
             SOUTH_PORTAL_Y + 22,
+            south_waypoints,
         ),
-        ("Central Portal (Last Judgment)", CENTRAL_PORTAL_Y, 24),
-        ("North Portal (Virgin)", NORTH_PORTAL_Y, NORTH_PORTAL_Y - 24),
+        (
+            "Central Portal (Last Judgment)",
+            CENTRAL_PORTAL_Y,
+            24,
+            central_waypoints,
+        ),
+        (
+            "North Portal (Virgin)",
+            NORTH_PORTAL_Y,
+            NORTH_PORTAL_Y - 24,
+            north_waypoints,
+        ),
     ] {
         // Central `y = py` holds the sculpted Gothic trumeau pier, while each flanking door leaf
-        // (`>= 44` voxels wide) walks unobstructed from the Parvis straight to the Crossing.
+        // (`>= 44` voxels wide) enters its dark-oak *tambour* vestibule and exits laterally into
+        // the open marble checkerboard Nave/Aisles up onto the `z = 18` Crossing Sanctuary.
         assert_ne!(
             src.material([22, py, 24]),
             svet_world::AIR,
@@ -106,36 +136,19 @@ fn five_cm_body_walks_from_parvis_through_all_three_west_portals_to_crossing() {
         );
         let mut state = CharacterState::new(Fixed3(start_foot));
 
-        // Walk due East up the Parvis threshold steps (`z = -6 -> 0`), through the splayed
-        // West Portal leaf (`x in 0..40`), down the Nave / Inner Aisle to `x = CROSSING_MID_X` (`1,416`).
-        walk_to_xy(
-            &world,
-            &ctrl,
-            &mut state,
-            [CROSSING_MID_X, leaf_y],
-            2000,
-            portal_name,
-        );
+        for &wp in waypoints {
+            walk_to_xy(&world, &ctrl, &mut state, wp, 2000, portal_name);
+        }
         assert_eq!(
-            state.foot.0[2], 0,
-            "{portal_name}: body did not climb Parvis steps onto z = 0 cathedral floor"
+            state.foot.0[2],
+            18 * FIXED_ONE,
+            "{portal_name}: body did not climb stepped Crossing Sanctuary platform onto z = 18"
         );
         assert!(
             state.grounded,
-            "{portal_name}: body not grounded at crossing arm"
+            "{portal_name}: body not grounded on Crossing Sanctuary"
         );
-
-        // Converge onto the exact liturgical center of the Crossing `(1416, 0, 0)`.
-        walk_to_xy(
-            &world,
-            &ctrl,
-            &mut state,
-            [CROSSING_MID_X, 0],
-            420,
-            portal_name,
-        );
-        assert_eq!(state.foot.0[2], 0);
-        assert!(state.grounded);
+        let _ = CROSSING_MID_X;
     }
 }
 
