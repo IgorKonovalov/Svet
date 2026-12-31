@@ -235,6 +235,67 @@ fn one_thread_and_four_thread_carpentry_roof_and_fleche_hashes_match_and_pin() {
     );
 }
 
+/// Plan 0223 Phase 3 Done-when:
+/// `1`-thread vs `4`-thread deterministic generation and canonical hash pin across the
+/// South-pier Lacordaire Pulpit + side-arcade chandeliers, stepped Crossing Sanctuary +
+/// Touret bronze altar + *Vierge du Pilier* / St. Denis, and 14th-century polychrome Choir
+/// Screen + kneeling Louis XIII & Louis XIV + High Altar *Pietà* & gilded cross.
+#[test]
+fn one_thread_and_four_thread_sanctuary_pulpit_and_choir_screen_hashes_match_and_pin() {
+    let src = NotreDameSource::standalone(1);
+    let table = materials();
+
+    let pulpit_ext = ChunkExtent::new([13, -3, -1], [15, 3, 3]);
+    let crossing_ext = ChunkExtent::new([20, -3, -1], [25, 3, 2]);
+    let choir_apse_ext = ChunkExtent::new([25, -2, -1], [35, 3, 3]);
+
+    let build = |threads: usize| -> (u64, u64, u64, u64) {
+        let w_pulpit =
+            World::generate_with_threads(pulpit_ext, &src, &table, threads).with_voxel_size(0.05);
+        let (pulpit_h, _) = hash_world_store_and_clips(&w_pulpit);
+
+        let w_cross =
+            World::generate_with_threads(crossing_ext, &src, &table, threads).with_voxel_size(0.05);
+        let (cross_h, _) = hash_world_store_and_clips(&w_cross);
+
+        let w_choir = World::generate_with_threads(choir_apse_ext, &src, &table, threads)
+            .with_voxel_size(0.05);
+        w_choir.generate_clip(
+            1,
+            ChunkExtent::new([10, -2, -1], [18, 2, 2]),
+            MipRule::AnySolid,
+            &src,
+            threads,
+        );
+        w_choir.generate_clip(
+            2,
+            ChunkExtent::new([5, -1, -1], [9, 1, 1]),
+            MipRule::AnySolid,
+            &src,
+            threads,
+        );
+        let (choir_h, choir_clip_h) = hash_world_store_and_clips(&w_choir);
+        (pulpit_h, cross_h, choir_h, choir_clip_h)
+    };
+
+    let h1 = build(1);
+    let h4 = build(4);
+    assert_eq!(
+        h1, h4,
+        "1-thread vs 4-thread pulpit/crossing/choir hash mismatch: 1T={h1:#x?}, 4T={h4:#x?}"
+    );
+    assert_eq!(
+        h1,
+        (
+            0xe9ea_7163_d5df_6f79,
+            0x9695_b75f_ceb2_9bf4,
+            0xa38f_5d31_7ec6_8b45,
+            0x6a08_5821_f0a5_aaf6,
+        ),
+        "pinned pulpit/crossing/choir hash drifted: {h1:#018x?}"
+    );
+}
+
 /// Plan 0201 Phase 3: `NotreDameSource` evaluates continuous Seine water
 /// (`SEINE_WATER_Z = -110`), quays and Left/Right Bank Parisian massing out to `+-42,000`
 /// `5 cm` voxels (`2.1 km`) across `column`, `chunk` and `coarse_chunk` (`1..=5`).

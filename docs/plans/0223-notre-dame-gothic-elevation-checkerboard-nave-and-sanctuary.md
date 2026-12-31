@@ -94,7 +94,7 @@ pub fn nave_marble_floor_at(x: i32, tdy: i32, rows: &Rows) -> MaterialId {
 |---|---|---|
 | 1: Open black-and-white marble checkerboard floor, engaged colonnettes, tribune `garde-corps` and gilded bosses | dev | done (`sanctuary.rs` + `tribunes.rs` split keeps all `src/*.rs <= 894 <= 950` lines; `236` rows) |
 | 2: Organ tribune loft, oak portal *tambours*, side-arcade chandeliers, Lacordaire pulpit and sanctuary | dev | done (`19` `.vox` = `2.58 MiB < 5 MiB`, `0.45 MiB < 16 MiB` RAM; `walk.rs` + `determinism.rs` updated for per-phase green gate) |
-| 3: `5 cm` walkability, `Brick::Uniform` early-out and multi-thread determinism verification | dev | not started |
+| 3: `5 cm` walkability, `Brick::Uniform` early-out and multi-thread determinism verification | dev | done (`87.07 % > 85.00 %` early-out; `14` Phase 2 chunks + `L1..L3` parity; `3,541`-frame `60 Hz` path sweep; `1T == 4T` pinned) |
 | 4: Owner interior architectural check against Reference Photo `08` | human | not started |
 
 ### Notes

@@ -339,3 +339,113 @@ fn parvis_point_zero_and_charlemagne_monument_preserve_walkability() {
     assert_eq!(ch_state.foot.0[2], i64::from(PARVIS_Z) * FIXED_ONE);
     assert!(ch_state.grounded);
 }
+
+/// Plan 0223 Phase 3 Done-when:
+/// Walks a `0.05 m` `CharacterController` from the Parvis through the Central Portal's south
+/// *tambour* arch onto the open chair-free marble checkerboard Nave, climbs the stepped
+/// Crossing Sanctuary platform (`z = 0 -> 6 -> 12 -> 18`), circumnavigates Jean Touret's
+/// bronze Crossing Altar on all four sides atop `z = 18`, descends the eastern sanctuary steps
+/// into the Choir (`z = 0`), and loops around the outside of the Crossing Sanctuary past both
+/// the SE-pier *Vierge du Pilier* and SW-pier St. Denis with `embedded == false` and `!overlaps`
+/// on every tick.
+#[test]
+fn five_cm_body_circumnavigates_crossing_sanctuary_touret_altar_and_choir_descent() {
+    let src = NotreDameSource::standalone(1);
+    let world = World::generate(
+        ChunkExtent::new([-2, -4, -1], [26, 4, 2]),
+        &src,
+        &materials(),
+    )
+    .with_voxel_size(0.05);
+
+    let ctrl = CharacterController::new(ControllerSettings::for_voxel_size(0.05));
+    let start_foot = [
+        -80 * FIXED_ONE + FIXED_ONE / 2,
+        -24 * FIXED_ONE + FIXED_ONE / 2,
+        i64::from(PARVIS_Z) * FIXED_ONE,
+    ];
+    assert!(!overlaps(&world, &ctrl.body(start_foot)));
+    let mut state = CharacterState::new(Fixed3(start_foot));
+
+    // 1. Parvis -> Central Portal south leaf -> south tambour doorway -> open checkerboard Nave:
+    for wp in [[66, -24], [66, -82], [140, -82], [180, 0], [1260, 0]] {
+        walk_to_xy(
+            &world,
+            &ctrl,
+            &mut state,
+            wp,
+            1600,
+            "nave south-tambour approach",
+        );
+    }
+    assert_eq!(
+        state.foot.0[2], 0,
+        "open checkerboard Nave must remain level at z = 0"
+    );
+    assert!(state.grounded);
+
+    // 2. Ascend 3 west marble steps onto Crossing Sanctuary (`z = 18`) and circumnavigate
+    // Jean Touret's bronze Crossing Altar (`x in [1436, 1468), y in [-28, 28)`):
+    for wp in [
+        [1380, 0],
+        [1380, -56],
+        [1500, -56],
+        [1500, 56],
+        [1380, 56],
+        [1380, 0],
+        [1380, -56],
+        [1500, -56],
+        [1500, 0],
+    ] {
+        walk_to_xy(
+            &world,
+            &ctrl,
+            &mut state,
+            wp,
+            600,
+            "Touret altar sanctuary circuit",
+        );
+        assert_eq!(
+            state.foot.0[2],
+            18 * FIXED_ONE,
+            "sanctuary top deck circuit dropped off z = 18 at {wp:?}"
+        );
+        assert!(state.grounded);
+    }
+
+    // 3. Descend 3 east marble steps into the Choir (`z = 0`), re-cross the Sanctuary to the
+    // south steps, and walk past both SE-pier Vierge du Pilier and SW-pier St. Denis:
+    walk_to_xy(
+        &world,
+        &ctrl,
+        &mut state,
+        [1585, 4],
+        300,
+        "east sanctuary descent to Choir",
+    );
+    assert_eq!(state.foot.0[2], 0);
+    assert!(state.grounded);
+
+    walk_to_xy(
+        &world,
+        &ctrl,
+        &mut state,
+        [1500, 4],
+        300,
+        "re-ascend east sanctuary steps",
+    );
+    assert_eq!(state.foot.0[2], 18 * FIXED_ONE);
+
+    for wp in [[1500, -194], [1250, -194], [1250, 0]] {
+        walk_to_xy(
+            &world,
+            &ctrl,
+            &mut state,
+            wp,
+            800,
+            "south sanctuary descent & pillar statues loop",
+        );
+        assert_eq!(state.foot.0[2], 0);
+        assert!(state.grounded);
+    }
+}

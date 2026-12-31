@@ -1297,3 +1297,67 @@ fn tribune_garde_corps_subcolumns_outer_glass_and_gilded_bosses() {
         assert_chunk_column_halo_parity(&src, coord);
     }
 }
+
+/// Plan 0223 Phase 3 Done-when:
+/// Audits `cathedral_z_bands_for_xy_box` soundness across every Phase 2 parametric CSG region
+/// (Biscornet portal jamb doors, South/Central/North dark-oak *tambours*, vaulted Organ Tribune
+/// Loft & Positif balustrade, 3-step marble Crossing Sanctuary platform, North/South polychrome
+/// *clôture du chœur* + Bay 14 wrought-iron sanctuary gate, and Nave/Choir/Chevet wrought-iron
+/// chapel grilles), proving `0` masked `chunk` / `column` / `halo` vs `src.material(p)`
+/// mismatches and intact `L1..L3` `coarse_chunk` evaluation.
+#[test]
+fn phase2_organ_loft_tambours_sanctuary_choir_screen_and_grilles_match_masked_chunk_column_halo() {
+    let src = NotreDameSource::standalone(1);
+
+    let phase2_chunks = [
+        ChunkCoord([0, 0, 0]), // Central Portal Biscornet jamb doors + west tambour entrance
+        ChunkCoord([1, 0, 1]), // Central Portal dark-oak tambour east baffle & lateral doors
+        ChunkCoord([1, -4, 0]), // South Portal (St. Anne) dark-oak tambour
+        ChunkCoord([1, 3, 1]), // North Portal (Virgin) dark-oak tambour
+        ChunkCoord([1, 0, 2]), // Vaulted limestone Organ Tribune Loft & Positif pipe parapet
+        ChunkCoord([1, -2, 2]), // South Organ Tribune Loft pier & vault springing
+        ChunkCoord([20, 0, 0]), // Crossing Sanctuary western 3-step marble ascent
+        ChunkCoord([22, -1, 0]), // Crossing Sanctuary top deck + Touret bronze altar
+        ChunkCoord([24, 0, 0]), // Crossing Sanctuary eastern 3-step Choir descent + Vierge du Pilier
+        ChunkCoord([25, 2, 0]), // North 14th-c polychrome Choir Screen reliefs
+        ChunkCoord([25, -3, 1]), // South 14th-c polychrome Choir Screen crocketed gables
+        ChunkCoord([32, 2, 0]), // Choir Bay 14 wrought-iron & gilt sanctuary gate
+        ChunkCoord([7, 5, 1]),  // North Nave chapel wrought-iron overdoor & side-lancet grilles
+        ChunkCoord([38, 0, 1]), // Axial Chevet chapel wrought-iron overdoor tympanum grille
+    ];
+    for coord in phase2_chunks {
+        assert_chunk_column_halo_parity(&src, coord);
+    }
+
+    // Verify coarse clip levels `1..=3` (`e = 2, 4, 8`) preserve solid Organ Tribune Loft,
+    // Crossing Sanctuary marble deck and Choir Screen masonry without calling `chunk()`.
+    let mut coarse = Chunk::uniform(AIR);
+    for level in 1..=3u8 {
+        let e = 1i32 << level;
+        let span = CHUNK_EDGE * e;
+        for probe in [
+            [96i32, 0, 168],
+            [1400, 0, 12],
+            [1720, centerline_y(1720) + 133, 48],
+        ] {
+            let cc = probe.map(|v| v.div_euclid(span));
+            let fill = src.coarse_chunk(ClipCoord::new(level, cc), MipRule::AnySolid, &mut coarse);
+            let cx = probe[0].div_euclid(e).rem_euclid(CHUNK_EDGE);
+            let cy = probe[1].div_euclid(e).rem_euclid(CHUNK_EDGE);
+            let cz = probe[2].div_euclid(e).rem_euclid(CHUNK_EDGE);
+            let mat = match fill {
+                ClipFill::Unsupported => panic!("coarse_chunk unsupported"),
+                ClipFill::Uniform(m) => m,
+                ClipFill::Cells => {
+                    let slot = brick_slot([cx / 8, cy / 8, cz / 8]);
+                    let vi = ((cx % 8) + 8 * (cy % 8) + 64 * (cz % 8)) as usize;
+                    coarse.brick(slot).get(vi)
+                }
+            };
+            assert_ne!(
+                mat, AIR,
+                "clip L{level} dropped Phase 2 masonry at {probe:?}"
+            );
+        }
+    }
+}

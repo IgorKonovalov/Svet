@@ -342,11 +342,13 @@ const RUINS_KEYS: &[Keyframe] = &[
 
 /// Pre-April-2019 `5 cm` Notre-Dame de Paris (`--source notre-dame`): from the Parvis
 /// looking up at the triple portals, Gallery of Kings, West Rose and unequal `69 m` West
-/// Towers; cut into the `12 m` Nave sweeping past the Cavaillé-Coll Organ, Crossing,
-/// `12.9 m` North and South Roses and candlelit Choir stalls; cut into *"La Forêt"* oak
-/// trusses along the inspection catwalk; cut outside to the `96 m` crossing *flèche* and
-/// copper apostles, sweeping past Square Jean-XXIII grown trees down to the Left Bank Quai
-/// (`Plan 0179 Phase 3`).
+/// Towers; cut into the `12 m` chair-free black-and-white marble checkerboard Nave ahead of
+/// the vaulted Organ Tribune Loft, sweeping past the `24` side-arcade chandeliers, Lacordaire
+/// pulpit, stepped Crossing Sanctuary & Touret altar, `13.1 m` North and South Roses,
+/// polychrome Choir Screen and candlelit Choir stalls; cut into *"La Forêt"* oak trusses
+/// along the inspection catwalk; cut outside to the `96 m` crossing *flèche* and copper
+/// apostles, sweeping past Square Jean-XXIII grown trees down to the Left Bank Quai
+/// (`Plan 0179 Phase 3`, `Plan 0223 Phase 3`).
 pub const NOTRE_DAME: CameraPath = CameraPath {
     name: "notre-dame",
     scene: Scene::NotreDame,
@@ -358,9 +360,9 @@ const NOTRE_DAME_KEYS: &[Keyframe] = &[
     key(0.0, [-1180.5, -420.5, 124.5], 16.0, 18.0),
     key(6.0, [-680.5, -180.5, 220.5], 12.0, 14.0),
     key(11.0, [-360.5, 0.5, 340.5], 0.0, 12.0),
-    // Leg 2: Nave -> Crossing -> North & South Roses -> candlelit Choir & High Altar Pieta.
-    cut(12.5, [280.5, 0.5, 68.5], 0.0, 14.0),
-    key(18.0, [740.5, 0.5, 84.5], 0.0, 16.0),
+    // Leg 2: Open checkerboard Nave -> Crossing Sanctuary -> Roses -> Choir & High Altar Pieta.
+    cut(12.5, [280.5, 0.5, 68.5], 0.0, 12.0),
+    key(18.0, [740.5, 0.5, 84.5], 0.0, 14.0),
     key(23.5, [1380.5, -40.5, 110.5], 82.0, 26.0),
     key(28.0, [1416.5, 80.5, 140.5], -90.0, 24.0),
     key(33.5, [1720.5, 12.5, 68.5], 4.0, 6.0),
