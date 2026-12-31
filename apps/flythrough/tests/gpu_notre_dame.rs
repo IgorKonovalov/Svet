@@ -17,6 +17,9 @@ use svet_render::{
 };
 use svet_world::{ChunkExtent, VoxelCoord, World, lod::MipRule};
 
+#[path = "gpu_notre_dame/optics.rs"]
+mod optics;
+
 /// Compact `160 x 90` render target so lavapipe renders all cathedral viewpoints `< 9 s`.
 const OUT_W: u32 = 160;
 const OUT_H: u32 = 90;
@@ -249,7 +252,8 @@ fn verify_forest_dormer_shafts(
         level_z: (notre_dame::SEINE_WATER_Z + 1) as f32,
         ..flythrough::hud::Media::default()
     };
-    frame.set_sky(Some(media.on(clock.sky(notre_dame::PARVIS_Z as f32))));
+    let afternoon_sky = media.on(clock.sky(notre_dame::PARVIS_Z as f32));
+    frame.set_sky(Some(afternoon_sky));
     frame.set_dt(1.0 / 60.0);
 
     support::bake_around(&mut gpu, frame, &world, forest.eye, 0, 8);
@@ -355,7 +359,8 @@ fn verify_west_towers_settled_bake_headroom(
         level_z: (notre_dame::SEINE_WATER_Z + 1) as f32,
         ..flythrough::hud::Media::default()
     };
-    frame.set_sky(Some(media.on(clock.sky(notre_dame::PARVIS_Z as f32))));
+    let afternoon_sky = media.on(clock.sky(notre_dame::PARVIS_Z as f32));
+    frame.set_sky(Some(afternoon_sky));
     frame.set_dt(1.0 / 60.0);
 
     let bake_cfg = BakeSettings {
@@ -480,6 +485,8 @@ fn verify_west_towers_settled_bake_headroom(
         black_stone_hits, 0,
         "settled west-towers view had {black_stone_hits}/{outer_stone_hits} pitch-black unlit stone tower pixels (mean_luma={mean_stone_luma:.1})"
     );
+    drop(gpu);
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
 }
 
 /// Phase 1 (`Plan 0179`, `ADR-0131`): verifies noon south sun through `south-rose` projects
@@ -946,7 +953,8 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
         level_z: (notre_dame::SEINE_WATER_Z + 1) as f32,
         ..flythrough::hud::Media::default()
     };
-    frame.set_sky(Some(media.on(clock.sky(notre_dame::PARVIS_Z as f32))));
+    let afternoon_sky = media.on(clock.sky(notre_dame::PARVIS_Z as f32));
+    frame.set_sky(Some(afternoon_sky));
     frame.set_dt(1.0 / 60.0);
 
     let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
@@ -966,8 +974,17 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
         "parvis shot failed to render sunlit West Front masonry (luma={parvis_luma:.1}, stone_px={parvis_warm_stone})"
     );
 
+    optics::verify_west_glass_optics_and_gallery_debanding(
+        &device, &queue, &mut frame, &mut gpu, &world, &s,
+    );
+
     // 2. Render `nave` interior: verify bright daylight entering open bar-tracery apertures
     // AND illuminated interior limestone masonry under the sealed `33 m` vault roof.
+    frame.set_lights(&flythrough::notre_dame::interior_lights(
+        afternoon_sky.sun.direction[2],
+    ));
+    frame.reset_history();
+    frame.reset_exposure();
     support::bake_around(&mut gpu, &mut frame, &world, nave.eye, 0, 8);
 
     let nave_clerestory_cam =
@@ -1012,7 +1029,9 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     );
 
     // 3. Render `--shot forest` inside the lead-roofed attic under slant afternoon sun.
+    frame.set_lights(&[]);
     drop(gpu);
     drop(world);
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
     verify_forest_dormer_shafts(&device, &queue, &mut frame, &s, &source);
 }

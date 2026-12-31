@@ -1,6 +1,6 @@
 # 0224: Notre-Dame glass optics, day bounce and uplights
 
-> **Status:** approved 2026-12-30
+> **Status:** in-progress
 > **Created:** 2026-12-30
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0023, ADR-0046, ADR-0070, ADR-0121, ADR-0131, ADR-0132, ADR-0136
@@ -100,13 +100,15 @@ pub fn architectural_emission_scales(sun_z: f32) -> (f32, f32) {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Dielectric exterior stained-glass reflectance and roofed `store_sky_fallback` de-banding | dev | not started |
+| 1: Dielectric exterior stained-glass reflectance and roofed `store_sky_fallback` de-banding | dev | done (logged `shade.wgsl::shade_store_face` summary-sky reflection gate + `gpu_notre_dame/optics.rs` submodule split) |
 | 2: Metric `5 cm` `ProbeVolume` reach and pale-blonde daytime nave & `33 m` vault bounce | dev | not started |
 | 3: Shielded `2050 K` pier-capital & tribune-sill uplights and dusk-scaled Parisian exterior floodlights | dev | not started |
 | 4: Owner day, golden-hour and `2050 K` evening window across Reference Photos `01`–`08` | human | not started |
 | 5: Refresh `notre-dame.webp` & `notre-dame-nave.webp`, bless goldens and log RTX NFR standings | dev | not started |
 
 ### Notes
+
+- **Phase 1 same-crate sub-bug & file-size split (`shade.wgsl`, `gpu_notre_dame/optics.rs`):** Mirror-symmetric testing across pier seam `x = 576` (`[8, 2, 6]` vs `[9, 2, 6]`) exposed the specular counterpart of the `64`-voxel gallery band in `crates/svet-render/src/shaders/shade.wgsl::shade_store_face` (`1.440x` step contrast when `shade_env_radiance` fell back from `loc.cell` to `loc.summary` on upward reflection rays inside roofed gallery chunks touching the `z = 428` exterior roof terrace); gating `from_summary` sky fallback on the existing `open_col = above_column(q_env)` tap (`0` added `above_column` loops, call-graph peak `199 <= 200`) dropped the `x = 576` seam contrast from `1.440x` to `1.090x < 1.15x` on lavapipe. Split Phase 1–3 Notre-Dame optical test helpers into `apps/flythrough/tests/gpu_notre_dame/optics.rs` so `gpu_notre_dame.rs` stays `< 1,200` lines.
 
 ### Close triggers
 

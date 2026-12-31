@@ -372,23 +372,38 @@ fn store_summary_sky(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
 // queued for the chunk (its summary not SKY_STALE); else, where the face holds the no-record value
 // (`no_record_holds`: the face in the open or where no sky ray is drawn,
 // `drawn` false, mirror.wgsl's `sky_ray_drawn`) that value (`no_record_value`) where the chunk's
-// summary is not stale; 0 in
-// y for none (the light pass casts the sky ray), and under the `black` and `parent` modes.
-// shade.wgsl's `sky_chained` is the same test.
+// summary is not stale; 0 in y for none (the light pass casts the sky ray), and under the
+// `black` and `parent` modes. Roofed enclosed interior faces (`!above_column`, Plan 0224 Phase 1)
+// clamp fallback sky visibility to 0 while keeping y = 1 (`shade.wgsl::sky_chained` parity) so
+// exterior roof summaries never band unbaked or summary-only interior gallery walls.
 fn store_sky_fallback(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, n: vec3<f32>, drawn: bool) -> vec2<f32> {
     let mode = store_mode();
     if (mode == 0u || mode == MISSING_PARENT) {
         return vec2<f32>(0.0);
     }
     let c = v >> vec3<u32>(6u);
-    let own = store_summary_sky(head, c, face);
-    if (own.y > 0.0) {
-        return own;
+    var out = store_summary_sky(head, c, face);
+    if (out.y == 0.0 && no_record_holds(p, n, drawn) && !summary_stale(head, c)) {
+        out = vec2<f32>(no_record_value(head, c, face, p, n).x, 1.0);
     }
-    if (no_record_holds(p, n, drawn) && !summary_stale(head, c)) {
-        return vec2<f32>(no_record_value(head, c, face, p, n).x, 1.0);
+    if (out.y > 0.0 && out.x > 0.0) {
+        let q = p + n * (f32(COLUMN_CELL) + 0.5);
+        if (!above_column(q)) {
+            var enclosed = false;
+            if (n.z >= 0.5) {
+                enclosed = !above_column(q + vec3<f32>(48.0, 0.0, 0.0))
+                    && !above_column(q - vec3<f32>(48.0, 0.0, 0.0))
+                    && !above_column(q + vec3<f32>(0.0, 48.0, 0.0))
+                    && !above_column(q - vec3<f32>(0.0, 48.0, 0.0));
+            } else {
+                enclosed = !above_column(q + n * 16.0);
+            }
+            if (enclosed) {
+                out.x = 0.0;
+            }
+        }
     }
-    return own;
+    return out;
 }
 
 // `sky_open_irradiance_in` and `sky_open_by_normal_in` (sky.wgsl) over this pass's `sky_e`.

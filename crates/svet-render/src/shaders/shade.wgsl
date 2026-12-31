@@ -161,15 +161,22 @@ fn store_cardinal(axis: i32, n: vec3<f32>, fallback_nf: vec3<f32>) -> StoreAxis 
     return StoreAxis(ax, nf);
 }
 
-fn shade_store_face(loc: StoreLoc, face: u32, want_sky: bool) -> ShadeStoreFace {
+fn shade_store_face(
+    loc: StoreLoc,
+    face: u32,
+    want_sky: bool,
+    allow_summary_sky: bool,
+) -> ShadeStoreFace {
     if (face >= 6u || loc.block == 0u) {
         return ShadeStoreFace(vec3<f32>(0.0), 0.0, vec3<f32>(1.0), false, false);
     }
     var rec = 0u;
+    var from_summary = false;
     if (loc.cell != 0u && ((light_store[loc.cell + 6u] >> (16u + face)) & 1u) != 0u) {
         rec = loc.cell;
     } else if (((light_store[loc.summary + 6u] >> (16u + face)) & 1u) != 0u) {
         rec = loc.summary;
+        from_summary = true;
     }
     if (rec == 0u) {
         return ShadeStoreFace(vec3<f32>(0.0), 0.0, vec3<f32>(1.0), false, false);
@@ -177,7 +184,12 @@ fn shade_store_face(loc: StoreLoc, face: u32, want_sky: bool) -> ShadeStoreFace 
     let tail = light_store[rec + 6u];
     var em = t9e5_unpack(light_store[rec + face]);
     let vis_w = light_store[rec + VIS_WORD + 1u];
-    let has_sky = want_sky && (vis_w & VIS_BAKED) != 0u && (vis_w & SKY_STALE) == 0u;
+    // Roofed enclosed interior hits (`!allow_summary_sky`, Plan 0224 Phase 1) suppress
+    // `loc.summary` sky fallback so exterior roof summaries never band enclosed gallery walls.
+    let has_sky = want_sky
+        && (!from_summary || allow_summary_sky)
+        && (vis_w & VIS_BAKED) != 0u
+        && (vis_w & SKY_STALE) == 0u;
     var sb = 0.0;
     var sky_tint = vec3<f32>(1.0);
     if (has_sky) {
@@ -226,8 +238,10 @@ fn shade_env_radiance(
     roughness: f32,
 ) -> vec3<f32> {
     let has_sky = sky_on();
+    let q_env = rec.p + ns * (f32(COLUMN_CELL) + 0.5);
+    let open_col = has_sky && above_column(q_env);
     let loc = shade_store_locate(sv);
-    let own = shade_store_face(loc, sf, has_sky);
+    let own = shade_store_face(loc, sf, has_sky, open_col);
     var em_sum = vec3<f32>(0.0);
     var em_w = 0.0;
     var sky_sum = 0.0;
@@ -241,7 +255,7 @@ fn shade_env_radiance(
         let f = 2u * a + select(0u, 1u, r_dir[a] > 0.0);
         var tap = own;
         if (f != sf) {
-            tap = shade_store_face(loc, f, has_sky);
+            tap = shade_store_face(loc, f, has_sky, open_col);
         }
         if (tap.valid) {
             em_sum += tap.emissive * wa;
@@ -271,7 +285,7 @@ fn shade_env_radiance(
             sky_vis = own.sky_vis;
             sky_tint = own.sky_tint;
         } else {
-            let open = n.z > -0.5 && above_column(rec.p + ns * (f32(COLUMN_CELL) + 0.5));
+            let open = n.z > -0.5 && open_col;
             sky_vis = select(0.0, clamp(0.5 * (1.0 + n.z), 0.0, 1.0), open);
         }
         if (sky_vis > 0.0) {
@@ -348,7 +362,9 @@ fn shade_glossy_hit(p_r: vec3<f32>, n_r: vec3<f32>, axis_r: i32, mat_r: u32) -> 
     let sa_r = store_cardinal(axis_r, n_r, n_r);
     let v_r = store_voxel(p_r, sa_r.nf);
     let f_r = store_face(sa_r.axis, sa_r.nf);
-    let st = shade_store_face(shade_store_locate(v_r), f_r, has_sky);
+    let q_r = p_r + n_r * (f32(COLUMN_CELL) + 0.5);
+    let open_r = has_sky && above_column(q_r);
+    let st = shade_store_face(shade_store_locate(v_r), f_r, has_sky, open_r);
     if (st.valid) {
         e_tot += st.emissive;
         sky_vis = st.sky_vis;
@@ -357,7 +373,7 @@ fn shade_glossy_hit(p_r: vec3<f32>, n_r: vec3<f32>, axis_r: i32, mat_r: u32) -> 
     }
     if (has_sky) {
         if (!got_sky) {
-            let open = n_r.z > -0.5 && above_column(p_r + n_r * (f32(COLUMN_CELL) + 0.5));
+            let open = n_r.z > -0.5 && open_r;
             sky_vis = select(0.0, select(0.5, 1.0, n_r.z > 0.5), open);
         }
         e_tot += sky_vis * sky_tint * sky_open_by_normal_in(sky_e, n_r);

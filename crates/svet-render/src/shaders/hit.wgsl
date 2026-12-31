@@ -267,17 +267,18 @@ fn glass_reflected(
             }
         }
     }
-    let spec = r * (e_local + e_sky + 0.35 * e_sun_front) * (1.0 / PI);
+    let spec = r * (e_local + e_sky + 0.06 * e_sun_front) * (1.0 / PI);
     let m_albedo = materials[m * 4u].xyz;
     let m_opacity = clamp(materials[m * 4u + 2u].z, 0.0, 1.0);
-    // Diffuse/backscatter pigment reflectance on stained-glass faces (ADR-0121, Plan 0179 Phase 5):
-    // local interior candlelight (`e_local`) plus exterior sky/sun irradiance (`e_sky + e_sun_front`)
-    // so weathered pot-metal stained glass displays its jewel pigment tones and came patterns from
-    // sunlit/skylit exteriors against dark cathedral interiors while staying dark at midnight.
+    // Physical dielectric weathered-glass front scatter (ADR-0121, Plan 0224 Phase 1):
+    // interior local candlelight (`e_local`) scatters warmly through rough antique panes,
+    // while exterior sky and sun front scatter stay at a faint ~2 % dust patina so sunlit
+    // exterior stained glass over a dark interior reads dark charcoal-slate behind crisp lead
+    // cames and stone tracery.
     let scatter = (1.0 - r) * m_albedo * (
         (0.28 * m_opacity) * e_local
-            + (0.20 + 0.34 * m_opacity) * e_sky
-            + (0.12 + 0.20 * m_opacity) * e_sun_front
+            + (0.012 + 0.020 * m_opacity) * e_sky
+            + (0.006 + 0.010 * m_opacity) * e_sun_front
     ) * (1.0 / PI);
     // Backlit cathedral-glass forward sun scatter (Plan 0155 Phase 4b): when looking from inside
     // out through sunlit stained glass (`above_column` open on the far side of the pane and sun
