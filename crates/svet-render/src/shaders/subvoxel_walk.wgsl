@@ -381,7 +381,7 @@ struct SvRawHit {
     grass_mat: u32,
     leaf_mat: u32,
     vine_mat: u32,
-    exact_leaf_mat: u32,
+    has_leaf: bool,
     vine_is_willow: bool,
     src_payload: u32,
     src_b: vec3<i32>,
@@ -403,7 +403,7 @@ fn svw_march_brick(
     enter_axis: i32,
 ) -> SvRawHit {
     var miss = SvRawHit(
-        false, BIG, -1, 0u, 0u, 0.0, 0u, 0u, 0u, 0u, false,
+        false, BIG, -1, 0u, 0u, 0.0, 0u, 0u, 0u, false, false,
         0u, vec3<i32>(0), vec3<u32>(0u), vec3<i32>(0),
     );
     let slot_words = subvoxel.pool_info.x;
@@ -607,16 +607,7 @@ fn svw_march_brick(
                 if (val != 0u) {
                     let dist_m = t_f * params.voxel_size;
                     let tag = svw_read_col_tag(src_payload, src_c.x, src_c.y);
-                    var kind = svw_cell_kind(brick_meta, nibble, h_vox, tag);
-                    let hit_vox = src_b * 8 + vec3<i32>(src_c >> vec3<u32>(2u));
-                    let hit_sub = vec3<i32>(src_c & vec3<u32>(3u));
-                    var exact_leaf_mat = 0u;
-                    if (kind == 0u && (brick_meta & 2u) != 0u && tag <= 1u) {
-                        exact_leaf_mat = svw_host_leaf_mat(hit_vox, hit_sub);
-                        if (exact_leaf_mat != 0u) {
-                            kind = 1u;
-                        }
-                    }
+                    let kind = svw_cell_kind(brick_meta, nibble, h_vox, tag);
                     var keep = false;
                     if (kind == 0u) {
                         if (dist_m < subvoxel.cam_radius.w) {
@@ -670,7 +661,7 @@ fn svw_march_brick(
                         );
                         return SvRawHit(
                             true, t_f, f_axis, kind, tag, h_vox,
-                            grass_mat, leaf_mat, vine_mat, exact_leaf_mat, vine_is_willow,
+                            grass_mat, leaf_mat, vine_mat, has_leaf, vine_is_willow,
                             src_payload, src_b, src_c, grass_host_vox,
                         );
                     }
@@ -737,7 +728,7 @@ fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
     var t_b = t0;
 
     var raw = SvRawHit(
-        false, BIG, -1, 0u, 0u, 0.0, 0u, 0u, 0u, 0u, false,
+        false, BIG, -1, 0u, 0u, 0.0, 0u, 0u, 0u, false, false,
         0u, vec3<i32>(0), vec3<u32>(0u), vec3<i32>(0),
     );
     for (var step = 0; step < 128; step++) {
@@ -766,22 +757,26 @@ fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
     if (!raw.found) {
         return miss;
     }
+    var kind = raw.kind;
+    var exact_leaf = 0u;
+    if (kind == 1u || (kind == 0u && raw.has_leaf && raw.tag <= 1u)) {
+        let hit_vox = raw.src_b * 8 + vec3<i32>(raw.src_c >> vec3<u32>(2u));
+        let hit_sub = vec3<i32>(raw.src_c & vec3<u32>(3u));
+        exact_leaf = svw_host_leaf_mat(hit_vox, hit_sub);
+        if (kind == 0u && exact_leaf != 0u) {
+            kind = 1u;
+        }
+    }
     let p_hit = o + d * raw.t;
     let n_hit = svw_face_normal(d, raw.axis);
-    if (raw.kind == 0u) {
+    if (kind == 0u) {
         let out_var = svw_grass_variant(raw.src_payload, raw.src_b, raw.src_c, raw.h_vox);
         return SvHit(true, raw.t, p_hit, n_hit, raw.grass_mat, out_var, raw.grass_host_vox, 2);
     }
     let host_vox = subvoxel_host_voxel(p_hit);
     let is_tip = (raw.tag & 1u) != 0u;
-    if (raw.kind == 1u) {
+    if (kind == 1u) {
         let out_var = select(12u, 13u, is_tip);
-        var exact_leaf = raw.exact_leaf_mat;
-        if (exact_leaf == 0u) {
-            let hit_vox = raw.src_b * 8 + vec3<i32>(raw.src_c >> vec3<u32>(2u));
-            let hit_sub = vec3<i32>(raw.src_c & vec3<u32>(3u));
-            exact_leaf = svw_host_leaf_mat(hit_vox, hit_sub);
-        }
         let fallback_mat = select(raw.leaf_mat, raw.grass_mat, raw.leaf_mat == 0u || raw.leaf_mat == 0xFFFFu);
         let out_mat = select(exact_leaf, fallback_mat, exact_leaf == 0u);
         return SvHit(true, raw.t, p_hit, n_hit, out_mat, out_var, host_vox, raw.axis);
