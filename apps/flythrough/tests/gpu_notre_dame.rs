@@ -880,6 +880,14 @@ fn notre_dame_render_settings() -> svet_render::RenderSettings {
         s.build.residency.r_lod, 34,
         "notre-dame default r_lod must be 34"
     );
+    assert_eq!(
+        s.probe_spacing, 32,
+        "notre-dame default probe_spacing must be 32 (1.60 m at 5 cm)"
+    );
+    assert_eq!(
+        s.lighting.lamp_reach, 480.0,
+        "notre-dame default lamp_reach must be 480.0 (24.0 m at 5 cm)"
+    );
     let Exposure::Auto(auto) = s.lighting.exposure else {
         panic!("notre-dame starts under auto exposure");
     };
@@ -1034,4 +1042,15 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     drop(world);
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
     verify_forest_dormer_shafts(&device, &queue, &mut frame, &s, &source);
+}
+
+/// Plan 0224 Phase 2 Done-when: at `--time 14:00` (`--shot nave`, headlamp off), settled `33 m`
+/// sexpartite vault web pixels (`z > 560`) render warm creamy-blonde limestone
+/// (`mean_luma >= 0.28 * lower_pier_mean_luma` and `mean_luma > 28.0 / 255.0`), `0`
+/// `interior_lights` sit inside solid voxels, and `--source notre-dame` defaults report
+/// `probe_spacing == 32` and `lamp_reach == 480.0` without affecting `10 cm` scenes.
+#[test]
+fn daytime_14_00_nave_illuminates_pale_blonde_33m_sexpartite_vaults() {
+    let s = notre_dame_render_settings();
+    optics::verify_daytime_14_00_nave_vault_bounce(&s);
 }

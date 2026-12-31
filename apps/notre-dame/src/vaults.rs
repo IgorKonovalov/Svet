@@ -265,6 +265,9 @@ pub fn upper_vessel_and_vaults_at(
                     BossSurface::Gilt => return Some(rows.gilt),
                     BossSurface::PolychromeBlue => return Some(rows.polychrome_blue),
                     BossSurface::None if on_rib => return Some(rows.trim),
+                    BossSurface::None if pad == 0 && web_z < VAULT_CROWN_Z => {
+                        return Some(rows.ashlar_pale);
+                    }
                     BossSurface::None => {}
                 }
             }

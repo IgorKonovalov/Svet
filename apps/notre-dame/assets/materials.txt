@@ -2,10 +2,10 @@
 # in the .rig line grammar. `notre_dame::Rows` binds rows by name so a host scene can append
 # them after its own base rows without index collisions.
 
-# Warm creamy-golden Lutetian limestone ashlar (pierre de Lutece) for main walls, piers,
-# vault webs and Parisian bank facades.
+# Warm creamy-blonde Lutetian limestone ashlar (pierre de Lutece) for main walls, piers,
+# vault webs and Parisian bank facades (Plan 0224 Phase 2).
 material nd-ashlar
-  albedo 0.72 0.66 0.54
+  albedo 0.76 0.71 0.59
   roughness 0.72
   hardness 600
   density 2450
@@ -17,7 +17,7 @@ material nd-ashlar
 # Finer pale-dressed Lutetian stone for vault ribs, capitals, bar tracery, portal splays,
 # arcade moldings, pinnacles and facade cornices.
 material nd-trim
-  albedo 0.80 0.75 0.64
+  albedo 0.83 0.78 0.67
   roughness 0.64
   hardness 650
   density 2500
@@ -1245,9 +1245,9 @@ material nd-ashlar-warm
   compressive_strength 2600
   tensile_strength 190
 
-# Pale creamy-blonde Lutetian limestone ashlar course block variant (Plan 0222 Phase 1).
+# Pale creamy-blonde Lutetian limestone ashlar course block variant (Plan 0222 Phase 1, Plan 0224 Phase 2).
 material nd-ashlar-pale
-  albedo 0.78 0.73 0.61
+  albedo 0.82 0.77 0.65
   roughness 0.68
   hardness 610
   density 2460

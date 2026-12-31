@@ -74,10 +74,16 @@ pub fn pier_column_at(
         }
         return None;
     }
-    // Smooth circular Lutetian limestone drum (`z in 22..152`).
+    // Smooth circular Lutetian limestone drum (`z in 22..152`), dressed in pale creamy-blonde
+    // pierre de Lutece on its exposed cylindrical skin while keeping buried core `rows.ashlar`.
     if z < 152 {
         let r = r_shaft_two + p2;
-        if dx * dx + dy * dy <= r * r {
+        let d2 = dx * dx + dy * dy;
+        if d2 <= r * r {
+            let core_r = (r_shaft_two - 3).max(1);
+            if pad == 0 && d2 > core_r * core_r {
+                return Some(rows.ashlar_pale);
+            }
             return Some(rows.ashlar);
         }
         return None;

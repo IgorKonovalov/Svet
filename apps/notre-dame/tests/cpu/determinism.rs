@@ -124,7 +124,7 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
     );
     assert_eq!(
         (near_1, clip_1),
-        (0x68a3_4663_4cba_49cd, 0x2a27_2bb8_8480_dea0),
+        (0xdcb5_a37a_e547_77fd, 0x2a27_2bb8_8480_dea0),
         "pinned near/clip L1..3 hash drifted: near={near_1:#018x}, clip={clip_1:#018x}"
     );
 
@@ -227,7 +227,7 @@ fn one_thread_and_four_thread_carpentry_roof_and_fleche_hashes_match_and_pin() {
     assert_eq!(
         (attic_1, fl_near_1, fl_clip_1),
         (
-            0x29e6_b016_2ee9_4350,
+            0xd084_a4d0_d636_0258,
             0xb41d_6742_e5e7_9b82,
             0xb6b4_b3ab_1b2b_11a4
         ),
@@ -287,9 +287,9 @@ fn one_thread_and_four_thread_sanctuary_pulpit_and_choir_screen_hashes_match_and
     assert_eq!(
         h1,
         (
-            0xe9ea_7163_d5df_6f79,
+            0xcc46_d7b4_f75d_348b,
             0x9695_b75f_ceb2_9bf4,
-            0xa38f_5d31_7ec6_8b45,
+            0x0fa8_ef0b_575a_97a5,
             0x6a08_5821_f0a5_aaf6,
         ),
         "pinned pulpit/crossing/choir hash drifted: {h1:#018x?}"

@@ -278,3 +278,247 @@ pub(super) fn verify_west_glass_optics_and_gallery_debanding(
         .light_mut()
         .set_light_hooks(svet_render::settings::LightHooks::default());
 }
+
+fn verify_metric_probe_reach_and_air_lights(source: &notre_dame::NotreDameSource) {
+    for argv in [
+        &[][..],
+        &["--source", "outdoor"][..],
+        &["--source", "ruins"][..],
+    ] {
+        let ten_cm = flythrough::cli::parse_args_from(argv.iter().copied().map(String::from))
+            .expect("10 cm args parse")
+            .render_settings();
+        assert_eq!(
+            (ten_cm.probe_spacing, ten_cm.lighting.lamp_reach),
+            (16, 64.0),
+            "10 cm scene {argv:?} probe_spacing/lamp_reach drifted"
+        );
+    }
+    let override_nd = flythrough::cli::parse_args_from(
+        ["--source", "notre-dame", "--probe-spacing", "20"].map(String::from),
+    )
+    .expect("override args parse")
+    .render_settings();
+    assert_eq!(override_nd.probe_spacing, 20);
+    assert_eq!(override_nd.lighting.lamp_reach, 480.0);
+
+    for (i, l) in flythrough::notre_dame::interior_lights(0.75)
+        .iter()
+        .enumerate()
+    {
+        let v = l.pos.map(|c| c.floor() as i32);
+        assert_eq!(
+            source.material(v),
+            svet_world::AIR,
+            "interior_lights[{i}] at {v:?} sits inside solid voxel"
+        );
+    }
+}
+
+/// Wraps [`notre_dame::NotreDameSource`] for a bounded `[cx_lo..cx_hi)` Nave chunk slice by
+/// capping the eastern slice cut (`x in [x_cap - 8, x_cap)`) with interior limestone so
+/// `--shot nave`'s center-weighted `AutoExposure` meters the enclosed cathedral interior
+/// (standing in for the eastern Choir/Apse beyond `cx_hi`) instead of an open slice sky hole.
+struct CappedNaveSlice<'a> {
+    inner: &'a notre_dame::NotreDameSource,
+    x_cap: i32,
+}
+
+impl svet_world::WorldSource for CappedNaveSlice<'_> {
+    fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
+        if coord.0[2] == -1 {
+            *out = svet_world::layout::Chunk::uniform(self.inner.rows.marble);
+            return;
+        }
+        self.inner.chunk(coord, out);
+        let base = coord.min_voxel().0;
+        // Trim invisible exterior flying buttresses (`|y| >= 152`) outside the `|y| = 144`
+        // clerestory walls so interior `bake_until` bakes only the cathedral vessel (`< 8 s`).
+        if coord.0[1] == -3 {
+            for bz in 0..8 {
+                for bx in 0..8 {
+                    for by in 0..5 {
+                        out.set_brick(
+                            svet_world::layout::brick_slot([bx, by, bz]),
+                            svet_world::layout::Brick::Uniform(svet_world::AIR),
+                        );
+                    }
+                }
+            }
+        } else if coord.0[1] == 2 {
+            for bz in 0..8 {
+                for bx in 0..8 {
+                    for by in 3..8 {
+                        out.set_brick(
+                            svet_world::layout::brick_slot([bx, by, bz]),
+                            svet_world::layout::Brick::Uniform(svet_world::AIR),
+                        );
+                    }
+                }
+            }
+        }
+        if base[0] + 64 != self.x_cap {
+            return;
+        }
+        if !(-192..192).contains(&base[1]) || !(0..704).contains(&base[2]) {
+            return;
+        }
+        let ashlar = self.inner.rows.ashlar;
+        for bz in 0..8 {
+            if base[2] + bz * 8 >= 668 {
+                continue;
+            }
+            for by in 0..8 {
+                out.set_brick(
+                    svet_world::layout::brick_slot([7, by, bz]),
+                    svet_world::layout::Brick::Uniform(ashlar),
+                );
+            }
+        }
+    }
+}
+
+/// Plan 0224 Phase 2 Done-when: `--time 14:00` (`--shot nave`, headlamp off) settled `33 m`
+/// sexpartite vault web luminance (`z > 560`) vs lower nave pier luminance (`z in 24..200`).
+pub(super) fn verify_daytime_14_00_nave_vault_bounce(s: &svet_render::RenderSettings) {
+    let source = notre_dame::NotreDameSource::standalone(1);
+    verify_metric_probe_reach_and_air_lights(&source);
+    assert!(!s.lighting.lamp, "notre-dame headlamp must default off");
+
+    let nave_ext = ChunkExtent::new([5, -3, -1], [16, 3, 11]);
+    let capped = CappedNaveSlice {
+        inner: &source,
+        x_cap: 16 * 64,
+    };
+    let table = notre_dame::materials();
+    let world = World::generate_with_threads(nave_ext, &capped, &table, 12)
+        .with_voxel_size(notre_dame::VOXELS_PER_METER as f32 / 400.0);
+    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
+    let Some((device, queue)) = super::software_device(pool) else {
+        return;
+    };
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        svet_render::GpuWorldConfig {
+            budget_bytes: pool.max(64 << 20),
+            ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(nave_ext))
+        },
+    );
+    let nave = source.shot("nave").expect("nave shot exists");
+    gpu.set_focus(svet_world::VoxelCoord(nave.eye));
+    super::sync_world(&mut gpu, &world, "nave-14-00");
+
+    let internal = s.scale.internal([OUT_W, OUT_H]);
+    let mut frame = Frame::with_sizes(&device, &queue, internal, internal);
+    frame.apply_settings(s);
+    frame.set_far_field(false, [f32::MAX; 6]);
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
+
+    let clock = flythrough::daylight::Clock {
+        minutes: 14.0 * 60.0,
+        ..flythrough::daylight::Clock::default()
+    };
+    let media = flythrough::hud::Media {
+        level_z: (notre_dame::SEINE_WATER_Z + 1) as f32,
+        ..flythrough::hud::Media::default()
+    };
+    let sky_14 = media.on(clock.sky(notre_dame::PARVIS_Z as f32));
+    frame.set_sky(Some(sky_14));
+    // Bind the 3 Nave daytime bounce fills inside `nave_ext` (`[8..11]`; Crossing/Transept/Choir
+    // fills `[11..16]` lie east of `x_cap = 1024`) so software `probe_trace` finishes `< 8 s`.
+    frame.set_lights(&flythrough::notre_dame::interior_lights(sky_14.sun.direction[2])[8..11]);
+    frame.set_dt(0.8);
+
+    let bake_cfg = BakeSettings {
+        brick_samples: 4,
+        round: 4,
+        ..BakeSettings::default()
+    };
+    frame
+        .light_mut()
+        .bake_until(
+            &mut gpu,
+            &world,
+            ChunkExtent::new([14, -3, 7], [16, 3, 11]),
+            &bake_cfg,
+            &mut |_| {},
+        )
+        .expect("nave 14:00 clerestory + vault bake");
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    let cam = flythrough::camera_looking_at(center(nave.eye), center(nave.target));
+    frame.reset_history();
+    frame.reset_exposure();
+    for _ in 0..2 {
+        frame.render_once(&gpu, &cam, &LightSettings::default());
+    }
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+
+    let rgba = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let pos = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
+    let info =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+
+    let [iw, ih] = frame.internal_size();
+    let (mut v_luma, mut v_r, mut v_g, mut v_b, mut v_n) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0usize);
+    let (mut p_luma, mut p_n) = (0.0f32, 0usize);
+    for iy in 0..ih as usize {
+        for ix in 0..iw as usize {
+            let hi = iy * iw as usize + ix;
+            let flags = info[hi][3];
+            if (flags & 1) == 0 || (flags & 4) != 0 {
+                continue;
+            }
+            let p = pos[hi];
+            let px = &rgba[hi * 4..][..4];
+            let luma_norm = srgb_luma(px) / 255.0;
+            if p[2] > 560.0 && (896.0..1012.0).contains(&p[0]) && p[1].abs() < 118.0 {
+                v_luma += luma_norm;
+                v_r += f32::from(px[0]);
+                v_g += f32::from(px[1]);
+                v_b += f32::from(px[2]);
+                v_n += 1;
+            } else if (24.0..200.0).contains(&p[2])
+                && (430.0..860.0).contains(&p[0])
+                && (118.0..152.0).contains(&p[1].abs())
+            {
+                p_luma += luma_norm;
+                p_n += 1;
+            }
+        }
+    }
+    assert!(
+        v_n >= 8 && p_n >= 40,
+        "nave 14:00 ROI missed 33 m vaults ({v_n}) or lower arcade piers ({p_n})"
+    );
+    let vault_mean_luma = v_luma / v_n as f32;
+    let pier_mean_luma = p_luma / p_n as f32;
+    let ratio = vault_mean_luma / pier_mean_luma.max(1e-6);
+    let (mr, mg, mb) = (v_r / v_n as f32, v_g / v_n as f32, v_b / v_n as f32);
+    println!(
+        "notre-dame 14:00 nave: vault_mean_luma={vault_mean_luma:.4} ({:.2}/255, rgb=[{mr:.1},{mg:.1},{mb:.1}], n={v_n}), pier_mean_luma={pier_mean_luma:.4} ({:.2}/255, n={p_n}), ratio={ratio:.3}x",
+        vault_mean_luma * 255.0,
+        pier_mean_luma * 255.0,
+    );
+    assert!(
+        vault_mean_luma > 28.0 / 255.0 && vault_mean_luma >= 0.28 * pier_mean_luma,
+        "14:00 nave 33 m sexpartite vaults too dark (vault={vault_mean_luma:.4} [{:.1}/255], pier={pier_mean_luma:.4} [{:.1}/255], ratio={ratio:.3}x)",
+        vault_mean_luma * 255.0,
+        pier_mean_luma * 255.0,
+    );
+    assert!(
+        mr >= mg && mg >= mb,
+        "14:00 nave 33 m vaults lost warm creamy-blonde limestone hue (rgb=[{mr:.1}, {mg:.1}, {mb:.1}])"
+    );
+}
