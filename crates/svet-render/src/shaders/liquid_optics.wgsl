@@ -94,9 +94,6 @@ fn liquid_body_glint(
 // near `column_map` and far `level_columns` (`L1..L5`) identically for near, deep unfloored,
 // and far-field water so steep canyons and alpine valleys have zero ring discontinuity.
 fn liquid_surface_sky_vis(p_s: vec3<f32>) -> f32 {
-    if ((params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u) {
-        return 1.0;
-    }
     let q = p_s + vec3<f32>(0.0, 0.0, f32(COLUMN_CELL) + 0.5);
     if (!above_column(q)) {
         return 0.0;
@@ -813,7 +810,7 @@ fn liquid_submerged_shafts(
     let scale = liquid_params.caustics_scale;
     if (scale <= 0.0 || ws <= 0.0 || shaft_len_m <= 0.05 || !sky_on()
         || (sky.flags & SKY_KEY) == 0u || sky.key_dir.z <= 0.02
-        || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {
+        || light_hook(LIGHTING_HOOK_KEY_OFF)) {
         return vec3<f32>(0.0);
     }
     let bsm = liquid_cloud_bsm(p_s);

@@ -77,10 +77,10 @@ pub use self::liquid::{LiquidParams, Wave};
 #[cfg(test)]
 pub(crate) use self::liquid::{LiquidUniform, LiquidWaveGpu};
 pub(crate) use self::marcher::*;
-#[cfg(test)]
-pub(crate) use self::media::FroxelUniform;
 use self::media::MediaState;
 pub(crate) use self::media::{FROXEL_COMMON_WGSL, FROXEL_INTEGRATE_WGSL, FROXEL_WGSL};
+#[cfg(test)]
+pub(crate) use self::media::{FroxelEditBox, FroxelUniform};
 pub(crate) use self::night::NIGHT_WGSL;
 use self::night::NightState;
 pub(crate) use self::pass_specs::*;
@@ -151,8 +151,6 @@ pub struct Frame {
     sky: SkyState,
     /// Night sky uniform, catalogue and sky bodies ([`Frame::set_night`], ADR-0032).
     night: NightState,
-    /// [`Frame::set_mark_colors`].
-    mark_colors: [[f32; 3]; 2],
     /// [`Frame::with_threads`]: the start-up's pipeline threads and the bake's listers.
     threads: crate::ThreadPlan,
     /// The far field's uniform and raster pass ([`Frame::set_far_field`]).
@@ -254,7 +252,6 @@ impl Frame {
             restarts: std::sync::atomic::AtomicU64::new(0),
             sky: SkyState::new(device),
             night: NightState::new(device),
-            mark_colors: crate::entities::MARK_COLORS,
             far: far_field::FarField::new(device),
             far_skirt: FarSkirtState::new(device, queue),
             far_sun: far_sun::FarSun::new(device),
@@ -723,12 +720,6 @@ impl Frame {
         >,
     ) {
         self.entities.set_entity_displays(list);
-    }
-
-    /// The colours a consumer marks entities with ([`crate::Mark`], ADR-0074), the first
-    /// and the second: settings the consumer reads, which the frame keeps and never applies.
-    pub(crate) fn set_mark_colors(&mut self, colors: [[f32; 3]; 2]) {
-        self.mark_colors = colors;
     }
 
     /// Whether any part the last [`Frame::set_entities`] drew moved since the call before: its

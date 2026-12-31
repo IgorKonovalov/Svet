@@ -44,15 +44,19 @@ const BORDER_BLOCKED_STEPS: u64 = 32;
 /// or submitted work this step (`st`), and no pending edit boxes: only chunks permanently
 /// blocked on nonresident neighbors outside the residency sphere (or coarse records already at
 /// their target tier) can remain.
-fn border_blocked_quiet(st: &svet_render::bake::QueueStats, boxes_waiting: bool) -> bool {
+fn border_blocked_quiet(
+    st: &svet_render::bake::QueueStats,
+    boxes_waiting: bool,
+    pool_border_blocked: bool,
+) -> bool {
     !boxes_waiting
         && st.jobs == 0
         && st.fading == 0
         && st.digs == 0
         && st.reach == 0
         && st.keys == 0
-        && st.unbaked == 0
-        && st.drain_waiting == 0
+        && (st.unbaked == 0 || pool_border_blocked)
+        && (st.drain_waiting == 0 || pool_border_blocked)
         && st.submitted == 0
         && st.samples == 0
 }
@@ -255,9 +259,11 @@ impl Run {
         let idle = match self.gfx.as_ref().and_then(|g| g.frame.light().bake_queue()) {
             None => true,
             Some(q) => self.queue.stats.is_some_and(|st| {
+                let all_border = q.pool_border_blocked();
                 crate::run::frame::bake_queue_idle(&q, &st)
-                    || (border_blocked_quiet(&st, q.boxes_waiting())
-                        && (st.waiting_reach > 0
+                    || (border_blocked_quiet(&st, q.boxes_waiting(), all_border)
+                        && (all_border
+                            || st.waiting_reach > 0
                             || st.waiting_lights > 0
                             || s.queue_steps >= BORDER_BLOCKED_STEPS))
             }),
@@ -307,9 +313,14 @@ impl Run {
             (None, _) => (self.world.stats().chunks, 0),
         };
         let st = self.queue.stats.unwrap_or_default();
+        let to_refine = self
+            .gfx
+            .as_ref()
+            .and_then(|g| g.frame.light().bake_queue())
+            .map_or(st.coarse, |q| q.to_refine());
         format!(
             "{full} full, {lod} lod chunks, {} jobs, {} to refine, {} provisional",
-            st.jobs, st.coarse, st.provisional
+            st.jobs, to_refine, st.provisional
         )
     }
 
@@ -459,8 +470,15 @@ mod tests {
             coarse: 5539,
             ..Default::default()
         };
-        assert!(super::border_blocked_quiet(&st, false));
-        assert!(!super::border_blocked_quiet(&st, true));
+        assert!(super::border_blocked_quiet(&st, false, false));
+        assert!(!super::border_blocked_quiet(&st, true, true));
+        let border_st = svet_render::bake::QueueStats {
+            unbaked: 1,
+            drain_waiting: 1,
+            ..Default::default()
+        };
+        assert!(!super::border_blocked_quiet(&border_st, false, false));
+        assert!(super::border_blocked_quiet(&border_st, false, true));
         for set in [
             |s: &mut svet_render::bake::QueueStats| s.jobs = 1,
             |s: &mut svet_render::bake::QueueStats| s.fading = 1,
@@ -474,7 +492,20 @@ mod tests {
         ] {
             st = svet_render::bake::QueueStats::default();
             set(&mut st);
-            assert!(!super::border_blocked_quiet(&st, false));
+            assert!(!super::border_blocked_quiet(&st, false, false));
+        }
+        for set in [
+            |s: &mut svet_render::bake::QueueStats| s.jobs = 1,
+            |s: &mut svet_render::bake::QueueStats| s.fading = 1,
+            |s: &mut svet_render::bake::QueueStats| s.digs = 1,
+            |s: &mut svet_render::bake::QueueStats| s.reach = 1,
+            |s: &mut svet_render::bake::QueueStats| s.keys = 1,
+            |s: &mut svet_render::bake::QueueStats| s.submitted = 64,
+            |s: &mut svet_render::bake::QueueStats| s.samples = 64,
+        ] {
+            st = border_st;
+            set(&mut st);
+            assert!(!super::border_blocked_quiet(&st, false, true));
         }
     }
 }

@@ -13,7 +13,6 @@ use crate::test_support::argv;
 use crate::{LogicChoice, LookPreset, RESIDENCY};
 use svet_app::Pacing;
 use svet_render::settings::UpscalerKind;
-mod apply;
 mod exposure;
 mod mirror_pack;
 mod ore_kinds;
@@ -214,8 +213,7 @@ fn logic_selects_native_or_the_component() {
     }
 }
 
-/// `--exposure` takes `auto` (the default) or a positive number; `--metering` centre (the
-/// default) or average.
+/// `--exposure` takes `auto` (the default) or a positive number.
 #[test]
 fn exposure_flags_parse_and_refuse_bad_values() {
     let d = parse_args_from(argv(&["--level"])).unwrap();
@@ -223,10 +221,10 @@ fn exposure_flags_parse_and_refuse_bad_values() {
         d.start_lighting().exposure,
         Exposure::Auto(AutoExposure::eye())
     );
-    let a = parse_args_from(argv(&["--exposure", "2.5", "--metering", "average"])).unwrap();
+    let a = parse_args_from(argv(&["--exposure", "2.5"])).unwrap();
     assert_eq!(a.start_lighting().exposure, Exposure::Manual(2.5));
     let auto = a.start_auto();
-    assert_eq!(auto.metering, Metering::Average);
+    assert_eq!(auto.metering, Metering::default());
     assert_eq!(auto.key, 0.18);
     for (args, err) in [
         (
@@ -236,10 +234,6 @@ fn exposure_flags_parse_and_refuse_bad_values() {
         (
             &["--exposure", "0"],
             "--exposure takes auto or a positive number, not 0",
-        ),
-        (
-            &["--metering", "spot"],
-            "--metering takes center or average, not spot",
         ),
     ] {
         assert_eq!(

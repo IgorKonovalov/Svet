@@ -141,6 +141,11 @@ pub(super) struct Belt {
     pub(super) allocs: u64,
 }
 
+const COPY_ALIGN: wgpu::BufferSize = match wgpu::BufferSize::new(wgpu::COPY_BUFFER_ALIGNMENT) {
+    Some(v) => v,
+    None => unreachable!(),
+};
+
 impl Belt {
     pub(super) fn new(device: &wgpu::Device) -> Self {
         Self {
@@ -166,18 +171,18 @@ impl Belt {
         let Some(size) = wgpu::BufferSize::new(bytes.len() as u64) else {
             return;
         };
-        let align = wgpu::BufferSize::new(wgpu::COPY_BUFFER_ALIGNMENT).expect("non-zero");
-        let slice = self.belt.allocate(size, align);
+        let slice = self.belt.allocate(size, COPY_ALIGN);
         self.allocs += 1;
-        let chunk = slice.buffer();
-        if !self.chunks.contains(chunk) {
+        let chunk = slice.buffer().clone();
+        if !self.chunks.contains(&chunk) {
             self.chunks.push(chunk.clone());
         }
-        enc.copy_buffer_to_buffer(chunk, slice.offset(), target, offset, size.get());
-        slice
-            .get_mapped_range_mut()
-            .expect("a fresh belt slice is mapped")
-            .copy_from_slice(bytes);
+        let Ok(mut view) = slice.get_mapped_range_mut() else {
+            return;
+        };
+        view.copy_from_slice(bytes);
+        drop(view);
+        enc.copy_buffer_to_buffer(&chunk, slice.offset(), target, offset, size.get());
     }
 
     /// Allocates one contiguous belt slice of `total_bytes` and copies each `words` run directly
@@ -194,25 +199,24 @@ impl Belt {
         let Some(size) = wgpu::BufferSize::new(total_bytes) else {
             return;
         };
-        let align = wgpu::BufferSize::new(wgpu::COPY_BUFFER_ALIGNMENT).expect("non-zero");
-        let slice = self.belt.allocate(size, align);
+        let slice = self.belt.allocate(size, COPY_ALIGN);
         self.allocs += 1;
-        let chunk = slice.buffer();
-        if !self.chunks.contains(chunk) {
+        let chunk = slice.buffer().clone();
+        if !self.chunks.contains(&chunk) {
             self.chunks.push(chunk.clone());
         }
-        enc.copy_buffer_to_buffer(chunk, slice.offset(), target, offset, size.get());
-        let mut at = 0u64;
+        let Ok(mut view) = slice.get_mapped_range_mut() else {
+            return;
+        };
+        let mut at = 0usize;
         for r in runs {
             let bytes: &[u8] = bytemuck::cast_slice(&r.words);
-            let len = bytes.len() as u64;
-            slice
-                .slice(at..at + len)
-                .get_mapped_range_mut()
-                .expect("a fresh belt slice is mapped")
-                .copy_from_slice(bytes);
-            at += len;
+            let end = at + bytes.len();
+            view.slice(at..end).copy_from_slice(bytes);
+            at = end;
         }
+        drop(view);
+        enc.copy_buffer_to_buffer(&chunk, slice.offset(), target, offset, size.get());
     }
 
     /// Closes the chunks written since the last call; they are re-mapped for the belt once

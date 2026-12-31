@@ -136,7 +136,7 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         (_, "LiquidWave" | "LiquidUniform" | "WwImpulse" | "WaterWaveUniform") => {
             liquid_mirror(name)
         }
-        (_, "MediaVolumeGpu" | "FroxelUniform") => froxel_mirror(name),
+        (_, "MediaVolumeGpu" | "FroxelEditBoxGpu" | "FroxelUniform") => froxel_mirror(name),
         (_, "ThermalEmitterGpu" | "ThermalDrawUniform") => thermal_mirror(name),
         (_, "CloudUniform") => cloud_mirror(),
         (_, "WeatherUniform" | "WeatherZoneGpu" | "LightningUniform" | "PrecipUniform") => {
@@ -373,7 +373,7 @@ fn night_mirror() -> Mirror {
     })
 }
 
-/// `MediaVolumeGpu` and `FroxelUniform` in `froxel.wgsl`.
+/// `MediaVolumeGpu`, `FroxelEditBoxGpu` and `FroxelUniform` in `froxel_integrate.wgsl`.
 fn froxel_mirror(name: &str) -> Mirror {
     match name {
         "MediaVolumeGpu" => mirror!(crate::media::MediaVolume {
@@ -390,12 +390,15 @@ fn froxel_mirror(name: &str) -> Mirror {
             therm_params = params,
             flags
         }),
+        "FroxelEditBoxGpu" => mirror!(crate::frame::FroxelEditBox { min_age, max_pad }),
         _ => mirror!(crate::frame::FroxelUniform {
             grid_count,
             slice_params,
             env_params,
             tune_params,
-            volumes
+            volumes,
+            edit_count,
+            edit_boxes
         }),
     }
 }

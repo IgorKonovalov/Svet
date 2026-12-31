@@ -101,8 +101,9 @@ fn froxel_sample_prev(prev_uv: vec2<f32>, prev_s: f32, grid: vec3<u32>) -> vec4<
 }
 
 // Blends current pre-exposed scatter `curr` with `scatter_prev_in` via `params.prev_views[0]`,
-// rejecting out-of-frustum reprojections, disoccluded slices behind `prev_tile_max_t_m`, and
-// frames invalidated by sky/light/volume/edit jumps (`tune_params.z == 0`).
+// rejecting out-of-frustum reprojections, disoccluded slices behind `prev_tile_max_t_m`, local
+// `D+0` edit-cone froxels (`min_edit_age == 0u`), and frames invalidated by sky/light/volume
+// jumps (`tune_params.z == 0`).
 fn froxel_temporal_blend(
     gid: vec3<u32>,
     grid: vec3<u32>,
@@ -114,11 +115,13 @@ fn froxel_temporal_blend(
     curr: vec4<f32>,
     anim_rate: f32,
     has_anim_env: bool,
+    eff_still: f32,
+    min_edit_age: u32,
 ) -> vec4<f32> {
-    if (froxel_u.tune_params.z <= 0.5) {
+    if (froxel_u.tune_params.z <= 0.5 || min_edit_age == 0u) {
         return curr;
     }
-    let still = froxel_u.tune_params.w;
+    let still = eff_still;
     let dz_m = max(t1_m - t0_m, 1e-3);
     let t_mid_m = 0.5 * (t0_m + t1_m);
     let en = exposure_now();
@@ -222,9 +225,31 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     let d = froxel_view_dir(view0, uv);
     let t_center_m = froxel_z_at(s0 + 0.5, grid.z);
     let w_center = view0.origin + d * (t_center_m * inv_vox_m);
+    let cell_xy_m = t_center_m * (view0.tan_up + view0.tan_down) / max(f32(grid.y), 1.0);
+    let froxel_cell_m = max(max(t1_m - t0_m, cell_xy_m), 0.05);
+    let has_sky = sky_on();
+    let sky_aerial_on = has_sky
+        && (sky.flags & SKY_AERIAL) != 0u
+        && (sky.flags & SKY_AERIAL_BRUTE) == 0u;
+    let has_key = has_sky && (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.0;
+    let lat_pad_vox = 0.5 * (cell_xy_m * inv_vox_m) + 1.5;
+    let cone_pad_vox = 0.5 * (froxel_cell_m * inv_vox_m) + 1.5;
+    let min_edit_age = froxel_edit_min_age(
+        view0.origin,
+        d,
+        w_center,
+        t0_m * inv_vox_m,
+        t1_m * inv_vox_m,
+        lat_pad_vox,
+        cone_pad_vox,
+        has_key,
+    );
+    let global_still = froxel_u.tune_params.w;
+    let eff_still = select(0.0, min(global_still, f32(min_edit_age)), global_still > 0.5);
 
     let slice_end_m = min(t1_m, tile_max_t_m);
-    let jitter = select(0.5, froxel_ign(gid, params.frame), (params.history & 4u) != 0u);
+    let ign_frame = select(params.frame, froxel_u.edit_count.y, eff_still > 7.5);
+    let jitter = select(0.5, froxel_ign(gid, ign_frame), (params.history & 4u) != 0u);
     let t_sample_m = t0_m + jitter * max(slice_end_m - t0_m - 1e-3, 0.0);
     let w = view0.origin + d * (t_sample_m * inv_vox_m);
     if (froxel_point_in_window(w) && mirror_solid_at(vec3<i32>(floor(w)))) {
@@ -239,6 +264,8 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             vec4<f32>(0.0),
             0.0,
             false,
+            eff_still,
+            min_edit_age,
         );
         textureStore(scatter_out, vec3<i32>(gid), out_solid);
         return;
@@ -246,16 +273,9 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let w_m = w * vox_m;
     let w_center_m = w_center * vox_m;
-    let cell_xy_m = t_center_m * (view0.tan_up + view0.tan_down) / max(f32(grid.y), 1.0);
-    let froxel_cell_m = max(max(t1_m - t0_m, cell_xy_m), 0.05);
     let time_s = froxel_u.env_params.x;
     let vol_count = min(froxel_u.grid_count.w, 32u);
     let outdoors = froxel_point_outdoors(w, inv_vox_m);
-    let has_sky = sky_on();
-    let sky_aerial_on = has_sky
-        && (sky.flags & SKY_AERIAL) != 0u
-        && (sky.flags & SKY_AERIAL_BRUTE) == 0u;
-    let has_key = has_sky && (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.0;
 
     // 1. Local game-writable `MediaVolume` density, scattering albedo, phase g and emission.
     var vol_sigma_t = 0.0;
@@ -451,8 +471,41 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             vec4<f32>(0.0),
             0.0,
             false,
+            eff_still,
+            min_edit_age,
         );
         textureStore(scatter_out, vec3<i32>(gid), out_empty);
+        return;
+    }
+
+    let has_anim_env = !has_vol_scatter
+        && sky_aerial_on
+        && has_key
+        && !outdoors
+        && froxel_u.env_params.z > 0.0;
+    // Once 8 IGN strata have converged at rest (`eff_still > 7.5`) outside any decaying edit cone
+    // or disocclusion, froxels without active convection (`w_drift == 0`) preserve `hist`
+    // identically without re-marching shadows (`Plan 0218` Phase 2).
+    if (froxel_u.tune_params.z > 0.5
+        && min_edit_age > 0u
+        && eff_still > 7.5
+        && 0.5 * (t0_m + t1_m) <= depth_bounds.y + 1.5 * max(t1_m - t0_m, 1e-3)
+        && (max(froxel_u.env_params.y, 0.0) <= 0.0 || (vol_anim_rate <= 0.0 && !has_anim_env))) {
+        let out_rest = froxel_temporal_blend(
+            gid,
+            grid,
+            w_center,
+            t0_m,
+            t1_m,
+            vox_m,
+            depth_bounds.y,
+            vec4<f32>(0.0),
+            0.0,
+            false,
+            eff_still,
+            min_edit_age,
+        );
+        textureStore(scatter_out, vec3<i32>(gid), out_rest);
         return;
     }
 
@@ -684,10 +737,6 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         clamp(s_abs * ex, vec3<f32>(0.0), vec3<f32>(HDR_MAX)),
         clamp(total_sigma_t, 0.0, HDR_MAX),
     );
-    let has_anim_env = !has_vol_scatter
-        && sky_aerial_on
-        && has_key
-        && ((!outdoors && froxel_u.env_params.z > 0.0) || (outdoors && sky.mist.x > 0.0));
     let out_val = froxel_temporal_blend(
         gid,
         grid,
@@ -699,6 +748,8 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         curr,
         vol_anim_rate,
         has_anim_env,
+        eff_still,
+        min_edit_age,
     );
     textureStore(scatter_out, vec3<i32>(gid), out_val);
 }

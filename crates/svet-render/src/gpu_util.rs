@@ -71,6 +71,8 @@ pub(crate) fn io_layout_at(
 /// One binding of a pass's group-2 bind group.
 pub(crate) enum Res<'a> {
     Tex(&'a wgpu::Texture),
+    TexArray(&'a wgpu::Texture),
+    TexMip(&'a wgpu::Texture, u32),
     Buf(&'a wgpu::Buffer),
 }
 
@@ -85,6 +87,16 @@ pub(crate) fn bind_io_at(
         .iter()
         .map(|r| match r {
             Res::Tex(t) => Some(view(t)),
+            Res::TexArray(t) => Some(t.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            })),
+            Res::TexMip(t, m) => Some(t.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_mip_level: *m,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })),
             Res::Buf(_) => None,
         })
         .collect();
@@ -97,7 +109,9 @@ pub(crate) fn bind_io_at(
             resource: match (r, v) {
                 (Res::Buf(b), _) => b.as_entire_binding(),
                 (_, Some(v)) => wgpu::BindingResource::TextureView(v),
-                (Res::Tex(_), None) => unreachable!("a texture binding has its view"),
+                (Res::Tex(_) | Res::TexArray(_) | Res::TexMip(_, _), None) => {
+                    unreachable!("a texture binding has its view")
+                }
             },
         })
         .collect();
@@ -112,13 +126,16 @@ pub(crate) fn bind_io_at(
 /// texture or buffer misses.
 enum Bound {
     Tex(wgpu::Texture),
+    TexArray(wgpu::Texture),
+    TexMip(wgpu::Texture, u32),
     Buf(wgpu::Buffer),
 }
 
 impl Bound {
     fn is(&self, r: &Res<'_>) -> bool {
         match (self, r) {
-            (Bound::Tex(a), Res::Tex(b)) => a == *b,
+            (Bound::Tex(a), Res::Tex(b)) | (Bound::TexArray(a), Res::TexArray(b)) => a == *b,
+            (Bound::TexMip(a, ma), Res::TexMip(b, mb)) => a == *b && *ma == *mb,
             (Bound::Buf(a), Res::Buf(b)) => a == *b,
             _ => false,
         }
@@ -153,8 +170,10 @@ pub(crate) struct BindCache {
 }
 
 impl BindCache {
-    /// Ticks a group outlives its last use.
-    pub(crate) const KEEP: u64 = 2;
+    /// Ticks a group outlives its last use: `64` frames retains intermittent passes (`sky`,
+    /// `subvoxel`, `fall_map`, `far_sun`) across idle gaps without recreating views or bind
+    /// groups (Plan 0218 Phase 4).
+    pub(crate) const KEEP: u64 = 64;
 
     fn lock(&self) -> std::sync::MutexGuard<'_, CacheState> {
         self.state
@@ -221,7 +240,10 @@ impl BindCache {
         }
         let group = bind_io_at(device, layout, at, res);
         s.groups += 1;
-        s.views += res.iter().filter(|r| matches!(r, Res::Tex(_))).count() as u64;
+        s.views += res
+            .iter()
+            .filter(|r| matches!(r, Res::Tex(_) | Res::TexArray(_) | Res::TexMip(_, _)))
+            .count() as u64;
         s.entries.push(Cached {
             layout: layout.clone(),
             at: at.to_vec(),
@@ -229,6 +251,8 @@ impl BindCache {
                 .iter()
                 .map(|r| match r {
                     Res::Tex(t) => Bound::Tex((*t).clone()),
+                    Res::TexArray(t) => Bound::TexArray((*t).clone()),
+                    Res::TexMip(t, m) => Bound::TexMip((*t).clone(), *m),
                     Res::Buf(b) => Bound::Buf((*b).clone()),
                 })
                 .collect(),
@@ -351,6 +375,14 @@ static RENDER_PIPELINES: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomi
 /// per completed pipeline).
 static PIPELINES_FINISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Compute shader modules [`create_shader_module`] has parsed and created in this process.
+static SHADER_MODULES_CREATED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The count of compute `wgpu::ShaderModule`s this process has created (Plan 0218 Phase 4).
+pub fn shader_modules_created() -> u64 {
+    SHADER_MODULES_CREATED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The count of compute pipelines this process has created, for a reading or a test that a
 /// stretch of frames builds none.
 pub fn compute_pipelines_created() -> u64 {
@@ -449,20 +481,32 @@ pub fn pipeline_cache_data(device: &wgpu::Device) -> Option<Vec<u8>> {
     pipeline_cache(device).and_then(|cache| cache.get_data())
 }
 
-/// [`compute_pipeline`] with the pipeline-overridable constants `constants`.
-pub(crate) fn compute_pipeline_with(
+/// Creates a compute [`wgpu::ShaderModule`] from `source` and increments
+/// [`shader_modules_created`].
+pub(crate) fn create_shader_module(
     device: &wgpu::Device,
     label: &str,
     source: String,
+) -> wgpu::ShaderModule {
+    SHADER_MODULES_CREATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    })
+}
+
+/// Creates a compute pipeline from an existing `module` with pipeline-overridable `constants`
+/// (allowing specialization variants such as `LIGHT_MODULES` to share one parsed module,
+/// Plan 0218 Phase 4).
+pub(crate) fn compute_pipeline_from_module(
+    device: &wgpu::Device,
+    label: &str,
+    module: &wgpu::ShaderModule,
     layouts: &[Option<&wgpu::BindGroupLayout>],
     entry: &str,
     constants: &[(&str, f64)],
 ) -> wgpu::ComputePipeline {
     COMPUTE_PIPELINES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: layouts,
@@ -472,7 +516,7 @@ pub(crate) fn compute_pipeline_with(
     let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some(label),
         layout: Some(&layout),
-        module: &module,
+        module,
         entry_point: Some(entry),
         compilation_options: wgpu::PipelineCompilationOptions {
             constants,
@@ -482,4 +526,17 @@ pub(crate) fn compute_pipeline_with(
     });
     PIPELINES_FINISHED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     pipe
+}
+
+/// [`compute_pipeline`] with the pipeline-overridable constants `constants`.
+pub(crate) fn compute_pipeline_with(
+    device: &wgpu::Device,
+    label: &str,
+    source: String,
+    layouts: &[Option<&wgpu::BindGroupLayout>],
+    entry: &str,
+    constants: &[(&str, f64)],
+) -> wgpu::ComputePipeline {
+    let module = create_shader_module(device, label, source);
+    compute_pipeline_from_module(device, label, &module, layouts, entry, constants)
 }

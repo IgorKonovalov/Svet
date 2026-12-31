@@ -215,6 +215,7 @@ fn haze_rig(world: &World, focus: [f32; 3], limit: f32) -> Option<FarRig> {
     rig.frame.set_sky(Some(noon.sky(0.0)));
     let mut st = rig.frame.settings();
     st.aerial = true;
+    st.volumetrics = svet_render::VolumetricQuality::Medium;
     rig.frame.apply_settings(&st);
     Some(rig)
 }

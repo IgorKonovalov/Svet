@@ -300,12 +300,11 @@ impl Args {
             light_chunk_cap: s.build.light_chunk_cap,
             light_sync_samples: s.build.light_sync_samples,
             sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
-            mark_colors: s.mark_colors,
         };
     }
 
-    /// Seeds `Args` from `resolved` for every leaf named in `edits` (all 62 `RenderSettings::FIELDS`
-    /// leaves, applied under CLI flags for `Layer::File` or above CLI flags for `Layer::Window`).
+    /// Seeds `Args` from `resolved` for every leaf named in `edits` (every `RenderSettings::FIELDS`
+    /// leaf, applied under CLI flags for `Layer::File` or above CLI flags for `Layer::Window`).
     pub(crate) fn apply_file_settings(
         &mut self,
         s: &RenderSettings,
@@ -426,7 +425,6 @@ impl Args {
                 "build.workers" => self.workers = s.build.workers,
                 "build.far_draw" => given.far_field = Some(s.build.far_draw),
                 "output_hint" => self.output_hint = s.output_hint,
-                "mark_colors" => self.extra.mark_colors = s.mark_colors,
                 "bloom_levels" => self.look.bloom.levels = s.bloom_levels,
                 "bloom_threshold" => self.look.bloom.threshold = s.bloom_threshold,
                 "bloom_knee" => self.look.bloom.knee = s.bloom_knee,
@@ -629,7 +627,6 @@ impl Args {
                 far_draw: self.far_draw,
             },
             output_hint: self.render_fixed().or(self.output_hint),
-            mark_colors: self.extra.mark_colors,
             bloom_levels: self.look.bloom.levels,
             bloom_threshold: self.look.bloom.threshold,
             bloom_knee: self.look.bloom.knee,

@@ -146,6 +146,21 @@ impl BakeQueue {
         }
     }
 
+    /// Whether `c` was refused by a chunk blocker that is neither pending upload nor mirrored
+    /// full (a nonresident neighbor outside the streamer's full sphere at a still camera).
+    pub(super) fn is_border_blocked(&self, gpu: &Shadow, c: [i32; 3]) -> bool {
+        let Some(b) = self.blocked.marks().get(&c) else {
+            return false;
+        };
+        match b.by {
+            Blocker::Chunk(n) => {
+                let nc = ChunkCoord(n);
+                !gpu.is_pending(nc) && (!gpu.is_mirrored(nc) || gpu.is_lod(nc))
+            }
+            Blocker::Lights => false,
+        }
+    }
+
     /// [`BakeQueue::bakeable`]'s reach verdict, before the columns; refused, the chunk of the
     /// reach the walk stopped at.
     pub(super) fn bakeable_reach(
@@ -156,11 +171,20 @@ impl BakeQueue {
         view: &QueueView,
         eye: [i32; 3],
     ) -> Result<bool, Blocker> {
+        let crosses = view
+            .full_radius
+            .is_some_and(|r| reach_crosses(coord, eye, lr, r));
         // ADR-0080 rule 4: a mid or far chunk bakes from the chunks resident; a near one keeps
-        // the queue's mode.
-        let mode = self
-            .reach_mode
-            .for_band(self.band_of(coord.0) == Band::Near);
+        // the queue's mode unless a positive `r_full` sphere cannot even hold the eye chunk's
+        // own light reach (`reach_crosses(ChunkCoord(eye), eye, lr, r)`), where no near chunk
+        // around a still camera could ever satisfy `ReachMode::Full` (Plan 0220 Phase 1).
+        let near_band = self.band_of(coord.0) == Band::Near;
+        let clamped_near = near_band
+            && crosses
+            && view
+                .full_radius
+                .is_some_and(|r| r > 0 && reach_crosses(ChunkCoord(eye), eye, lr, r));
+        let mode = self.reach_mode.for_band(near_band && !clamped_near);
         let (reach, at) = self.reach_cached(
             run,
             coord,
@@ -168,9 +192,6 @@ impl BakeQueue {
             view.resident.as_ref(),
             mode == ReachMode::Full,
         );
-        let crosses = view
-            .full_radius
-            .is_some_and(|r| reach_crosses(coord, eye, lr, r));
         // A walk that is not ready always names its chunk; the candidate's own is the fallback
         // (its change drops the mark as well).
         reach_verdict(reach, mode, crosses).ok_or(Blocker::Chunk(at.unwrap_or(coord).0))

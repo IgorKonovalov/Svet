@@ -1,6 +1,6 @@
 # 0220: Small-residency settle, device-lost and knob cleanup
 
-> **Status:** approved 2026-12-30
+> **Status:** done 2026-12-31 (`r_full`-clamped pre-roll/settle + active-ring `BakeQueue` pool sync clearing soak #6 & #9 in `< 15 s`, `DeviceHealth`/`DeviceFault` + `ValidationEpisode` + thread-safe fallible GPU readback recovery across `svet-render` & `svet-app`, 4 retired `LightHooks` arms + `ENABLE_LIGHT_HOOKS` release constant-folding (`-100` WGSL lines), `-1` `RenderSettings` row (`mark_colors`, cap `72`), `-11` `flythrough` flags (cap `153`), `svet-script-wasm` `guests/bench` decoupling, and `docs/backlog.md <= 3,000` word gate)
 > **Created:** 2026-12-30
 > **Milestone:** M4 / M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0055, ADR-0059, ADR-0080, ADR-0109, ADR-0143
@@ -12,10 +12,10 @@ We fix small-residency `--settled-start` hangs and active-ring `BakeQueue` pool 
 
 ## Context & decision
 
-Three resilience and lean-drag gaps surfaced in [`2026-12-30-v0104-deep-audit.md`](../reviews/2026-12-30-v0104-deep-audit.md) (§2.2, §2.4, §3.1, §4.2, §5):
-1. **Small-residency stall & active-ring `BakeQueue` assert ([ADR-0059](../adrs/0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md), [ADR-0080](../adrs/0080-the-live-queue-bakes-what-the-image-reads-a-record-by-rule-a-tier-by-size-on-screen-and-a-drain-slice.md), [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md)):** Under `--residency 2,2 --settled-start` (soak #6 `gpu_still`), `pre_roll.rs:124` waits for `125` `(-2..=2)^3` chunks instead of clamping to the `33`-chunk `r_full = 2` sphere (`120 s` cap), center `[0,0,0]` (`Band::Near`, `ReachMode::Full`) permanently reach-blocks (`reach_extent(2) = 3.46 > 2`) keeping `st.drain_waiting >= 1` so `border_blocked_quiet` stalls `30 s`, and `settle.rs:311` prints `25` settled Mid/Far `st.coarse` chunks as `"to refine"`. Separately, [Plan 0204](done/0204-bounded-streaming-sync-eviction-and-bake-slots.md) active-ring `store.blocks` eviction drops distant blocks still in `gpu.full_chunks()` without notifying `BakeQueue`, tripping `bake/queue/mod.rs:893` `debug_assert_eq!(self.pool, whole)` on `--path ruins` (soak #9).
+Three resilience and lean-drag gaps surfaced in [`2026-12-30-v0104-deep-audit.md`](../../reviews/2026-12-30-v0104-deep-audit.md) (§2.2, §2.4, §3.1, §4.2, §5):
+1. **Small-residency stall & active-ring `BakeQueue` assert ([ADR-0059](../../adrs/0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md), [ADR-0080](../../adrs/0080-the-live-queue-bakes-what-the-image-reads-a-record-by-rule-a-tier-by-size-on-screen-and-a-drain-slice.md), [ADR-0143](../../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md)):** Under `--residency 2,2 --settled-start` (soak #6 `gpu_still`), `pre_roll.rs:124` waits for `125` `(-2..=2)^3` chunks instead of clamping to the `33`-chunk `r_full = 2` sphere (`120 s` cap), center `[0,0,0]` (`Band::Near`, `ReachMode::Full`) permanently reach-blocks (`reach_extent(2) = 3.46 > 2`) keeping `st.drain_waiting >= 1` so `border_blocked_quiet` stalls `30 s`, and `settle.rs:311` prints `25` settled Mid/Far `st.coarse` chunks as `"to refine"`. Separately, [Plan 0204](0204-bounded-streaming-sync-eviction-and-bake-slots.md) active-ring `store.blocks` eviction drops distant blocks still in `gpu.full_chunks()` without notifying `BakeQueue`, tripping `bake/queue/mod.rs:893` `debug_assert_eq!(self.pool, whole)` on `--path ruins` (soak #9).
 2. **`wgpu` device-lost & live readback panics:** Neither `svet-render` nor `svet-app` registers `device.on_uncaptured_error` or `set_device_lost_callback`, `CurrentSurfaceTexture::Validation` spins silently, and live frame/bake paths (`exposure.rs`, `readback_ring.rs`, `bake/issue.rs`, `gpu_world/stage.rs`, `hud.rs`, `readback.rs`) `.unwrap()`/`.expect()` buffer maps and `device.poll`.
-3. **Zero knob headroom & unbudgeted hooks ([ADR-0055](../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md)):** `scripts/budgets.json` has `0` free slots after `0174` (`163/164` flags, `72/73` settings), while unbudgeted `pub struct LightHooks` branches 16 booleans in production WGSL (4 expired A/B arms), `RenderSettings::mark_colors` is unread by `svet-render`, `svet-script-wasm` dev-depends upward on `flythrough-logic`, and `docs/backlog.md`'s `3,000`-word cap is unenforced.
+3. **Zero knob headroom & unbudgeted hooks ([ADR-0055](../../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md)):** `scripts/budgets.json` has `0` free slots after `0174` (`163/164` flags, `72/73` settings), while unbudgeted `pub struct LightHooks` branches 16 booleans in production WGSL (4 expired A/B arms), `RenderSettings::mark_colors` is unread by `svet-render`, `svet-script-wasm` dev-depends upward on `flythrough-logic`, and `docs/backlog.md`'s `3,000`-word cap is unenforced.
 
 We fix small-residency clamping + `BakeQueue` eviction notifications at the seam, register atomic device-health callbacks + fallible readback paths, and land the owner-approved §5.3 #1 and #4 surface cuts while lowering `scripts/budgets.json` ceilings so pruned drag cannot silently regrow. Rejected: keeping `LightHooks` public in release builds under a new budget row (leaves 16 dead uniform branches in every production `light`/`temporal`/`bake` invocation); panic-catching `wgpu` default handlers with `catch_unwind` (undefined across driver callback boundaries and misses async device loss).
 
@@ -75,7 +75,7 @@ impl DeviceHealth {
 ## What this plan does NOT do
 
 - Does not automatically recreate a lost `wgpu::Device` and hot-reupload a multi-gigabyte `GpuWorld` in-place mid-frame (consumers and `svet-app` receive a clean typed `DeviceFault` so they can save world state and exit or reinitialize cleanly without aborting).
-- Does not touch `RenderSettings::foliage_detail` or `--foliage-detail` owned by [`Plan 0174`](done/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
+- Does not touch `RenderSettings::foliage_detail` or `--foliage-detail` owned by [`Plan 0174`](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
 
 ## What this removes
 
@@ -90,19 +90,26 @@ impl DeviceHealth {
 
 ## Implementation log
 
+Readings log: [`docs/plans/logs/0220.md`](logs/0220.md).
+
 | phase | owner | state |
 |---|---|---|
-| 1: Small-residency pre-roll/settle convergence and active-ring `BakeQueue` pool sync | dev | not started |
-| 2: `wgpu` device-lost / uncaptured-error callbacks and fallible GPU readback recovery | dev | not started |
-| 3: `LightHooks` and `mark_colors` cuts, CLI flag pruning, Wasm guest decoupling, and `backlog.md` word gate | dev | not started |
+| 1: Small-residency pre-roll/settle convergence and active-ring `BakeQueue` pool sync | dev | done (same-crate `bake/queue/{books,open,reads,sealed,split_tests,step}.rs` touched; `bake_thread.rs` and `gpu_path.rs` needed no edits) |
+| 2: `wgpu` device-lost / uncaptured-error callbacks and fallible GPU readback recovery | dev | done (same-crate `shell_health.rs`, `shell_tests.rs`, `tests/gpu_frame/device_health.rs` extracted for file-size caps) |
+| 3: `LightHooks` and `mark_colors` cuts, CLI flag pruning, Wasm guest decoupling, and `backlog.md` word gate | dev | done (same-crate callers/tests updated; `apps/editor/src/` and `scripts/check-surface.mjs` needed no Phase 3 edits) |
 
 ### Notes
 
+- **Phase 1 same-crate scope notes:** `Sealed::prune_capped` (`crates/svet-render/src/bake/queue/{sealed,step}.rs`) and `QueueRead::{to_refine, pool_border_blocked}` (`crates/svet-render/src/bake/queue/{books,open,reads,split_tests}.rs`) were updated inside `svet-render` alongside `bake/queue/{mod,reach,tiers}.rs` and `bake/store.rs`; `frame/bake_thread.rs` and `apps/flythrough/tests/gpu_path.rs` needed no edits (`Books` implements `QueueRead` for the threaded queue, and existing `gpu_path::the_ruins_path_run_writes_its_report` already exercises `--path ruins` + `run.json` under debug assertions).
+- **Phase 2 same-crate scope notes:** Extracted `ShellDeviceHealth` and `ValidationEpisode` into `crates/svet-app/src/shell_health.rs` (tested in `crates/svet-app/src/shell_tests.rs`) and `crates/svet-render/tests/gpu_frame/device_health.rs` to stay within `check-file-size.mjs`'s `1,200`-line source and `2,000`-line test caps.
+- **Phase 3 same-crate scope notes:** Updated same-crate `svet-render`, `flythrough`, and `svet-script-wasm` callers and tests for `LightHooks` gating, `mark_colors` removal, 11 pruned `flythrough` flags (`--quit-at-loading-frame` replaced by `SVET_QUIT_AT_LOADING_FRAME` in `gpu_shutdown.rs`), and relocated `flythrough-logic` parity tests from `crates/svet-script-wasm/tests/cpu/equality.rs` to `apps/flythrough/tests/component.rs`; tightened Phase 1's `clamped_near` check in `crates/svet-render/src/bake/queue/reach.rs` to `reach_crosses(ChunkCoord(eye), eye, lr, r)`; `apps/editor/src/` and `scripts/check-surface.mjs` needed no edits (`LightHooks` was in `svet_render::settings`, not crate root, and `svet-editor` did not read `RenderSettings::mark_colors`).
+- **Close-review fix pass:** Synchronized `readback::try_map_and_copy` (`sync_channel(1)`) and `ReadbackRing::read` against `wgpu-core`'s per-thread `UserClosures` callback drain across threads sharing a `wgpu::Device` (with a 4-thread regression test in `tests/gpu_frame/device_health.rs`), deleted unread `mark_colors` from `GfxPlan` / `GfxPlanSnapshot` / `ExtraSettings`, filtered intermediate `r_full = 6..=8` reach-crossing outer chunks in `pre_roll_near_chunks` under `ReachMode::Full`, and dropped stale `--quit-at-loading-frame` from `docs/flythrough.md`.
+
 ### Close triggers
 
-- **Public API changed:** `svet_render::{DeviceFault, DeviceHealth}` added; `RenderSettings::mark_colors` moved to app layer; `LightHooks` and `LightStoreMut::set_light_hooks` gated behind `feature = "test-support"` (with 4 expired fields removed)
-- **Budget readings:** `scripts/budgets.json` lowered (`-1` `RenderSettings` row, `-8..12` `flythrough` flags); `--residency 2,2 --settled-start` lavapipe settle wall time in `docs/plans/logs/0220.md`
-- **Tip check:** pending
+- **Public API changed:** `svet_render::{DeviceFault, DeviceHealth}` and `svet_render::debug::{try_read_buffer, try_read_rgba8}` added; `RenderSettings::mark_colors` moved to app layer; `LightHooks` and `LightStoreMut::set_light_hooks` gated behind `feature = "test-support"` (with 4 expired fields removed)
+- **Budget readings:** `scripts/budgets.json` lowered (`render settings rows` `60/72`, `-1` row; `flythrough flags` `142/153`, `-11` flags); `--residency 2,2 --settled-start` (`14.855 s` release wall, `152 ms` settle) and `--residency 3,4 --near 2 --settled-start` (`14,980 ms` frame-0 wall, `146 ms` settle) lavapipe readings in `docs/plans/logs/0220.md`
+- **Tip check:** exit 0 at `b724b3bae`
 - **Outstanding `human` phases:** none
 
 ## Followups

@@ -194,7 +194,7 @@ impl RenderHalf for GpuHalf<'_> {
         }
         loop {
             let front = issuer.in_flight.front()?;
-            if front.ready.load(Ordering::Acquire) != 0 {
+            if front.ready.load(Ordering::Acquire) != 0 || Arc::strong_count(&front.ready) == 1 {
                 break;
             }
             if issuer.in_flight.len() <= unread {
@@ -206,20 +206,22 @@ impl RenderHalf for GpuHalf<'_> {
                 return None;
             }
         }
-        let f = issuer.in_flight.pop_front().expect("front read above");
-        let mapped = f.ready.load(Ordering::Acquire) == 1;
+        let f = issuer.in_flight.pop_front()?;
+        let mut mapped = f.ready.load(Ordering::Acquire) == 1;
         let seconds = seconds_since(f.t);
         let size = STAMP_BYTES + f.count * FACE_BYTES;
         let bytes: Vec<u8> = if mapped {
-            wgpu_call(|| {
-                let b = f
-                    .staging
-                    .get_mapped_range(..size)
-                    .expect("bake readback mapped")
-                    .to_vec();
+            match wgpu_call(|| {
+                let res = f.staging.get_mapped_range(..size).map(|b| b.to_vec());
                 f.staging.unmap();
-                b
-            })
+                res
+            }) {
+                Ok(v) => v,
+                Err(_) => {
+                    mapped = false;
+                    vec![0; size as usize]
+                }
+            }
         } else {
             vec![0; size as usize]
         };

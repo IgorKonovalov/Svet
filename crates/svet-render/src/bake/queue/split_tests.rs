@@ -920,3 +920,138 @@ pub(super) fn unfaded(words: &[u32]) -> Vec<u32> {
     }
     w
 }
+
+/// Plan 0220 Phase 1: demoting/evicting a sealed chunk from `World` before `Shadow` drops its
+/// full mirror record, or evicting `store.blocks` outside the active ring and returning, keeps
+/// `BakeQueue::pool` identical to a whole scan (`0` `self.pool != whole` drift).
+#[test]
+fn active_ring_sealed_prune_and_eviction_keep_pool_in_sync() {
+    use crate::bake::faces::ChunkMasks;
+    use crate::bake::seal::{SharedShells, Verdict};
+
+    let mut rig = Rig::sized(None, 10, 10);
+    rig.queue.override_active_bake_radius(Some(Some(3)));
+    rig.samples = Some(100_000);
+
+    // Seal chunk [2, 0, 0] via worker masks and bake [0, 0, 0] at eye [0, 0, 0].
+    let classes = Arc::new(crate::bake::face_classes(&rig.world.materials()));
+    let masks = ChunkMasks::of(&svet_world::layout::Chunk::uniform(1), &classes);
+    let shells: SharedShells = Default::default();
+    let prep = Arc::new(PreparedMasks {
+        classes,
+        dirs: masks.dirs_bound(),
+        masks,
+        ns: 0,
+        seal_ns: 0,
+        verdicts: vec![Verdict {
+            c: [2, 0, 0],
+            sealed: true,
+            seq: 1,
+        }],
+        shells: Arc::clone(&shells),
+    });
+    rig.queue.take_message(
+        0,
+        rig.settings,
+        vec![Arrival::Masks(vec![(ChunkCoord([2, 0, 0]), prep)])],
+        &rig.world.materials(),
+        [0, 0, 0],
+    );
+    for _ in 0..8 {
+        rig.step();
+    }
+    assert!(rig.store.blocks.contains_key(&[0, 0, 0]));
+    assert!(rig.queue.sealed.holds([2, 0, 0]));
+    assert!(!rig.queue.pool.contains_key(&[2, 0, 0]));
+
+    // Simulate `Streamer` demoting [2, 0, 0] out of `World::store()` before `mirror.sync`
+    // drops it from `Shadow`, then step across a chunk boundary (`eye_changed = true`).
+    assert!(rig.world.store().remove(ChunkCoord([2, 0, 0])).is_some());
+    rig.view.eye = [96.0, 32.0, 32.0];
+    rig.step();
+    assert!(
+        rig.queue.sealed.holds([2, 0, 0]),
+        "sealed verdict stays kept while Shadow still mirrors [2, 0, 0] full"
+    );
+
+    // Also verify forced unseal of an in-ring chunk notifies `touched` so `sync_pool` stays whole.
+    let eye = rig.queue.eye;
+    let bake_r = rig.queue.active_radius;
+    let touched = &mut rig.queue.touched;
+    rig.queue.sealed.prune_capped(
+        0,
+        0,
+        true,
+        |_| false,
+        |c| {
+            if BakeQueue::in_ring_at(eye, bake_r, c) {
+                touched.insert(c);
+            }
+        },
+    );
+    assert!(rig.queue.touched.contains(&[2, 0, 0]));
+    rig.step();
+
+    // Move camera outside `r_evict = 5` (`3 + 2`) in two `shift <= 6` hops so [0, 0, 0]'s block
+    // evicts, then hop back (`shift <= 6` crescent touch) and verify [0, 0, 0] re-bakes cleanly.
+    rig.view.eye = [288.0, 32.0, 32.0];
+    rig.step();
+    rig.view.eye = [480.0, 32.0, 32.0];
+    rig.step();
+    assert!(!rig.store.blocks.contains_key(&[0, 0, 0]));
+    rig.view.eye = [224.0, 32.0, 32.0];
+    rig.step();
+    rig.view.eye = [32.0, 32.0, 32.0];
+    for _ in 0..8 {
+        rig.step();
+    }
+    assert!(rig.store.blocks.contains_key(&[0, 0, 0]));
+}
+
+/// Plan 0220 Phase 1: small-residency (`r_full = 2`, `lr = 2`) near-band chunks clamp to
+/// `ReachMode::Partial`, `QueueRead::to_refine` reports `0` once Mid/Far chunks reach their band
+/// count (`store.coarse > 0`), and `pool_border_blocked` / `drain_waiting == 0` hold when only
+/// border-blocked chunks remain under `r_full = 0` (`focal_px: None`).
+#[test]
+fn small_residency_clamps_near_reach_clears_border_waiting_and_counts_to_refine() {
+    // 1. Tiered camera view at `r_full = 2`, `lr = 2`: center [0,0,0] (`Band::Near`) and [2,0,0]
+    //    (`Band::Far`) both settle; [2,0,0] stays `TABLE_COARSE` (`256 < 4096`) while `to_refine` is 0.
+    let mut rig = Rig::sized(None, 3, 3);
+    rig.view.streamed = true;
+    rig.view.full_radius = Some(2);
+    rig.queue.tiers = [4096, 1024, 256];
+    rig.queue.coarse_samples = 256;
+    rig.settings.far_normal = [4.0, 8.0];
+    for _ in 0..16 {
+        let mut msg = rig.message();
+        msg.view.focal_px = Some(128.0);
+        msg.view.samples = Some(500_000);
+        rig.run(msg);
+    }
+    assert!(
+        rig.store.blocks.contains_key(&[0, 0, 0]),
+        "Band::Near center chunk bakes partial under r_full = 2"
+    );
+    assert!(rig.store.blocks.contains_key(&[2, 0, 0]));
+    assert!(
+        rig.store.is_coarse(ChunkCoord([2, 0, 0])),
+        "Band::Far chunk keeps TABLE_COARSE flag at 256 samples"
+    );
+    assert_eq!(rig.read().to_refine(), 0);
+    let books = super::books::Books::of(&mut rig.queue, &mut rig.store, rig.half.frame);
+    let threaded_read = QueueRead {
+        src: super::reads::Source::Books(&books),
+        inbox: &rig.inbox,
+    };
+    assert_eq!(threaded_read.to_refine(), 0);
+
+    // 2. Untiered `r_full = 0` (`focal_px: None`) keeps `ReachMode::Full` waiting, clears
+    //    `drain_waiting` to 0 once border-blocked, and marks `pool_border_blocked`.
+    let mut border = Rig::sized(None, 1, 1);
+    border.view.streamed = true;
+    border.view.full_radius = Some(0);
+    border.step();
+    assert!(!border.store.blocks.contains_key(&[0, 0, 0]));
+    assert_eq!(border.queue.stats.drain_waiting, 0);
+    assert!(border.read().pool_border_blocked());
+}

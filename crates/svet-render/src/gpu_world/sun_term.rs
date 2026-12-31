@@ -271,15 +271,29 @@ impl SunTerms {
             };
             let layer = (idx + 1) as u8;
             let s = f64::from(tile_span(layer));
-            for i in 0..l.versions.len() {
-                let fresh = !l.is_computed(i);
-                if !fresh && !l.is_stale(i) {
-                    continue;
+            let n = l.versions.len();
+            for (w_idx, (&comp, &st)) in l.computed.iter().zip(&l.stale).enumerate() {
+                let base = w_idx * 64;
+                if base >= n {
+                    break;
                 }
-                let col = l.col_at(min, i);
-                let d = [0, 1].map(|a| (f64::from(col[a]) + 0.5) * s - eye[a]);
-                let dist2 = d[0] * d[0] + d[1] * d[1];
-                due.push((!fresh, dist2.to_bits(), SunTile { layer, col }));
+                let rem = n - base;
+                let valid_mask = if rem >= 64 {
+                    u64::MAX
+                } else {
+                    (1u64 << rem) - 1
+                };
+                let mut dirty = (!comp | st) & valid_mask;
+                while dirty != 0 {
+                    let bit = dirty.trailing_zeros() as usize;
+                    dirty &= dirty - 1;
+                    let i = base + bit;
+                    let fresh = (comp >> bit) & 1 == 0;
+                    let col = l.col_at(min, i);
+                    let d = [0, 1].map(|a| (f64::from(col[a]) + 0.5) * s - eye[a]);
+                    let dist2 = d[0] * d[0] + d[1] * d[1];
+                    due.push((!fresh, dist2.to_bits(), SunTile { layer, col }));
+                }
             }
         }
         if due.len() > FAR_SUN_TILES {
@@ -336,11 +350,25 @@ impl SunTerms {
                 continue;
             };
             let layer = (idx + 1) as u8;
-            for i in 0..l.versions.len() {
-                if l.is_computed(i) && l.is_stale(i) {
+            let n = l.versions.len();
+            for (w_idx, (&comp, &st)) in l.computed.iter().zip(&l.stale).enumerate() {
+                let base = w_idx * 64;
+                if base >= n {
+                    break;
+                }
+                let rem = n - base;
+                let valid_mask = if rem >= 64 {
+                    u64::MAX
+                } else {
+                    (1u64 << rem) - 1
+                };
+                let mut mask = comp & st & valid_mask;
+                while mask != 0 {
+                    let bit = mask.trailing_zeros() as usize;
+                    mask &= mask - 1;
                     out.push(SunTile {
                         layer,
-                        col: l.col_at(min, i),
+                        col: l.col_at(min, base + bit),
                     });
                 }
             }

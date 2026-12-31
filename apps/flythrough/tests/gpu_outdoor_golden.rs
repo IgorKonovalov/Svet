@@ -518,6 +518,11 @@ fn media_dawn_golden() {
         ));
         let mut s = frame.settings();
         s.aerial = aerial;
+        s.volumetrics = if aerial {
+            svet_render::VolumetricQuality::Medium
+        } else {
+            svet_render::VolumetricQuality::Off
+        };
         frame.apply_settings(&s);
         for _ in 0..16 {
             frame.render_once(&h.gpu, &camera, &LightSettings::default());

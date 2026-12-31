@@ -400,3 +400,21 @@ fn idle_redraw_plan_sleeps_until_heartbeat_and_wakes_on_input() {
         RedrawPlan::RedrawNow(ControlFlow::Wait)
     );
 }
+
+/// Plan 0220 Phase 2: `CurrentSurfaceTexture::Validation` logs once per episode, attempts one
+/// reconfigure when the device is alive, resets if the next acquire recovers, and exits quietly
+/// (no duplicate log spin) if `Validation` persists or immediately if the device is already lost.
+#[test]
+fn surface_validation_episode_logs_once_and_recovers_or_exits_without_spin() {
+    let mut ep = ValidationEpisode::default();
+    assert_eq!(ep.on_validation(false), ValidationAction::LogAndReconfigure);
+    // If reconfigure recovered and the next acquire succeeded, a later episode logs once again.
+    ep.on_acquired();
+    assert_eq!(ep.on_validation(false), ValidationAction::LogAndReconfigure);
+    // Consecutive Validation without recovery exits quietly without logging a second time.
+    assert_eq!(ep.on_validation(false), ValidationAction::ExitQuietly);
+
+    let mut lost_ep = ValidationEpisode::default();
+    assert_eq!(lost_ep.on_validation(true), ValidationAction::LogAndExit);
+    assert_eq!(lost_ep.on_validation(true), ValidationAction::ExitQuietly);
+}

@@ -743,7 +743,7 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         far_vis = textureLoad(vis_in, px, 0);
     }
     let key_active = sky_on() && (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.0
-        && (params.lighting & LIGHTING_HOOK_KEY_OFF) == 0u;
+        && !light_hook(LIGHTING_HOOK_KEY_OFF);
     let have_far_vis = lrec.far_water && far_vis.z > 0.5 * KEY_FROM_STORE;
     let need_surf_sun = !lrec.submerged && key_active && !have_far_vis;
     let surf_level = select(0u, start_level, lrec.far_water);

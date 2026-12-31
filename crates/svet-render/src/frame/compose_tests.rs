@@ -469,3 +469,51 @@ fn enable_f16_emitted_only_for_shaders_using_hf_aliases() {
             .starts_with("alias hf = f32;\n")
     );
 }
+
+/// Without `feature = "test-support"`, `ENABLE_LIGHT_HOOKS` is `false` so Naga constant-folds
+/// `light_hook` and `light2_hook` out of every shader, no shader branches directly on
+/// `params.lighting & LIGHTING_HOOK_*` or `params.lighting2 & LIGHTING2_HOOK_*`, and the 4
+/// retired hooks (`column_prior`, `pool`, `seed_stale_f`, `sky_end_is_sky`) are absent.
+#[test]
+fn non_test_support_prelude_folds_light_hooks_and_retired_arms_are_gone() {
+    let release_prelude = prelude_with_hf_and_hooks(None, false);
+    assert!(release_prelude.contains("const ENABLE_LIGHT_HOOKS: bool = false;\n"));
+    for retired in [
+        "LIGHTING_HOOK_COLUMN_PRIOR",
+        "LIGHTING_HOOK_POOL",
+        "LIGHTING_HOOK_SEED_STALE_F",
+        "LIGHTING_HOOK_SKY_END_IS_SKY",
+    ] {
+        assert!(
+            !release_prelude.contains(retired),
+            "{retired} still in prelude"
+        );
+    }
+    for (path, text) in shader_files() {
+        for retired in [
+            "LIGHTING_HOOK_COLUMN_PRIOR",
+            "LIGHTING_HOOK_POOL",
+            "LIGHTING_HOOK_SEED_STALE_F",
+            "LIGHTING_HOOK_SKY_END_IS_SKY",
+        ] {
+            assert!(!text.contains(retired), "{path} still references {retired}");
+        }
+        assert!(
+            !text.contains("params.lighting & LIGHTING_HOOK_")
+                && !text.contains("params.lighting2 & LIGHTING2_HOOK_"),
+            "{path} branches directly on LIGHTING_HOOK_* instead of light_hook/light2_hook"
+        );
+    }
+    // Every pass composed with `ENABLE_LIGHT_HOOKS = false` parses and validates under Naga.
+    let caps = wgpu::naga::valid::Capabilities::default();
+    for spec in &PASSES {
+        let uses_hf = spec.modules.iter().copied().any(uses_hf_alias);
+        let header = prelude_with_hf_and_hooks(uses_hf.then_some(false), false);
+        let composed = join_with_header(header, spec.modules, &NO_OVERRIDES);
+        let module = wgpu::naga::front::wgsl::parse_str(&composed.source)
+            .unwrap_or_else(|e| panic!("{}: {}", spec.label, e.emit_to_string(&composed.source)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), caps)
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{}: {e:?}", spec.label));
+    }
+}

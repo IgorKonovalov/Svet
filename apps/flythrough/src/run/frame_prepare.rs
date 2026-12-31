@@ -55,7 +55,7 @@ impl Run {
             if let Err(e) = self.stream_step(&mut enc) {
                 return Err(self.mirror_failed(e));
             }
-            stream_ms = self.stream.as_ref().and_then(|s| s.cpu_ms.last().copied());
+            stream_ms = self.stream.as_ref().and_then(|s| s.cpu_ms.back().copied());
         } else if let Some(gfx) = self.gfx.as_mut() {
             // The light radius follows the camera on the bounded level too.
             gfx.mirror.set_focus(voxel_of(self.fly.camera.position));
@@ -386,6 +386,7 @@ impl Run {
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);
+        self.modes.walkers.ghost_color = Some(svet_render::entities::MARK_COLORS[0]);
         let fed = scoped!(
             "entities: feed",
             crate::entities::feed(
@@ -413,7 +414,6 @@ impl Run {
             gfx.apply(|s| crate::run::set_upscaler(s, kind, s.scale));
         }
         gfx.apply(|s| s.lighting = self.modes.lighting);
-        gfx.frame.light_mut().set_light_hooks(self.modes.diag.hooks);
         gfx.frame.set_dt(step);
         // The testbed's clock moves by the loop's step (none while held); the engine holds none.
         let period = self.tick_step.period_us();
@@ -470,14 +470,12 @@ impl Run {
         let streamed = self.stream.is_some();
         let lod_r_full = self.args.lod_r_full();
         let probe_spacing = self.args.light.probe_spacing;
-        let mark_colors = self.args.extra.mark_colors;
         gfx.apply(|s| {
             (s.look, s.color) = (m.look, m.color);
             if streamed {
                 s.lod.r_full = lod_r_full;
             }
             s.probe_spacing = probe_spacing;
-            s.mark_colors = mark_colors;
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
             s.aerial = m.aerial;

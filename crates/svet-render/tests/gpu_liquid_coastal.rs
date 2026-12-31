@@ -980,3 +980,188 @@ fn gentle_slope_beach_swash_phases_and_leaves_vertical_pier_unchanged() {
         "receding swash trough at 0.15 m on 12 deg sand slope must darken wet sand ({down_mean:.4} vs dry {dry_mean:.4})"
     );
 }
+
+fn luma_ssim_rgba8(a: &[u8], b: &[u8]) -> f64 {
+    assert_eq!(a.len(), b.len());
+    let n = (a.len() / 4) as f64;
+    let to_y = |px: &[u8]| -> f64 {
+        0.2126 * f64::from(px[0]) / 255.0
+            + 0.7152 * f64::from(px[1]) / 255.0
+            + 0.0722 * f64::from(px[2]) / 255.0
+    };
+    let mean_a = a.chunks_exact(4).map(to_y).sum::<f64>() / n;
+    let mean_b = b.chunks_exact(4).map(to_y).sum::<f64>() / n;
+    let (mut var_a, mut var_b, mut cov) = (0.0, 0.0, 0.0);
+    for (pa, pb) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+        let da = to_y(pa) - mean_a;
+        let db = to_y(pb) - mean_b;
+        var_a += da * da;
+        var_b += db * db;
+        cov += da * db;
+    }
+    var_a /= n;
+    var_b /= n;
+    cov /= n;
+    let (c1, c2) = (0.01_f64 * 0.01, 0.03_f64 * 0.03);
+    ((2.0 * mean_a * mean_b + c1) * (2.0 * cov + c2))
+        / ((mean_a * mean_a + mean_b * mean_b + c1) * (var_a + var_b + c2))
+}
+
+fn populate_submerged_valley_clips(world: &World, rock: u16) {
+    // Craggy surrounding alpine ridges across L1 (`512`, `1600` vox) and L3 (`5200` vox) so
+    // `shade.wgsl`'s 8-octant x 3-ring underwater horizon taps exercise non-uniform mip maxima.
+    for (level, radius, z_top_chunks) in [(1u8, 7i32, 6i32), (2u8, 6i32, 5i32), (3u8, 6i32, 4i32)] {
+        let cell = 1i32 << u32::from(level);
+        let step = 64 * cell;
+        for cy in -radius..=radius {
+            for cx in -radius..=radius {
+                if cx.abs() <= 1 && cy.abs() <= 1 {
+                    continue;
+                }
+                let ridge_h = 180 + ((cx * 37 + cy * 73).rem_euclid(520));
+                for cz in 0..=z_top_chunks {
+                    let z0 = cz * step;
+                    let z1 = z0 + step;
+                    if z0 >= ridge_h {
+                        continue;
+                    }
+                    let clip = if z1 <= ridge_h - 4 * cell {
+                        Arc::new(ClipChunk::Uniform(rock))
+                    } else {
+                        let mut c = Chunk::uniform(AIR);
+                        for slot in 0..512 {
+                            let b = brick_of_slot(slot);
+                            let bx0 = cx * step + b[0] * 8 * cell;
+                            let by0 = cy * step + b[1] * 8 * cell;
+                            let bz0 = z0 + b[2] * 8 * cell;
+                            c.set_brick(
+                                slot,
+                                Brick::from_fn(|l| {
+                                    let wx = bx0 + l[0] * cell;
+                                    let wy = by0 + l[1] * cell;
+                                    let wz = bz0 + l[2] * cell;
+                                    let notch = (((wx * 13) ^ (wy * 29)).rem_euclid(96)) - 48;
+                                    if wz < ridge_h + notch { rock } else { AIR }
+                                }),
+                            );
+                        }
+                        Arc::new(ClipChunk::Cells(Box::new(c)))
+                    };
+                    world.insert_clip(ClipCoord::new(level, [cx, cy, cz]), clip);
+                }
+            }
+        }
+    }
+}
+
+/// Plan 0218 Phase 4 Done-when (c): hoisted unit octant vectors + mip-sampled `level_columns`
+/// (`mips 1, 2, 3` at `d_r = 512, 1600, 5200`) in underwater `shade.wgsl` match the exact
+/// `cos/sin` + mip-0 `column_top_if_loaded` reference with `SSIM >= 0.999`.
+#[test]
+#[ignore = "soak"]
+fn underwater_distant_valley_horizon_matches_mip0_reference_ssim() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let bed = table.push(Material {
+        albedo: [0.62, 0.58, 0.50],
+        roughness: 0.25,
+        metallic: 0.15,
+        ..Material::named("polished_bed")
+    });
+    let water = table.push(Material::liquid(
+        "lake",
+        LiquidOptics {
+            absorption_m: [0.10, 0.04, 0.02],
+            scattering_m: 0.01,
+            ior: 1.333,
+            wave_scale: 0.0,
+        },
+    ));
+    let world = World::generate(
+        ChunkExtent::new([-1, -1, 0], [2, 2, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if v[2] < 8 {
+                bed
+            } else if v[2] < 36 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+
+    let switch_t = [160.0_f32, 640.0, 2200.0, f32::MAX, f32::MAX, 6400.0];
+    let make_gpu = |w: &World| {
+        let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(w.extent()));
+        cfg.budget_bytes = 64 << 20;
+        cfg.clip_window = 16;
+        cfg.clip_records = 512;
+        cfg.clip_quads = 1 << 16;
+        let mut g = GpuWorld::with_config(&device, &queue, cfg);
+        g.set_far(3, switch_t);
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        g.sync(w, &mut enc).expect("sync");
+        queue.submit([enc.finish()]);
+        g
+    };
+
+    let (w, h) = (32u32, 32u32);
+    let mut frame = linear_frame(&device, &queue, w, h);
+    let sun = [0.25, 0.18, 0.951];
+    frame.set_sky(Some(Sky::new(Body::sun(sun), Body::moon(sun.map(|c| -c)))));
+    let mut st = frame.settings();
+    st.lighting.filter = true;
+    st.lighting.exposure = Exposure::Manual(0.003);
+    frame.apply_settings(&st);
+    frame.set_far_field(true, switch_t);
+
+    let cam = Camera {
+        position: Vec3::new(0.5, 0.5, 18.0),
+        yaw: 0.35,
+        pitch: -0.55,
+        vfov: 60.0_f32.to_radians(),
+    };
+    let light = LightSettings::default();
+    let render_settled = |f: &mut Frame, g: &GpuWorld| {
+        f.reset_history();
+        for _ in 0..4 {
+            f.render_once(g, &cam, &light);
+        }
+        read_rgba8(&device, &queue, f.target())
+    };
+
+    let open_gpu = make_gpu(&world);
+    let open_img = render_settled(&mut frame, &open_gpu);
+    populate_submerged_valley_clips(&world, bed);
+    let valley_gpu = make_gpu(&world);
+    let fast_img = render_settled(&mut frame, &valley_gpu);
+    assert_ne!(
+        open_img, fast_img,
+        "distant valley clip walls must modulate submerged lakebed sky reflection"
+    );
+
+    let builtin = svet_render::SHADER_MODULES
+        .iter()
+        .find(|(n, _)| *n == "shade.wgsl")
+        .expect("shade.wgsl listed")
+        .1;
+    let mip_line = "let ring_mips = array<u32, 3>(1u, 2u, 3u);";
+    assert_eq!(builtin.matches(mip_line).count(), 1);
+    let ref_src = builtin.replace(mip_line, "let ring_mips = array<u32, 3>(0u, 0u, 0u);");
+    frame
+        .reload_shaders(&svet_render::ModuleOverrides::from([(
+            "shade.wgsl".to_string(),
+            ref_src,
+        )]))
+        .expect("mip-0 shade.wgsl reference compiles");
+    let ref_img = render_settled(&mut frame, &valley_gpu);
+    let ssim = luma_ssim_rgba8(&fast_img, &ref_img);
+    println!("underwater distant-valley horizon mip-sampled vs mip-0 SSIM = {ssim:.6}");
+    assert!(
+        ssim >= 0.999,
+        "underwater horizon mip sampling must hold SSIM >= 0.999 against mip-0, got {ssim:.6}"
+    );
+}

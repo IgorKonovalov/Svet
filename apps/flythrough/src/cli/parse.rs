@@ -61,7 +61,14 @@ pub fn parse_args_with_env<F: Fn(&str) -> Option<String>>(
     layers.set_profile(Layer::Flag, flag_profile);
     layers.edits[Layer::File as usize] = loaded.edits;
 
-    parse_args_with_layers(argv, config_target, loaded.warnings, layers)
+    let mut args = parse_args_with_layers(argv, config_target, loaded.warnings, layers)?;
+    if let Some(raw) = env("SVET_QUIT_AT_LOADING_FRAME") {
+        args.loading.quit_at = Some(
+            raw.parse::<u32>()
+                .map_err(|e| format!("SVET_QUIT_AT_LOADING_FRAME: {e}"))?,
+        );
+    }
+    Ok(args)
 }
 
 /// Parses `argv` for an in-process scene/source/file switch while preserving `prev`'s resolved
@@ -291,7 +298,6 @@ impl Args {
             config_warnings: Vec::new(),
             profile: svet_render::Profile::Floor,
             light_cap: svet_render::MAX_LIGHTS as u32,
-            light_hooks: svet_render::settings::LightHooks::default(),
             output_hint: None,
             audio: AudioArgs {
                 on: false,

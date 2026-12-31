@@ -328,7 +328,8 @@ pub fn atrous_dispatches(frame: &Frame) -> u32 {
 }
 
 /// The `ComputePass` scopes opened by `Frame::encode`'s pass recorder (including exposure) on the
-/// last encode (Plan 0151 Phase 5).
+/// last encode; coalesced across both untimed (`None`) and whole-frame 2-timestamp
+/// [`PassTimer::whole_frame`] modes (Plan 0151 Phase 5, Plan 0218 Phase 3).
 pub fn compute_passes(frame: &Frame) -> u32 {
     frame
         .state
@@ -569,4 +570,42 @@ pub fn subvoxel_reserved_bytes(frame: &Frame) -> u64 {
 /// header (`ADR-0129`).
 pub fn subvoxel_stats(frame: &Frame) -> crate::subvoxel::SubvoxelStats {
     frame.subvoxel.read_stats(&frame.device, &frame.queue)
+}
+
+/// Frame-side GPU bytes occupied by the lazy 3D froxel targets (`0` while
+/// [`crate::VolumetricQuality::Off`] or before participating media is active; ADR-0133).
+pub fn froxel_bytes(frame: &Frame) -> u64 {
+    frame.media.bytes()
+}
+
+/// Number of froxel compute dispatches (`0` or `3`) recorded on the last encode (ADR-0133).
+pub fn froxel_dispatches(frame: &Frame) -> u32 {
+    frame
+        .media
+        .last_dispatches
+        .load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The 3D `Rgba16Float` `scatter_hist` volume written on the last encode, or `None` before
+/// froxel targets are allocated (ADR-0133).
+pub fn froxel_scatter_hist(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame
+        .media
+        .targets
+        .get()
+        .map(|t| &t.scatter_hist[frame.cur])
+}
+
+/// Snapshot of `(aabb, frames_left)` currently retained in `History::dig_held` (bounded to
+/// `<= MAX_EDITS`, Plan 0218 Phase 4).
+pub fn dig_held_boxes(frame: &Frame) -> Vec<([[i32; 3]; 2], u8)> {
+    frame
+        .state
+        .history
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .dig_held
+        .iter()
+        .map(|e| (e.aabb, e.frames_left))
+        .collect()
 }

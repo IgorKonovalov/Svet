@@ -1,261 +1,9 @@
-//! The engine's testbed (milestone 1 in `docs/roadmap.md`): a window showing the ray-marched
-//! cave lit by a headlamp. Fly, dig, and read the per-material counts each edit returns.
+//! Command-line configuration and layered settings for the `flythrough` engine testbed.
 //!
-//! By default the cave is unbounded and streams around the camera (ADR-0003): full detail
-//! within `r_full` chunks, mips out to `r_lod`. `--level` generates the bounded level instead.
-//! `--source cave|level|showcase` picks the world: the streamed cave (the default), the level
-//! (as `--level`), or the showcase cavern (`flythrough::showcase`), a bounded hall lit by four
-//! emissive ores, started at its `hall` shot with the lamp off as every source (`--lamp on` or `F7` turns it on)
-//! and a light radius of 19 chunks unless `--light-radius` is given; it walks, digs and
-//! collapses as the level does, and does not take `--save`, `--replay`, `--vault`,
-//! `--autopilot`, `--room` or `--castle`. `--source outdoor` streams the outdoor hills
-//! (`flythrough::outdoor`) under a sky whose time of day the run's clock keeps
-//! (`flythrough::daylight`): `--spawn`, `--time`, `--day-length`, `--sky`; it does not take
-//! `--level`, `--castle`, `--vault` or `--room`. `--source ruins` streams the ruins demo
-//! world (the `ruins` crate: a canyon carved by erosion, with lakes) under the same sky,
-//! started at its `lake` shot; it takes what the outdoor hills refuse less `--spawn`.
-//! `--source beach` streams the tropical atoll and open-ocean demo world (the `atoll` crate)
-//! under the same sky, started at its `shore` shot (`--shot shore|lagoon|reef|overlook`). The
-//! menu's `source` entry switches it in process,
-//! through `cave`, `level`, `showcase`, `outdoor`, `ruins` and `beach`, each with its own start settings. The
-//! banner's line starts `source NAME` on every source.
-//! `--shot NAME` starts at a named shot of a source that has them: the showcase's
-//! `hall|chasm|crystals` (its pose and exposure instead of `hall`'s), the ruins'
-//! `lake|canyon|overlook|facade|cliff` (`ruins::SHOT_NAMES`, placed by the first lake site), or
-//! the beach's `shore|lagoon|reef|overlook` (`atoll::SHOT_NAMES`). `--pose vein|patch` (with `--level`) starts at the settle rig's still
-//! camera of that name (`flythrough::VEIN_POSE`, `PATCH_POSE`) on auto exposure unless
-//! `--exposure` is given; the banner shows `pose vein` until the camera first moves.
-//!
-//! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins|beach] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
-//! [--castle-shot gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia|approach|skyline] [--walk] [--render WxH] [--frames N] [--bench N]
-//! [--autopilot] [--census] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
-//! [--headless] [--look PRESET] [--far-normal LO,HI] [--view VIEW]
-//! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]
-//! [--audio] [--audio-debug] [--room METRES] [--room-line] [--absorption A] [--mic]
-//! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
-//! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--beacon-lights 0|1|2] [--beacon-light-intensity F] [--beacon-share P] [--lamp on|off]
-//! [--lamp-kelvin K|white]
-//! [--filter on|off] [--light-radius N]
-//! [--lamp-bounce on|off] [--probe-spacing N]
-//! [--internal-scale 1|1.5|2] [--sharpen S] [--upscaler off|fsr2] [--pan DEG_PER_S]
-//! [--jitter-phases N] [--dither on|off] [--pace free|compositor]
-//! [--exposure auto|E]
-//! [--adaptation eye|symmetric|instant] [--adapt LIGHT,CONE,ROD,FLOOR] [--metering centre|average]
-//! [--exposure-comp EV]
-//! [--path cave|showcase|castle|castle-sun|outdoor|woods|ruins] [--path-mode bench|tour] [--report DIR] [--tester]`.
-//! `--path NAME` flies that scene's camera path (`flythrough::path`; the scene's own flags and
-//! seed 1 are required): `--path-mode bench` (the default) once by wall time (1/60 s a headless
-//! frame) with the lamp off unless `--lamp on` is given, then exits; `tour` loops it, the first move, look or dig hands the camera to the
-//! keys and `T` resumes the path from its nearest point. The banner shows the mode always
-//! (`benchmark 23 s / 37 s`). `--report DIR` writes `DIR/run.json` at exit
-//! (`flythrough::report`). Under `--tester` a benchmark over a far field holds its start, its
-//! clock and its recorded frames until the far field is whole or `path::FAR_WAIT_MAX_S` has
-//! passed (`far field filling 12 s, benchmark next`; the report's `far_fill`). `--tester` leaves movement, look, the dig, `F1` (a help panel), `T`
-//! and `Esc` and turns every other key off, the stats HUD among them. `--check-args` parses the
-//! arguments, prints `flythrough: arguments ok` and exits 0, opening nothing.
-//! `--help` prints every flag the parser reads, one row each from the flag table ([`flags`]),
-//! and exits 0.
-//! `--exposure auto` (the default) adapts like an eye (ADR-0033), `--exposure E` fixes it
-//! (`--exposure 1` is the old look); `--adaptation` picks the auto preset (`eye`: 0.15 s toward
-//! bright, 2 s then 10 s below a cone floor of 2^-6 toward dark, at most 16; `symmetric`: 0.67 s
-//! both ways; `instant`), `--adapt` replaces its three time constants (seconds) and its floor, and
-//! `--metering` weights the meter toward the view's centre or not, and `--exposure-comp`
-//! shifts the auto exposure's key (0 by default; the banner names it when it is not 0). the menu's `exposure` cycles `auto` with the
-//! preset, `auto symmetric` and `manual` (holding the exposure of the moment); the banner names
-//! the mode and its exposure in EV, the stats HUD's exposure row adds the metered scene and the
-//! settled exposure, and stdout prints that row every half second while the exposure moves.
-//! `--render` fixes the frame's output resolution (the window scales it); `--internal-scale`
-//! renders at the output size divided by it on each edge under FSR 2 (default 2: 540p for
-//! 1080p); `--sharpen S` sets FSR 2's RCAS sharpening, 0 to 1 (default 0.5, 0 off);
-//! `--upscaler off|fsr2` picks the upscaler: `off` renders at the output size, unjittered,
-//! `fsr2` FSR 2 (ADR-0034) at `--internal-scale` with its own jitter; without it the upscaler
-//! is `off` at `--internal-scale 1`, else `fsr2`, so no flag starts in `fsr2` at 2.
-//! The quality setting is FSR 2 at scale 1 with the far normal scaled to the same voxels,
-//! `--upscaler fsr2 --internal-scale 1 --far-normal 3,9` (about twice the default's march). In
-//! a window `F10` cycles off and fsr2, printing the mode and showing it in a banner, the
-//! menu's `sharpen` cycles the sharpening (0.5, 0.25, 0; the upscaler keeps its history), its `far normal` the far normal
-//! (`[2, 6]`, `[1, 2]`, off), and `--pan DEG_PER_S` turns the camera at a constant yaw rate
-//! (positive to the left, by the frame's measured interval) that the menu's `pan` stops and starts;
-//! the stats HUD names all four on one row; FSR 2's candidate knobs, off by default, are
-//! `--jitter-phases N` (its jitter's phase count) and `--dither on` (a static one-level dither
-//! in its tone pass), each named in the banner's fsr2 line when set;
-//! `--frames` exits after N frames, printing the readings (`Enter`) over the last ones and the
-//! stats HUD's rows; `--pace free|compositor` (default `free`) picks whether the window
-//! asks the compositor for a frame callback before each present (`svet_app::Pacing`): with it
-//! the next frame starts only after the compositor showed this one; `free` starts it at once.
-//! The banner's `pace` row names the mode for `hud::BANNER_MS` after the start.
-//! The stats HUD's `pace` row names the mode beside the wall, CPU and GPU time of a frame, and
-//! the `frames:` line at exit gives the wall time between frames beside the CPU and GPU; `--hud` starts with the stats HUD shown (`F2` toggles it); `--bench` sends N bench inputs on the first
-//! frame; `--autopilot` digs, flies 300 m out and back and prints the streaming readings (see
-//! [`Autopilot`]); `--cutaway auto|on|off` sets the cutaway view's start state (default `auto`:
-//! on while the camera's voxel is neither air nor translucent, so a camera in rock or outside
-//! the world sees each cavern's far wall through the rock; `X` cycles the three, and the
-//! autopilot never changes it); `--census` prints the world's brick census (`World::brick_census`) on exit,
-//! after any bench; `--sync-ms` sets the mirror's
-//! sync time per frame on a streamed world (default 6, ADR-0089; 0 is none); `--workers N` sets the streamer's
-//! generation workers (default half the logical cores, at least 1); `--mirror-pack
-//! inline|workers` packs a streamed world's new mirror records on the render thread or copies
-//! them from the stream workers' slot images (ADR-0056; `U` flips it, the banner's and the
-//! HUD's `mirror pack workers` row name it; default `workers`); `--mirror-budget`
-//! sets the VRAM the mirror reserves for its pool, masks and records at startup (ADR-0013;
-//! default 3072 MiB streamed, and on the level what its bricks, the dig headroom and its chunks
-//! need, with records for the residency's ball when streaming), and while streaming the full
-//! radius follows the mirror's pressure (the fuller of its pool slots and records): a chunk down after 30 frames above 0.9, a chunk up after 300 frames below
-//! 0.7, between 6 and the configured radius, each change printed and on the HUD;
-//! `--residency` sets the streamed radii (default `flythrough::RESIDENCY`, hysteresis 1);
-//! `--headless` runs the
-//! same frames on an offscreen target with no window; `--walk` (with `--level`) starts in walk
-//! mode, the body spawned in the spawn pocket. The fly-through starts in `face`
-//! (`LookPreset::DEFAULT`, honest cubes with the far normal at `[2, 6]`, ADR-0041), and prints
-//! that look first; `--look` picks
-//! the starting preset (`flythrough::LookPreset`: `face`, `gradient27`), a
-//! normal mode. `--far-normal LO,HI` (`--look face` starts with it off) blends
-//! face mode's shading normal toward the 27-count gradient where a voxel spans fewer than `HI`
-//! pixels, all the way at `LO` (`LookSettings::far_normal`); the banner and the look line show it
-//! in face mode, `far normal off` in the others, and the menu's `look` leaves it alone. `--view`
-//! starts in a view (`shaded`, `normals`, `hitmask`, `steps`, `albedo`; with
-//! `--frames`, `steps` prints the last frame's mean and p99 steps per ray on exit);
-//! `F9` cycles the views in that order, the banner naming the view;
-//! `--translucent-layers` sets how many translucent voxels are composited in front of the opaque
-//! hit (default 4, 0 ignores them). `--emissive-ore off` keeps the ore dark (by default it
-//! glows, `flythrough::ORE_EMISSION`, and lights the cave through the light pass's emissive
-//! samples); `--ore-kinds one` keeps the cave's ore in one row (by default its veins are dim,
-//! ore or beacon, `cave::OreKinds`); the menu's `ore pulse` pulses its emission scale (the probe volume sees the ore at the pulse's
-//! average); `--lamp on` turns the headlamp on (off by default);
-//! with `--view steps` and `--frames`, the exit prints the lamp shadow rays' cost too;
-//! `--filter off` shows the temporal pass's accumulation unfiltered;
-//! `--light-radius N` sets the chunks around the camera whose emitters light the frame
-//! (default 4);
-//! the light is the store (ADR-0046), filled from nothing by the live queue at the brick level (8 voxels, 4096 samples a
-//! brick direction): before the first frame, at full GPU, the chunks within `--near R` (default
-//! 2, Chebyshev) of the camera's at 4096 and every other mirrored chunk a coarse pass at
-//! `--coarse N` (default 256; 0 none, and then the near chunks alone); after it, a slice a frame
-//! refines the coarse chunks nearest first, each fading from its coarse value, and a chunk the
-//! mirror gains takes its coarse pass first, unless it lies within `--full-first off|N` of the
-//! camera's (default `--near`'s radius; `off` gives every blank chunk the coarse pass first; key
-//! the menu's `full-first` toggles `off` and `2`); its row in the banner, its depth on the HUD's store
-//! row and a `bake queue:` line a second on stdout; `--bake-slice WAITING,LANDED,DIG` sets the
-//! slice a frame while in-view work waits, after it lands, and its extra while a dig's bricks
-//! wait (the profile's by default; 1.5,1,3);
-//! `--missing-light black|neighbor|parent|chain` what a cube face with no baked value reads
-//! (ADR-0053: its chunk's summary, its face neighbours', its parent cells'; default `chain`; key
-//! the menu's `missing light` cycles it; the banner's queue row and the HUD's store row name it, and the `bake queue:`
-//! line prints the no-value, fallback and still-black shares); `--reach full|partial` whether a
-//! chunk whose light reach crosses the streamer's full radius waits for it (`full`, the default)
-//! or bakes from the chunks resident full, flagged partial and re-queued as a refinement when a
-//! chunk within its reach arrives (`partial`; the menu's `reach` toggles it; the banner's queue row, the
-//! HUD's queue row and the `bake queue step:` line name it); a dig re-bakes its rings in the queue, ahead of
-//! every other job, the slice growing by `--bake-slice`'s `DIG` while they wait, and
-//! `--dig-reach off` turns off ring 3 (the chunks within the light radius of a dig that touched
-//! lit bricks); `--bake-thread on|off` runs the live queue's sliced steps on the bake thread or in
-//! lockstep (default `on` in a window, `off` under `--headless`; the banner's queue row and the
-//! HUD's queue row name it); a `dig settled:` line when a dig's rings are baked (rings 1 and 2's
-//! names `digs whole N`, the chunks it reached that held no light block); `--glide V` moves the
-//! camera along its heading at `V` voxels a second (`--pose vein-flight` starts the settle rig's
-//! flight to the vein); `--lamp-bounce off` turns the lamp's bounce
-//! from the probe volume off (on by default, ADR-0043's lamp channel; `--indirect on|off` is its
-//! alias); `--probe-spacing N` sets the voxels between its probes
-//! (default 16, 1.6 m; 4 to 64). In a window
-//! the menu's lighting page toggles the lamp (`F7`), the lamp's bounce, the exposure, and the
-//! filter iterations, each printing the lighting modes;
-//! with the stats HUD shown,
-//! two rows read every frame pass's GPU time and the light samples with those modes.
-//! The menu's `look` cycles the look presets, naming the look on the banner.
-//! `--vault` places a 16-voxel room with an indestructible
-//! shell 10 m along +x from the spawn, written over the cave as it generates (on the level, clamped
-//! inside the extent).
-//!
-//! `--castle` (the streamed cave only; not with `--level`, `--vault` or `--room`) builds a
-//! gothic castle at startup as a multi-model `.vox` scene (`flythrough::castle`), parses it
-//! back, maps its palette to the castle's material rows and stamps it at generation into a
-//! hall of air over a rock plinth, the gate facing the spawn. It prints each stage's time and
-//! the prefabs' bytes, and the banner names it and the shot. `--castle-out PATH` (implies
-//! `--castle`) also writes the generated `.vox` to `PATH`. `--castle-shot NAME` (implies
-//! `--castle`) starts at one of `flythrough::castle::CastleShot`'s poses instead of the gate
-//! (the spawn), and the menu's `next castle shot` moves the camera to the next shot, printing and showing its name.
-//! The cave's castle keeps the hall's fortress and its dungeon; the hills' stands in the
-//! crusader fortress, whose shots (`ward`, `ramp`, `wall`, `loggia`) the cave refuses, as the
-//! hills refuse `dungeon`.
-//!
-//! The menu's `stamp` stamps that 16-voxel room at runtime, unrotated, with its minimum corner at the voxel
-//! the dig ray hits, and prints what it changed like a dig does.
-//!
-//! Every edit goes through the simulation split (ADR-0007, ADR-0010): digs, fills, stamps, the
-//! bench and the crumble are inputs a shared client sends to a server running
-//! `flythrough::logic::DigLogic` (`--logic
-//! native`, the default) or the same logic as a component hosted on `wasmtime` (`--logic wasm`,
-//! from `target/guests/flythrough-logic.wasm`, or `--logic wasm=PATH`; needs a build with
-//! `--features wasm`, and `scripts/build-guests.sh` builds the component). The fly-through prints
-//! which runs; a hosted logic that fails (a trap, its fuel, its memory cap) is printed once and
-//! stopped, and the session continues without it. The native logic is fail-stop: a panic in it
-//! unwinds out of the server's tick and ends the process, as any panic does. Replay
-//! re-simulates through the chosen logic too. A session that ends on an error (a replay log that
-//! does not read or re-simulate, a mirror sync that fails, an autopilot settle that times out)
-//! runs the normal teardown, then prints the error once and exits with status 1.
-//! One server tick runs per frame before the mirror sync, and the printed edit lines come from the
-//! client's events. With `--level`, `--save` writes the session's log file on exit and prints the
-//! world's hash; `--replay` rebuilds a saved session's world by re-simulating its inputs before the
-//! first frame and prints the same hash. Everything the session changes is in the log: digs,
-//! fills, the bench, the stamps (the save's header carries the room's content, ADR-0014) and
-//! the collapse's drops and removals. The autopilot's carve (streaming only) goes through the
-//! server too and prints whether its op is in the server's log. `--vault` combines with both, but the room placed at generation is not an
-//! op and the save does not record it: a session saved with `--vault` replays to its world
-//! with `--replay PATH --vault`.
-//!
-//! Keys: `G` toggles fly and walk mode (guarded by resident chunks on streamed worlds); in walk
-//! mode `W A S D` walk at 3 m/s and `Space` jumps, or, held against
-//! a wall with a standable top within 1.2 m, climbs it. On the bounded level the fly-through
-//! keeps a coarse grid and walkable map updated from every edit; the menu's `coarse print` prints them.
-//!
-//! A gamepad (`--pad on`, the default in a window; never headless or under the autopilot) flies
-//! as the keys and mouse do: the left stick moves at a speed set by its deflection, the right
-//! stick looks, `L1`/`R1` sink and rise, `R3` latches boost, and walking `South` jumps; `R2`
-//! digs, `L2` fills, the D-pad's up and down step the dig radius, `North` toggles walking,
-//! `West` cycles the cutaway, `East` knocks and `Start` toggles the stats HUD. A machine where `gilrs` cannot start runs
-//! without a pad. The startup lines name the pad and its power or print `pad: none`; a pad
-//! plugged in later becomes the active one, and each connect and disconnect prints a line. The
-//! HUD shows the active pad's row.
-//!
-//! Collapse (bounded level, ADR-0008): after every dig the logic asks the server's coarse grid
-//! which regions lost their support, and the fly-through prints each as `unsupported: N cells,
-//! {material: count}`. Each region falls 8 voxels a tick, one tick a frame, through and
-//! crushing the cells too thin to hold it (ADR-0016), until it lands (`landed after N ticks,
-//! fell M voxels`, then `, crushed K voxels, P rubble` when it crushed any, piled on top of
-//! it). A region that cannot move prints `wedged: N cells, {material: count}, cannot fall`,
-//! and a refused drop `drop refused: ...`. The menu's `crumble` toggles removing it with rubble (a quarter of
-//! its volume) instead. The readings (`Enter`) add the region count of the last dig's query.
-//!
-//! `--audio` opens the default output device; the menu's `knock` (the pad's `East`) plays a
-//! knock and its `hum` a looping hum at the point the last left click dug; every frame probes
-//! their occlusion through the world. Its `pulse` plays a looping pulse (a knock each second)
-//! there, to hear the echoes in its gaps; `echoes` toggles the early reflections. `--audio-debug` is
-//! `--audio` plus a line a second of the output callback's readings, a `room sent: T60 .. mfp ..
-//! energy ..` line for every room the tail is sent, a line when room fans start being discarded
-//! (the listener inside a solid) and one when they stop, and on exit writes the last
-//! 60 s the callback handed the device to `flythrough-audio-debug.wav`. `FLYTHROUGH_HRIR=<pack>`
-//! in the environment loads that HRIR pack instead of the shipped one. `tail` toggles the late
-//! tail. `--absorption A` sets the cave row's absorption per metre (default 0.3). `--mic`
-//! (implies `--audio`) plays the default input device at the listener with its direct path
-//! off, so it is heard only off the walls and in the tail; wear headphones.
-//!
-//! The balance (`svet_audio::MixSettings`) is live. The mixer sets the echo and tail levels by
-//! the room's mean free path through its default room curves; the menu's `echo trim` steps a trim on
-//! the echoes by 3 dB, `tail trim` one on the tail (each -24 to +12 dB), `pre-delay` the tail's
-//! pre-delay by 10 ms (0 to 200 ms), `tail lines` switches the tail's lines between handing over and
-//! gliding, and `direct delay` switches the direct path's propagation delay. Each prints a line
-//! `mix: echoes <trim> dB (room <curve> dB at mfp <m> m), tail <trim> dB (room <curve> dB),
-//! pre-delay .. ms, tail lines .., direct delay ..`, which the readings (`Enter`), the start (with `--audio` or
-//! `--room-line`) and every room that moves a curve by 0.5 dB or more print too.
-//! `--echo-db`, `--tail-db`, `--predelay-ms`, `--tail-glide` and `--direct-delay` set the same
-//! at the start. `--flat-mix` sets both curves flat at 0 dB (the line reads `room flat`) and
-//! the trims' ranges to -12 to +30 dB for the echoes and -30 to +6 dB for the tail, the
-//! absolute levels of a balance picked before the curves.
-//!
-//! `--room METERS` runs in a closed cube of air of that edge inside 2 m of rock, spawned at its
-//! centre, and implies `--room-line`: a line `room: V .. S .. mfp .. alpha .. T60 .. energy ..`
-//! whenever the listener's room fan completes (the readings, `Enter`, and `--audio-debug` print it too). Without
-//! `--audio`, `--room-line` runs the room fan with no output device: its block clock never
-//! advances, so a fan completes 8 frames after the start or after a 1 m move.
+//! `flythrough --help` prints every flag from [`flags::table`], `flythrough --keys` prints the live
+//! key and menu tree (`hud::menu::keys_text`), and `flythrough --settings` prints the resolved
+//! `RenderSettings` layers (`profile < settings.toml < flags < window`, ADR-0058). Full user and
+//! agent usage lives in `docs/flythrough.md`.
 
 use crate::audio::Mix;
 use crate::castle;
@@ -571,7 +319,7 @@ impl RenderSize {
 }
 
 /// Render-setting leaves without dedicated CLI flags (plus custom `AutoExposure` base curves from
-/// `settings.toml`) so all 62 `RenderSettings::FIELDS` flow through `Args` into `Modes`,
+/// `settings.toml`) so every `RenderSettings::FIELDS` leaf flows through `Args` into `Modes`,
 /// `GfxPlan`, and `Frame` (ADR-0058, Plan 0073).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ExtraSettings {
@@ -592,7 +340,6 @@ pub(crate) struct ExtraSettings {
     pub(crate) light_chunk_cap: u32,
     pub(crate) light_sync_samples: u32,
     pub(crate) sync_budget_bytes: u64,
-    pub(crate) mark_colors: [[f32; 3]; 2],
 }
 
 impl Default for ExtraSettings {
@@ -615,7 +362,6 @@ impl Default for ExtraSettings {
             light_chunk_cap: build.light_chunk_cap,
             light_sync_samples: build.light_sync_samples,
             sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
-            mark_colors: svet_render::entities::MARK_COLORS,
         }
     }
 }
@@ -767,9 +513,6 @@ pub struct Args {
     /// Slots of the list of lights shaded, the headlamp's included
     /// (`svet_render::Frame::set_light_cap`): the profile's.
     pub(crate) light_cap: u32,
-    /// `--light-hooks`: the light passes' reading hooks (`svet_render::settings::LightHooks`); none
-    /// without.
-    pub(crate) light_hooks: svet_render::settings::LightHooks,
     /// The output size of a headless run with no `--render`, and the window's first size:
     /// the `--profile`'s hint when one is given, else none (1280 x 720). The portable
     /// profile's renders in a window too ([`Args::fixed_output`]).
@@ -982,9 +725,6 @@ impl Args {
         m.vines = self.mode.is_outdoor() && self.outdoor.vines;
         m.show_belt = !self.mode.is_specimens();
         m.light_cap = self.light_cap;
-        // `--light-hooks` seeds the hooks the frame takes each frame (the menu's key jitter and
-        // stair rules flip two of them).
-        m.diag.hooks = self.light_hooks;
         m.far = self.far_draw.then(|| crate::run::far::far_row(self));
         m.profile = self.profile_row(&self.render_settings(), &[]);
         m.set_auto(self.light.adaptation, self.start_auto());

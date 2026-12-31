@@ -405,8 +405,6 @@ fn the_diagnosis_switches_name_their_mode_in_the_banner() {
     let mut t = 10_000.0;
     for (name, row, word) in [
         ("filter", "filter off", "filter off"),
-        ("key jitter", "key jitter off", "key jitter off, "),
-        ("stair rules", "stair rules off", "stair rules off, "),
         ("queue freeze", "queue freeze on", "queue freeze on, "),
     ] {
         let tog = TOGGLES.iter().find(|x| x.name == name).unwrap();
@@ -427,19 +425,4 @@ fn the_diagnosis_switches_name_their_mode_in_the_banner() {
     }
     assert_eq!(m.diag, start.diag);
     assert_eq!(m.lighting, start.lighting);
-}
-
-/// Light hooks on `Modes` format into the diagnostic line: `light hooks keyoff+skyalways`; none, no words.
-#[test]
-fn the_light_hooks_flag_seeds_the_modes_and_the_line_names_them() {
-    let parse = |a: &[&str]| crate::cli::parse_args_from(crate::test_support::argv(a));
-    let mut m = parse(&[]).expect("parses").start_modes(0.0);
-    let mut words = String::new();
-    m.write_diag(&mut words);
-    assert!(!words.contains("light hooks"), "{words}");
-    m.diag.hooks.key_off = true;
-    m.diag.hooks.sky_ray_always = true;
-    let mut words = String::new();
-    m.write_diag(&mut words);
-    assert!(words.contains("light hooks keyoff+skyalways, "), "{words}");
 }

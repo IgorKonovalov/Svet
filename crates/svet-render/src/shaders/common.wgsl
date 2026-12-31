@@ -146,6 +146,23 @@ struct Params {
 
 @group(0) @binding(0) var<uniform> params: Params;
 
+// White-box reading hooks (`LightHooks` under `feature = "test-support"`): when
+// `ENABLE_LIGHT_HOOKS` is `false` (default release builds), Naga constant-folds both functions
+// to `false` with zero `params.lighting` / `params.lighting2` uniform branches (Plan 0220 Phase 3).
+fn light_hook(mask: u32) -> bool {
+    if (!ENABLE_LIGHT_HOOKS) {
+        return false;
+    }
+    return (params.lighting & mask) != 0u;
+}
+
+fn light2_hook(mask: u32) -> bool {
+    if (!ENABLE_LIGHT_HOOKS) {
+        return false;
+    }
+    return (params.lighting2 & mask) != 0u;
+}
+
 // One analytic light (`Light` in frame/lights.rs, ADR-0044): position in voxels, radiance on
 // the axis at one voxel, the cone's axis and cosines (cos_outer -1 or less: a point light),
 // a linear colour and the LIGHT_ON, LIGHT_SHADOWS and LIGHT_BOUNCE flags.

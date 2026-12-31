@@ -1069,8 +1069,9 @@ fn composite_precomputed_open_cam_and_flag_any_marks() {
         return;
     };
     // Rock floor at z < 16 with a partial rock overhang at z in 24..28 covering x < 32 so half
-    // of the camera's 16-tap ring at (32, 32, 18) is under the canopy and hits beneath the
-    // overhang have open_hit < 1, exercising open_cam.
+    // of the camera's 16-tap ring at voxel centre (32.5, 32.5, 18.0) is under the canopy (9/16
+    // open without straddling the x = 32 integer boundary under GPU SFU cos(pi/2)) and hits
+    // beneath the overhang have open_hit < 1, exercising open_cam.
     let mut table = MaterialTable::new();
     table.push(Material::named("rock"));
     let world = World::generate(
@@ -1086,7 +1087,7 @@ fn composite_precomputed_open_cam_and_flag_any_marks() {
     );
     let gpu = mirror_of(&device, &queue, &world);
     let cam = Camera {
-        position: Vec3::new(32.0, 32.0, 18.0),
+        position: Vec3::new(32.5, 32.5, 18.0),
         yaw: std::f32::consts::PI,
         pitch: -0.1,
         vfov: 60f32.to_radians(),
@@ -1804,3 +1805,162 @@ fn thumbnail_tap_maps_non_black_256x144_frames_without_blocking_and_writes_lates
     tap.reset();
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
 }
+
+fn submit_checked_encode(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    light: &LightSettings,
+    timer: Option<&svet_render::PassTimer>,
+    tag: &str,
+) -> u32 {
+    frame.advance();
+    let p = frame.params(gpu, &camera(), light);
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    frame.encode(&mut enc, gpu, &p, timer);
+    if let Some(t) = timer {
+        t.resolve(&mut enc);
+    }
+    queue.submit([enc.finish()]);
+    assert!(
+        pollster::block_on(scope.pop()).is_none(),
+        "{tag} encode/resolve produced validation error"
+    );
+    svet_render::debug::compute_passes(frame)
+}
+
+/// Plan 0218 Phase 3: a default outdoor `Frame::encode` (`RenderSettings::default()`, sky +
+/// clouds + froxels + FSR 2 + bloom) records `<= 6` coalesced `ComputePass`es in both untimed
+/// (`None`) and whole-frame 2-timestamp `PassTimer` modes (vs `>= 25` in per-pass mode) while
+/// resolving a finite positive total frame `ms` in slot `0` with zero unwritten-query validation
+/// errors, including when `far raster` or post-FSR 2 `precip` brackets the frame.
+#[test]
+fn default_outdoor_frame_coalesces_compute_passes_untimed_and_in_whole_frame_timer_mode() {
+    let Some((device, queue)) = timed_device() else {
+        return;
+    };
+    let world = floor();
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        svet_render::GpuWorldConfig {
+            budget_bytes: 64 << 20,
+            clip_window: 3,
+            clip_records: 64,
+            clip_quads: 1 << 16,
+            ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
+        },
+    );
+    {
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        gpu.sync(&world, &mut enc).expect("sync");
+        queue.submit([enc.finish()]);
+    }
+
+    let mut frame = Frame::with_sizes(&device, &queue, [160, 90], [240, 135]);
+    frame.apply_settings(&svet_render::RenderSettings::default());
+    frame.set_clouds(Some(svet_render::Clouds::default()));
+    let sun = [0.4, -0.3, 0.866];
+    frame.set_sky(Some(svet_render::sky::Sky::new(
+        svet_render::sky::Body::sun(sun),
+        svet_render::sky::Body::moon(sun.map(|c| -c)),
+    )));
+    let light = LightSettings::default();
+
+    let untimed_passes =
+        submit_checked_encode(&device, &queue, &mut frame, &gpu, &light, None, "untimed");
+    println!("outdoor Frame::encode untimed compute_passes = {untimed_passes}");
+    assert!(
+        untimed_passes <= 6,
+        "untimed outdoor Frame::encode must coalesce into <= 6 ComputePasses, got {untimed_passes}"
+    );
+
+    let passes = svet_render::FRAME_PASSES.len() as u32;
+    let Some(timer) = svet_render::PassTimer::with_passes(&device, &queue, passes) else {
+        println!("skipped timer mode checks: adapter lacks TIMESTAMP_QUERY");
+        return;
+    };
+
+    timer.set_whole_frame(true);
+    assert!(timer.whole_frame());
+    let whole_passes = submit_checked_encode(
+        &device,
+        &queue,
+        &mut frame,
+        &gpu,
+        &light,
+        Some(&timer),
+        "whole-frame 2-timestamp",
+    );
+    let whole_ms = timer.read_all_ms();
+    println!(
+        "outdoor Frame::encode whole_frame compute_passes = {whole_passes}, ms[0] = {:.4} ms",
+        whole_ms[0]
+    );
+    assert!(
+        whole_passes <= 6,
+        "whole_frame PassTimer mode must coalesce into <= 6 ComputePasses, got {whole_passes}"
+    );
+    assert!(timer.copy_was_whole_frame(0));
+    assert!(
+        whole_ms[0].is_finite() && whole_ms[0] > 0.0,
+        "whole_frame slot 0 must resolve finite positive total frame ms, got {:?}",
+        whole_ms[0]
+    );
+    assert!(
+        whole_ms[1..].iter().all(|&v| v == 0.0),
+        "whole_frame slots 1.. must read 0.0 ms without resolving unwritten queries: {:?}",
+        &whole_ms[1..]
+    );
+
+    // Also exercise `end_whole_frame_render` when post-FSR 2 precipitation is the final pass.
+    let mut rain = svet_render::Weather::default();
+    rain.set_state_immediate(svet_render::WeatherState::rain());
+    frame.set_weather(&rain);
+    submit_checked_encode(
+        &device,
+        &queue,
+        &mut frame,
+        &gpu,
+        &light,
+        Some(&timer),
+        "whole-frame precip render-end",
+    );
+    let rain_ms = timer.read_all_ms();
+    assert!(rain_ms[0].is_finite() && rain_ms[0] > 0.0);
+    frame.set_weather(&svet_render::Weather::default());
+
+    timer.set_whole_frame(false);
+    assert!(!timer.whole_frame());
+    let per_pass_count = submit_checked_encode(
+        &device,
+        &queue,
+        &mut frame,
+        &gpu,
+        &light,
+        Some(&timer),
+        "per-pass after whole_frame switch",
+    );
+    let per_pass_ms = timer.read_all_ms();
+    println!(
+        "outdoor Frame::encode per-pass compute_passes = {per_pass_count}, sum = {:.4} ms",
+        per_pass_ms.iter().sum::<f64>()
+    );
+    assert!(
+        per_pass_count >= 25,
+        "per-pass outdoor Frame::encode must record >= 25 timed ComputePasses, got {per_pass_count}"
+    );
+    assert!(!timer.copy_was_whole_frame(0));
+    assert!(
+        per_pass_ms.iter().filter(|&&v| v > 0.0).count() >= 10,
+        "per-pass breakdown must populate individual active pass durations: {per_pass_ms:?}"
+    );
+}
+
+#[path = "gpu_frame/phase4.rs"]
+mod phase4;
+
+#[path = "gpu_frame/device_health.rs"]
+mod device_health;

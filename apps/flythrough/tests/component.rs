@@ -443,3 +443,573 @@ fn the_component_partitions_oversized_region_and_falls_back_past_mega_cap() {
     }
     assert_eq!(total_removed_cells, MAX_PARTITION_CELLS + 1);
 }
+
+#[derive(Clone, Copy)]
+struct MockBody {
+    id: u32,
+    lo: [i64; 3],
+    hi: [i64; 3],
+    mat: u16,
+    left: u32,
+}
+
+struct MockBodyDynamics {
+    body: Option<MockBody>,
+}
+
+impl Dynamics for MockBodyDynamics {
+    fn on_world_edit(&mut self, _aabb: (VoxelCoord, VoxelCoord)) {}
+
+    fn spawn_body(
+        &mut self,
+        _writer: &mut WorldWriter,
+        _prefabs: &PrefabRegistry,
+        _prefab: u64,
+        _kind: u8,
+        pose: (Fixed3, [i32; 4]),
+        _vel: (Fixed3, [i32; 3]),
+    ) -> Result<SpawnBodyResult, EditError> {
+        let c = pose.0.0;
+        let lo = [
+            c[0] - 2 * FIXED_ONE,
+            c[1] - 2 * FIXED_ONE,
+            c[2] - 2 * FIXED_ONE,
+        ];
+        let hi = [
+            c[0] + 2 * FIXED_ONE,
+            c[1] + 2 * FIXED_ONE,
+            c[2] + 2 * FIXED_ONE,
+        ];
+        self.body = Some(MockBody {
+            id: 1,
+            lo,
+            hi,
+            mat: 3,
+            left: 64,
+        });
+        Ok(SpawnBodyResult {
+            body_id: 1,
+            voxels: vec![(3, 64)],
+        })
+    }
+
+    fn detach(
+        &mut self,
+        _writer: &mut WorldWriter,
+        _cells: &[CellCoord],
+        _kind: u8,
+    ) -> Result<DetachResult, EditError> {
+        Ok(DetachResult::default())
+    }
+
+    fn body_step(
+        &mut self,
+        _writer: &mut WorldWriter,
+        _ticks: u16,
+    ) -> Result<BodyStepResult, EditError> {
+        Ok(BodyStepResult {
+            active_bodies: u32::from(self.body.is_some()),
+            active_islands: u32::from(self.body.is_some()),
+            contacts_solved: 0,
+            state_hash: self.body.map_or(0, |b| u64::from(b.left)),
+            pending_settle: Vec::new(),
+            ..Default::default()
+        })
+    }
+
+    fn settle(
+        &mut self,
+        _writer: &mut WorldWriter,
+        body_id: u32,
+    ) -> Result<SettleResult, EditError> {
+        if self.body.is_some_and(|b| b.id == body_id) {
+            self.body = None;
+            Ok(SettleResult {
+                body_id,
+                ..Default::default()
+            })
+        } else {
+            Err(EditError::UnknownBody(body_id))
+        }
+    }
+
+    fn carve_body(
+        &mut self,
+        _writer: &mut WorldWriter,
+        body_id: u32,
+        _shape: Shape,
+        _ragged_seed: u32,
+    ) -> Result<CarveBodyResult, EditError> {
+        let Some(b) = self.body else {
+            return Err(EditError::UnknownBody(body_id));
+        };
+        if b.id != body_id {
+            return Err(EditError::UnknownBody(body_id));
+        }
+        let removed = b.left.min(16);
+        let rem = b.left - removed;
+        let survived = rem > 4;
+        if survived {
+            self.body = Some(MockBody { left: rem, ..b });
+        } else {
+            self.body = None;
+        }
+        Ok(CarveBodyResult {
+            body_id,
+            removed: vec![(b.mat, removed)],
+            spawned: Vec::new(),
+            survived,
+            world_aabb: (
+                b.lo.map(|v| (v / FIXED_ONE) as i32),
+                b.hi.map(|v| (v / FIXED_ONE) as i32),
+            ),
+        })
+    }
+
+    fn raycast_body(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> (Option<svet_world::log::BodyHit>, u64) {
+        let Some(b) = self.body else {
+            return (None, 1);
+        };
+        if dir[0] <= 0
+            || origin.0[1] < b.lo[1]
+            || origin.0[1] > b.hi[1]
+            || origin.0[2] < b.lo[2]
+            || origin.0[2] > b.hi[2]
+        {
+            return (None, 1);
+        }
+        let t = ((b.lo[0] - origin.0[0]) * FIXED_ONE / dir[0]).max(0);
+        if t > max {
+            return (None, 1);
+        }
+        (
+            Some(svet_world::log::BodyHit {
+                body_id: b.id,
+                t_fixed: t,
+                local_voxel: [0, 2, 2],
+                normal: [-(1 << 30), 0, 0],
+                material: b.mat,
+            }),
+            2,
+        )
+    }
+}
+
+/// Native `DigLogic` and `flythrough-logic.wasm` agree bit-for-bit on unified world-vs-body
+/// `Host::raycast` / `Host::raycast_body` and wire kind `13` `Op::CarveBody` (`Plan 0195`
+/// Phase 3, relocated from `svet-script-wasm` in `Plan 0220` Phase 3).
+#[test]
+fn flythrough_component_equals_native_on_unified_body_raycast_and_carve_body() {
+    let drive_dig = |logic: Box<dyn Logic>| -> (Server, Vec<Event>) {
+        let mut table = MaterialTable::new();
+        let rock = table.push(Material::named("rock"));
+        let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+        let (mut writer, _) = World::generate(extent, &UniformSource(AIR), &table).into_writer();
+        writer
+            .apply(&EditOp::box_(
+                Fixed3([0, 0, 0]),
+                Fixed3([64 * FIXED_ONE, 64 * FIXED_ONE, 8 * FIXED_ONE]),
+                Mode::Fill(rock),
+            ))
+            .unwrap();
+        let world = Arc::clone(writer.world());
+        let dyn_box = Box::new(MockBodyDynamics {
+            body: Some(MockBody {
+                id: 1,
+                lo: [10 * FIXED_ONE, 10 * FIXED_ONE, 10 * FIXED_ONE],
+                hi: [14 * FIXED_ONE, 14 * FIXED_ONE, 14 * FIXED_ONE],
+                mat: 3,
+                left: 64,
+            }),
+        });
+        let mut server = Server::new(writer, logic, 7).with_dynamics(dyn_box);
+        let (near, far) = mem_pair();
+        server.attach(far);
+        let mut client = Client::shared(world, near);
+        let mut events = Vec::new();
+
+        client.send_input(
+            DigInput::Dig {
+                origin: Fixed3([2 * FIXED_ONE, 12 * FIXED_ONE, 12 * FIXED_ONE]),
+                dir: [FIXED_ONE, 0, 0],
+                radius: 3 * FIXED_ONE,
+            }
+            .encode(),
+        );
+        let r0 = server.tick();
+        assert_eq!(r0.logic_error, None, "{r0:?}");
+        events.extend(client.poll());
+
+        client.send_input(
+            DigInput::Dig {
+                origin: Fixed3([40 * FIXED_ONE, 40 * FIXED_ONE, 20 * FIXED_ONE]),
+                dir: [0, 0, -FIXED_ONE],
+                radius: 3 * FIXED_ONE,
+            }
+            .encode(),
+        );
+        let r1 = server.tick();
+        assert_eq!(r1.logic_error, None, "{r1:?}");
+        events.extend(client.poll());
+        (server, events)
+    };
+
+    let (native, native_events) = drive_dig(Box::<DigLogic>::default());
+    let (wasm, wasm_events) = drive_dig(component());
+    assert!(
+        wasm.ops()
+            .entries()
+            .iter()
+            .any(|e| matches!(e.op(), Some(Op::CarveBody { body_id: 1, .. })))
+    );
+    assert!(
+        wasm.ops()
+            .entries()
+            .iter()
+            .any(|e| matches!(e.op(), Some(Op::Edit(_))))
+    );
+    assert_eq!(wasm.ops().encode(), native.ops().encode());
+    assert_eq!(wasm.inputs().encode(), native.inputs().encode());
+    assert_eq!(wasm_events, native_events);
+    assert_eq!(wasm.world().voxel_hash(), native.world().voxel_hash());
+}
+
+struct CascadeMockDynamics {
+    next_id: u32,
+    upper_body: Option<u32>,
+    fall_ticks: u32,
+    lower_crater: ([i32; 3], [i32; 3]),
+}
+
+impl Dynamics for CascadeMockDynamics {
+    fn on_world_edit(&mut self, _aabb: (VoxelCoord, VoxelCoord)) {}
+
+    fn spawn_body(
+        &mut self,
+        _writer: &mut WorldWriter,
+        _prefabs: &PrefabRegistry,
+        _prefab: u64,
+        _kind: u8,
+        _pose: (Fixed3, [i32; 4]),
+        _vel: (Fixed3, [i32; 3]),
+    ) -> Result<SpawnBodyResult, EditError> {
+        Ok(SpawnBodyResult::default())
+    }
+
+    fn detach(
+        &mut self,
+        writer: &mut WorldWriter,
+        cells: &[CellCoord],
+        _kind: u8,
+    ) -> Result<DetachResult, EditError> {
+        let mut counts = std::collections::BTreeMap::<MaterialId, u32>::new();
+        let mut touched = std::collections::BTreeSet::new();
+        let mut aabb: Option<(VoxelCoord, VoxelCoord)> = None;
+        for &c in cells {
+            let lo = c.min_voxel().0;
+            let hi = lo.map(|v| v + BRICK_EDGE);
+            let r = writer.apply(&EditOp::box_(
+                Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+                Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+                Mode::Carve,
+            ))?;
+            for (m, n) in r.changed_from {
+                *counts.entry(m).or_insert(0) += n;
+            }
+            touched.extend(r.touched);
+            if let Some((rlo, rhi)) = r.aabb {
+                aabb = Some(match aabb {
+                    None => (rlo, rhi),
+                    Some((alo, ahi)) => (
+                        VoxelCoord([0, 1, 2].map(|k| alo.0[k].min(rlo.0[k]))),
+                        VoxelCoord([0, 1, 2].map(|k| ahi.0[k].max(rhi.0[k]))),
+                    ),
+                });
+            }
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        if self.upper_body.is_none() {
+            self.upper_body = Some(id);
+        }
+        Ok(DetachResult {
+            body_id: id,
+            detached: counts.into_iter().collect(),
+            touched: touched.into_iter().collect(),
+            aabb,
+        })
+    }
+
+    fn body_step(
+        &mut self,
+        writer: &mut WorldWriter,
+        _ticks: u16,
+    ) -> Result<BodyStepResult, EditError> {
+        if self.upper_body.is_none() {
+            return Ok(BodyStepResult::default());
+        }
+        self.fall_ticks += 1;
+        if self.fall_ticks == 2 {
+            let (lo, hi) = self.lower_crater;
+            let r = writer.apply(&EditOp::box_(
+                Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+                Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+                Mode::Carve,
+            ))?;
+            return Ok(BodyStepResult {
+                active_bodies: 1,
+                active_islands: 1,
+                contacts_solved: 4,
+                state_hash: 0x0197_0003_0000_0002,
+                pending_settle: Vec::new(),
+                crushed: r.changed_from,
+                touched: r.touched,
+                aabb: r.aabb,
+            });
+        }
+        let active = u32::from(self.fall_ticks < 4);
+        Ok(BodyStepResult {
+            active_bodies: active,
+            active_islands: active,
+            contacts_solved: 0,
+            state_hash: u64::from(self.fall_ticks),
+            pending_settle: Vec::new(),
+            ..Default::default()
+        })
+    }
+
+    fn settle(
+        &mut self,
+        _writer: &mut WorldWriter,
+        body_id: u32,
+    ) -> Result<SettleResult, EditError> {
+        Ok(SettleResult {
+            body_id,
+            ..Default::default()
+        })
+    }
+
+    fn carve_body(
+        &mut self,
+        _writer: &mut WorldWriter,
+        body_id: u32,
+        _shape: Shape,
+        _ragged_seed: u32,
+    ) -> Result<CarveBodyResult, EditError> {
+        Ok(CarveBodyResult {
+            body_id,
+            ..Default::default()
+        })
+    }
+}
+
+fn cascade_box_op(lo: [i32; 3], hi: [i32; 3], mode: Mode) -> EditOp {
+    EditOp::box_(
+        Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+        Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+        mode,
+    )
+}
+
+fn drive_two_tier_cascade(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2450,
+        compressive_strength: 2600,
+        tensile_strength: 190,
+        ..Material::named("castle stone")
+    });
+    let wood = table.push(Material {
+        density: 650,
+        compressive_strength: 220,
+        tensile_strength: 300,
+        ..Material::named("roof wood")
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [3, 1, 2]);
+    let (mut writer, _) = World::generate(extent, &UniformSource(AIR), &table).into_writer();
+    writer
+        .apply(&cascade_box_op([0, 0, 0], [192, 64, 8], Mode::Fill(stone)))
+        .unwrap();
+    writer
+        .apply(&cascade_box_op([0, 16, 8], [48, 48, 88], Mode::Fill(stone)))
+        .unwrap();
+    writer
+        .apply(&cascade_box_op(
+            [48, 24, 64],
+            [96, 40, 72],
+            Mode::Fill(stone),
+        ))
+        .unwrap();
+    writer
+        .apply(&cascade_box_op(
+            [96, 16, 48],
+            [120, 48, 88],
+            Mode::Fill(stone),
+        ))
+        .unwrap();
+    writer
+        .apply(&cascade_box_op(
+            [104, 24, 8],
+            [112, 40, 24],
+            Mode::Fill(wood),
+        ))
+        .unwrap();
+    writer
+        .apply(&cascade_box_op(
+            [80, 24, 24],
+            [136, 40, 32],
+            Mode::Fill(wood),
+        ))
+        .unwrap();
+
+    let world = Arc::clone(writer.world());
+    let dyn_box = Box::new(CascadeMockDynamics {
+        next_id: 1,
+        upper_body: None,
+        fall_ticks: 0,
+        lower_crater: ([96, 24, 24], [120, 40, 32]),
+    });
+    let mut server = Server::new(writer, logic, 11).with_dynamics(dyn_box);
+    server.set_support(SupportSettings::DEFAULT, &[]);
+    let (near, far) = mem_pair();
+    server.attach(far);
+    let mut client = Client::shared(world, near);
+    let mut events = Vec::new();
+    client.send_input(
+        DigInput::Dig {
+            origin: Fixed3([108 * FIXED_ONE, 32 * FIXED_ONE, 40 * FIXED_ONE]),
+            dir: [0, 0, FIXED_ONE],
+            radius: 3 * FIXED_ONE,
+        }
+        .encode(),
+    );
+    for _ in 0..4 {
+        let r = server.tick();
+        assert_eq!(r.logic_error, None, "{r:?}");
+        events.extend(client.poll());
+    }
+    assert_eq!(*server.coarse(), CoarseGrid::build(server.world()));
+    (server, events)
+}
+
+fn drive_tree_felling_hinge(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2450,
+        compressive_strength: 2600,
+        tensile_strength: 190,
+        ..Material::named("castle stone")
+    });
+    let wood = table.push(Material {
+        density: 720,
+        compressive_strength: 1100,
+        tensile_strength: 1600,
+        ..Material::named("wood heartwood")
+    });
+    let leaf = table.push(Material {
+        density: 320,
+        compressive_strength: 200,
+        tensile_strength: 150,
+        ..Material::named("oak leaf 1")
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [2, 2, 4]);
+    let (cx, cy) = (64i32, 64i32);
+    let source = FnSource(move |[x, y, z]: [i32; 3]| {
+        if z < 2 {
+            return stone;
+        }
+        let r2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+        if (2..210).contains(&z) && r2 <= 36 {
+            return wood;
+        }
+        if (180..220).contains(&z) && r2 <= 14 * 14 {
+            return leaf;
+        }
+        AIR
+    });
+    let (mut writer, _) = World::generate_with_threads(extent, &source, &table, 1).into_writer();
+    writer
+        .apply(&cascade_box_op(
+            [cx - 6, cy - 6, 4],
+            [cx, cy + 7, 7],
+            Mode::Carve,
+        ))
+        .unwrap();
+
+    let world = Arc::clone(writer.world());
+    let dyn_box = Box::new(CascadeMockDynamics {
+        next_id: 1,
+        upper_body: None,
+        fall_ticks: 0,
+        lower_crater: ([0; 3], [0; 3]),
+    });
+    let mut server = Server::new(writer, logic, 19).with_dynamics(dyn_box);
+    server.set_support(SupportSettings::DEFAULT, &[]);
+    let (near, far) = mem_pair();
+    server.attach(far);
+    let mut client = Client::shared(world, near);
+    let mut events = Vec::new();
+    client.send_input(
+        DigInput::Dig {
+            origin: Fixed3([
+                i64::from(cx - 4) * FIXED_ONE,
+                i64::from(cy) * FIXED_ONE,
+                5 * FIXED_ONE + 128,
+            ]),
+            dir: [FIXED_ONE, 0, 0],
+            radius: 3 * FIXED_ONE,
+        }
+        .encode(),
+    );
+    let r = server.tick();
+    assert_eq!(r.logic_error, None, "{r:?}");
+    events.extend(client.poll());
+    (server, events)
+}
+
+/// Native `DigLogic` and `flythrough-logic.wasm` produce bit-identical ops, broadcasts, coarse
+/// grids and voxel hashes on (1) a two-tier bridge-tower shear -> crush -> secondary lower-span
+/// detach cascade, and (2) a `z = 5` tree-felling voxel hinge (`Plan 0197` Phase 3, relocated
+/// from `svet-script-wasm` in `Plan 0220` Phase 3).
+#[test]
+fn flythrough_component_equals_native_on_two_tier_shear_crush_cascade_and_tree_felling() {
+    let (native, native_events) = drive_two_tier_cascade(Box::<DigLogic>::default());
+    let (wasm, wasm_events) = drive_two_tier_cascade(component());
+    let detach_count = wasm
+        .ops()
+        .entries()
+        .iter()
+        .filter(|e| matches!(e.op(), Some(Op::Detach { .. })))
+        .count();
+    let step_count = wasm
+        .ops()
+        .entries()
+        .iter()
+        .filter(|e| matches!(e.op(), Some(Op::BodyStep { .. })))
+        .count();
+    assert!(detach_count >= 3, "got {detach_count}");
+    assert!(step_count >= 2, "got {step_count}");
+    assert_eq!(wasm.ops().encode(), native.ops().encode());
+    assert_eq!(wasm.inputs().encode(), native.inputs().encode());
+    assert_eq!(wasm_events, native_events);
+    assert_eq!(wasm.world().voxel_hash(), native.world().voxel_hash());
+
+    let (native_t, native_t_events) = drive_tree_felling_hinge(Box::<DigLogic>::default());
+    let (wasm_t, wasm_t_events) = drive_tree_felling_hinge(component());
+    assert!(
+        wasm_t
+            .ops()
+            .entries()
+            .iter()
+            .any(|e| matches!(e.op(), Some(Op::Detach { kind: 0, .. })))
+    );
+    assert_eq!(wasm_t.ops().encode(), native_t.ops().encode());
+    assert_eq!(wasm_t.inputs().encode(), native_t.inputs().encode());
+    assert_eq!(wasm_t_events, native_t_events);
+    assert_eq!(wasm_t.world().voxel_hash(), native_t.world().voxel_hash());
+}

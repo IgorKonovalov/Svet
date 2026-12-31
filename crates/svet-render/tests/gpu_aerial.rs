@@ -6,12 +6,12 @@
 mod support;
 
 use std::f32::consts::FRAC_PI_2;
-use support::device;
+use support::{device, small};
 use svet_render::test_support::{FrameOnce, FrameSetters};
 
 use svet_render::sky::{Body, Mist, Sky, body_direction};
 use svet_render::{
-    Camera, Frame, GpuWorld, LightSettings,
+    Camera, Frame, GpuWorld, LightSettings, MirrorWindow, VolumetricQuality,
     exposure::Exposure,
     glam::Vec3,
     settings::{Fsr2Settings, Lighting, UpscalerKind},
@@ -25,7 +25,7 @@ fn floor(device: &wgpu::Device, queue: &wgpu::Queue, chunks: [i32; 3], voxel_m: 
     let f = |p: [i32; 3]| if p[2] < 16 { 1 } else { AIR };
     let world = World::generate(ChunkExtent::new([0, 0, 0], chunks), &FnSource(f), &table)
         .with_voxel_size(voxel_m);
-    let mut gpu = GpuWorld::new(device, queue, world.extent());
+    let mut gpu = GpuWorld::with_config(device, queue, small(MirrorWindow::Fixed(world.extent())));
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     gpu.sync(&world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
@@ -69,6 +69,11 @@ fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], aerial: boo
 fn set_aerial(f: &mut Frame, aerial: bool) {
     let mut s = f.settings();
     s.aerial = aerial;
+    s.volumetrics = if aerial {
+        VolumetricQuality::Medium
+    } else {
+        VolumetricQuality::Off
+    };
     f.apply_settings(&s);
 }
 
@@ -357,7 +362,7 @@ fn sealed(device: &wgpu::Device, queue: &wgpu::Queue, walls: bool, slot: [i32; 2
         }
     };
     let world = World::generate(ChunkExtent::new([0, 0, 0], [2, 2, 2]), &FnSource(f), &table);
-    let mut gpu = GpuWorld::new(device, queue, world.extent());
+    let mut gpu = GpuWorld::with_config(device, queue, small(MirrorWindow::Fixed(world.extent())));
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     gpu.sync(&world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);

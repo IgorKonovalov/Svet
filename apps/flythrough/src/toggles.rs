@@ -455,20 +455,6 @@ pub static TOGGLES: &[Toggle] = &[
         }
     ),
     diag!(
-        "key jitter",
-        |m| format!("key jitter {}", on(!m.diag.hooks.key_no_jitter)),
-        |m| {
-            m.diag.hooks.key_no_jitter = !m.diag.hooks.key_no_jitter;
-        }
-    ),
-    diag!(
-        "stair rules",
-        |m| format!("stair rules {}", on(!m.diag.hooks.no_stair)),
-        |m| {
-            m.diag.hooks.no_stair = !m.diag.hooks.no_stair;
-        }
-    ),
-    diag!(
         "queue freeze",
         |m| format!("queue freeze {}", on(m.diag.queue_frozen)),
         |m| {

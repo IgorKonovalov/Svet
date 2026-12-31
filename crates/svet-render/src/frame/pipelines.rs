@@ -21,6 +21,11 @@ pub(super) struct Pipelines {
     layouts: [Option<wgpu::BindGroupLayout>; PASSES.len()],
     /// Each pass's pipeline, built with the frame unless the pass is lazy.
     built: [OnceLock<wgpu::ComputePipeline>; PASSES.len()],
+    /// Shared built-in `LIGHT_MODULES` `ShaderModule` reused across all 9 `P_LIGHT*`
+    /// specialization variants (Plan 0218 Phase 4).
+    light_module: OnceLock<wgpu::ShaderModule>,
+    /// Shared overridden `LIGHT_MODULES` `ShaderModule` while `overrides` touches a light module.
+    override_light_module: OnceLock<Option<wgpu::ShaderModule>>,
     /// The threads a start-up build ([`Pipelines::new`], [`Pipelines::prepare_entities`],
     /// [`Pipelines::prepare_light_arms`]) creates its pipelines on.
     pub(super) threads: usize,
@@ -180,6 +185,8 @@ impl Pipelines {
             clouds_uniform_layout,
             layouts,
             built,
+            light_module: OnceLock::new(),
+            override_light_module: OnceLock::new(),
             threads,
             times: std::sync::Mutex::new(labeled(&jobs, &ms)),
             overrides: ModuleOverrides::new(),
@@ -291,6 +298,27 @@ impl Pipelines {
         pass_layout(&self.layouts, p)
     }
 
+    fn builtin_light_module(&self, device: &wgpu::Device) -> &wgpu::ShaderModule {
+        self.light_module.get_or_init(|| {
+            let source =
+                compose_over_for(LIGHT_MODULES, &NO_OVERRIDES, device_has_f16(device)).source;
+            create_shader_module(device, "light", source)
+        })
+    }
+
+    fn active_override_light_module(&self, device: &wgpu::Device) -> Option<&wgpu::ShaderModule> {
+        if !touches(LIGHT_MODULES, &self.overrides) {
+            return None;
+        }
+        self.override_light_module
+            .get_or_init(|| {
+                let composed =
+                    compose_over_for(LIGHT_MODULES, &self.overrides, device_has_f16(device));
+                checked_shader_module(device, "light", &composed).ok()
+            })
+            .as_ref()
+    }
+
     /// Pass `p`'s pipeline, built on its first use.
     pub(super) fn pipeline(&self, device: &wgpu::Device, p: usize) -> &wgpu::ComputePipeline {
         self.built[p].get_or_init(|| {
@@ -303,6 +331,33 @@ impl Pipelines {
                 &self.clouds_uniform_layout,
                 &self.layouts,
             );
+            if is_light_pass(p) {
+                let spec = &PASSES[p];
+                if let Some(m) = self.active_override_light_module(device) {
+                    let composed =
+                        compose_over_for(LIGHT_MODULES, &self.overrides, device_has_f16(device));
+                    if let Ok(pipe) = checked_pipeline_from_module(
+                        device,
+                        spec.label,
+                        &composed,
+                        m,
+                        &groups,
+                        spec.entry,
+                        spec.constants,
+                    ) {
+                        return pipe;
+                    }
+                }
+                let m = self.builtin_light_module(device);
+                return compute_pipeline_from_module(
+                    device,
+                    spec.label,
+                    m,
+                    &groups,
+                    spec.entry,
+                    spec.constants,
+                );
+            }
             build_pass(device, p, &groups, &self.overrides)
         })
     }
@@ -341,6 +396,30 @@ impl Pipelines {
         if hdr.is_some() && joins_changed(COMPOSITE_HDR_MODULES) {
             jobs.push(Job::CompositeHdr);
         }
+        let shared_light = if jobs
+            .iter()
+            .any(|j| matches!(*j, Job::Pass(p) if is_light_pass(p)))
+        {
+            let first_label = jobs
+                .iter()
+                .find_map(|j| match *j {
+                    Job::Pass(p) if is_light_pass(p) => Some(PASSES[p].label),
+                    _ => None,
+                })
+                .unwrap_or("light");
+            let composed = compose_over_for(LIGHT_MODULES, overrides, device_has_f16(device));
+            match checked_shader_module(device, first_label, &composed) {
+                Ok(m) => Some((m, composed)),
+                Err(message) => {
+                    return Err(ShaderError {
+                        modules: changed.iter().map(|n| (*n).to_string()).collect(),
+                        message,
+                    });
+                }
+            }
+        } else {
+            None
+        };
         let out: Vec<OnceLock<Result<wgpu::ComputePipeline, String>>> =
             jobs.iter().map(|_| OnceLock::new()).collect();
         run_jobs(self.threads, jobs.len(), |j| {
@@ -362,7 +441,22 @@ impl Pipelines {
                         &self.clouds_uniform_layout,
                         &self.layouts,
                     );
-                    try_build_pass(device, p, &groups, overrides)
+                    if let Some((ref m, ref composed)) = shared_light
+                        && is_light_pass(p)
+                    {
+                        let spec = &PASSES[p];
+                        checked_pipeline_from_module(
+                            device,
+                            spec.label,
+                            composed,
+                            m,
+                            &groups,
+                            spec.entry,
+                            spec.constants,
+                        )
+                    } else {
+                        try_build_pass(device, p, &groups, overrides)
+                    }
                 }
                 Job::CompositeHdr => try_composite_hdr(
                     device,
@@ -377,6 +471,7 @@ impl Pipelines {
         let mut rebuilt = Rebuilt {
             jobs: jobs.clone(),
             pipes: Vec::with_capacity(jobs.len()),
+            light_module: shared_light.map(|(m, _)| m),
         };
         for r in out {
             match r.into_inner().expect("every rebuild job ran") {
@@ -413,6 +508,13 @@ impl Pipelines {
             }
         }
         self.hit.swap(bare, entities, &overrides);
+        self.override_light_module = if touches(LIGHT_MODULES, &overrides) {
+            rebuilt
+                .light_module
+                .map_or_else(OnceLock::new, |m| OnceLock::from(Some(m)))
+        } else {
+            OnceLock::new()
+        };
         self.overrides = overrides;
         hdr
     }
@@ -422,6 +524,7 @@ impl Pipelines {
 pub(super) struct Rebuilt {
     jobs: Vec<Job>,
     pipes: Vec<wgpu::ComputePipeline>,
+    light_module: Option<wgpu::ShaderModule>,
 }
 
 impl Rebuilt {
@@ -544,6 +647,40 @@ pub(super) fn pipeline_over(
     compute_pipeline_with(device, label, source, layouts, entry, constants)
 }
 
+pub(super) fn is_light_pass(p: usize) -> bool {
+    std::ptr::eq(PASSES[p].modules, LIGHT_MODULES)
+}
+
+fn checked_shader_module(
+    device: &wgpu::Device,
+    label: &str,
+    composed: &Composed,
+) -> Result<wgpu::ShaderModule, String> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let module = create_shader_module(device, label, composed.source.clone());
+    match pollster::block_on(scope.pop()) {
+        None => Ok(module),
+        Some(e) => Err(locate_message(composed, label, &e.to_string())),
+    }
+}
+
+fn checked_pipeline_from_module(
+    device: &wgpu::Device,
+    label: &str,
+    composed: &Composed,
+    module: &wgpu::ShaderModule,
+    layouts: &[Option<&wgpu::BindGroupLayout>],
+    entry: &str,
+    constants: &[(&str, f64)],
+) -> Result<wgpu::ComputePipeline, String> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let pipe = compute_pipeline_from_module(device, label, module, layouts, entry, constants);
+    match pollster::block_on(scope.pop()) {
+        None => Ok(pipe),
+        Some(e) => Err(locate_message(composed, label, &e.to_string())),
+    }
+}
+
 /// [`compute_pipeline_with`] over `composed` inside a validation error scope, which is
 /// thread-local: wgpu's message, located in its module ([`locate_message`]), on an error.
 /// Native wgpu reports a module's or a pipeline's validation error as the call returns, so
@@ -622,6 +759,19 @@ pub(super) fn ms_since(t: std::time::Instant) -> f64 {
 }
 
 impl Frame {
+    /// Compiles all `LIGHT_MODULES` specialization variants on `self` and returns the count
+    /// built (white-box reading for Plan 0218 Phase 4).
+    pub(crate) fn build_all_light_variants(&self) -> usize {
+        let mut n = 0;
+        for p in 0..PASSES.len() {
+            if is_light_pass(p) {
+                self.pipes.pipeline(&self.device, p);
+                n += 1;
+            }
+        }
+        n
+    }
+
     /// Collects the unbuilt Frame-0 pipeline jobs selected by `warmup` and this frame's
     /// configured `RenderSettings`.
     pub(super) fn startup_jobs(&self, warmup: FrameWarmup) -> Vec<StartupJob> {

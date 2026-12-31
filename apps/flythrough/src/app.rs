@@ -148,6 +148,9 @@ pub struct Flythrough {
     /// Embedded inside an editor shell (ADR-0124): suppresses bitmap `HudOverlay`, `fps_meter`,
     /// and in-engine `Tab` menu so the editor renders all viewport chrome in `egui`.
     pub(crate) embedded: bool,
+    /// Whether an embedding editor currently needs per-pass GPU timings (`true` while Timing HUD
+    /// or live/armed `Profiler` capture is active, Plan 0218 Phase 3).
+    pub(crate) want_pass_timings: bool,
     /// Device-scoped `wgpu::PipelineCache` persisted under the user's OS cache dir (ADR-0150).
     pub(crate) pipeline_cache: Option<Arc<crate::pipeline_cache::SessionCache>>,
     /// Start instant when polling `Pending::StreamBuilding` behind loading frames (ADR-0150).
@@ -288,7 +291,7 @@ impl Flythrough {
             pilot,
             walk,
             coarse,
-            hud: Hud::new(self.args.hud),
+            hud: Hud::new(self.args.hud).with_want_pass_timings(self.want_pass_timings),
             audio: self.audio.take(),
             room_probe: self.room_probe.take(),
             exposure_print: None,
@@ -456,6 +459,23 @@ impl Flythrough {
                 run.menu.close();
             }
         }
+    }
+
+    /// Sets whether an embedding editor needs per-pass GPU timings (`true` while Timing HUD or
+    /// live/armed `Profiler` capture is active; `false` otherwise so embedded frames coalesce
+    /// `ComputePass`es untimed, Plan 0218 Phase 3).
+    pub fn set_want_pass_timings(&mut self, want: bool) {
+        self.want_pass_timings = want;
+        if let Some(run) = self.run.as_mut() {
+            run.hud.want_pass_timings = want;
+        }
+    }
+
+    /// Whether an embedding editor currently requests per-pass GPU timings.
+    pub fn wants_pass_timings(&self) -> bool {
+        self.run
+            .as_ref()
+            .map_or(self.want_pass_timings, |r| r.hud.want_pass_timings)
     }
 
     /// The pre-HUD rendered scene target (`Frame::target()`), once the GPU objects exist.

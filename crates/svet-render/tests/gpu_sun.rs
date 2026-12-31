@@ -345,12 +345,11 @@ fn under_roof(p: [i32; 3]) -> bool {
 /// neighbour rule gave, printed as the before) and the column map reads 0 under the roof and 1
 /// beside it. A camera low in the open half looks back under the roof (160 x 90); the read
 /// pixels are the floor's under the roof at least 8 voxels from its edges, where the column
-/// reads 0. (a) No summary for the centre: after 16 frames their mean visibility (the light
-/// over `pi`) is exactly 0 under arm B (`LightHooks::column_prior`, the column held); arm A
-/// (the sky ray, its reset pair seeded from the no-record value) is printed. (b) The covered
-/// half's faces alone withheld, so the centre's summary holds the open half's records: every
-/// read pixel's source word is `own summary` and their mean light is the summary's `+z`
-/// visibility times `pi` within 10 %.
+/// reads 0. (a) No summary for the centre: after 16 frames the sky ray (its reset pair seeded
+/// from the no-record value) is printed and reads > 100 pixels. (b) The covered half's faces
+/// alone withheld, so the centre's summary holds the open half's records: every read pixel's
+/// source word is `own summary` and their mean light is the summary's `+z` visibility times `pi`
+/// within 10 %.
 #[test]
 fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     let Some((device, queue)) = device() else {
@@ -375,13 +374,12 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
         let w = svet_render::internals::BRICK_WORDS;
         svet_render::internals::record_visibility(&block[at..at + w], 5)
     };
-    // Bakes `world` with the centre chunk's voxels that `withheld` names left out, then per
-    // arm (B with `column_prior`) steps `frames` frames after a reset and reads, over the
-    // read pixels, the mean light over `pi` and the source words.
     let mut f = frame(&device, &queue, DIG_SIZE);
-    // Arm A is the default no-record path (without column_prior).
     f.light_mut()
-        .set_light_hooks(svet_render::settings::LightHooks::default());
+        .set_light_hooks(svet_render::settings::LightHooks {
+            key_off: true,
+            ..Default::default()
+        });
     f.set_sky(Some(uniform));
     f.light_mut().set_count_store(true);
     let mut run = |withheld: fn([i32; 3]) -> bool, frames: u32| {
@@ -404,80 +402,62 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
             .map(|&c| summary_up(&f, c))
             .collect();
         let own = summary_up(&f, [1, 1]);
-        let mut arms = Vec::new();
-        for column_prior in [false, true] {
-            f.light_mut()
-                .set_light_hooks(svet_render::settings::LightHooks {
-                    key_off: true,
-                    column_prior,
-                    ..Default::default()
-                });
-            f.reset_history();
-            for _ in 0..frames {
-                f.render_once(&gpu, &cam, &LightSettings::default());
-            }
-            let hits = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&f));
-            let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
-            let a = debug::read_rgba16f(&device, &queue, debug::accumulated(&f));
-            let m = debug::read_rgba16f(&device, &queue, debug::moments(&f));
-            let vis = debug::read_rgba8(&device, &queue, debug::visibility_samples(&f));
-            let pair = debug::read_rgba16f(&device, &queue, debug::visibility_pair(&f));
-            // `pair_sky_term`'s E_sky(+z), green.
-            let bytes = debug::read_buffer(&device, &queue, debug::sky_irradiance(&f), 0, 96);
-            let e_up = f32::from_le_bytes([bytes[84], bytes[85], bytes[86], bytes[87]]);
-            let (mut sum, mut n, mut words) = (0.0f64, 0usize, [0usize; 12]);
-            for (i, h) in hits.iter().enumerate() {
-                let deep = h[3] < 1e30
-                    && (h[2] - FLOOR as f32).abs() < 1e-3
-                    && (72.0..88.0).contains(&h[0])
-                    && (72.0..120.0).contains(&h[1]);
-                if !deep {
-                    continue;
-                }
-                let cast = vis[4 * i + 3] > 127;
-                let ray = if cast { pair[i][0] * e_up } else { 0.0 };
-                let lit = f64::from(d[i][1]) + f64::from(a[i][1]) + f64::from(ray);
-                sum += lit / f64::from(pi);
-                n += 1;
-                words[usize::from(debug::source_word(m[i][3])).min(11)] += 1;
-            }
-            arms.push((sum / n.max(1) as f64, n, words));
+        f.reset_history();
+        for _ in 0..frames {
+            f.render_once(&gpu, &cam, &LightSettings::default());
         }
-        (neighbors, own, arms)
+        let hits = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&f));
+        let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
+        let a = debug::read_rgba16f(&device, &queue, debug::accumulated(&f));
+        let m = debug::read_rgba16f(&device, &queue, debug::moments(&f));
+        let vis = debug::read_rgba8(&device, &queue, debug::visibility_samples(&f));
+        let pair = debug::read_rgba16f(&device, &queue, debug::visibility_pair(&f));
+        // `pair_sky_term`'s E_sky(+z), green.
+        let bytes = debug::read_buffer(&device, &queue, debug::sky_irradiance(&f), 0, 96);
+        let e_up = f32::from_le_bytes([bytes[84], bytes[85], bytes[86], bytes[87]]);
+        let (mut sum, mut n, mut words) = (0.0f64, 0usize, [0usize; 12]);
+        for (i, h) in hits.iter().enumerate() {
+            let deep = h[3] < 1e30
+                && (h[2] - FLOOR as f32).abs() < 1e-3
+                && (72.0..88.0).contains(&h[0])
+                && (72.0..120.0).contains(&h[1]);
+            if !deep {
+                continue;
+            }
+            let cast = vis[4 * i + 3] > 127;
+            let ray = if cast { pair[i][0] * e_up } else { 0.0 };
+            let lit = f64::from(d[i][1]) + f64::from(a[i][1]) + f64::from(ray);
+            sum += lit / f64::from(pi);
+            n += 1;
+            words[usize::from(debug::source_word(m[i][3])).min(11)] += 1;
+        }
+        (neighbors, own, (sum / n.max(1) as f64, n, words))
     };
-    let (neighbors, own, arms) = run(|_| true, 16);
+    let (neighbors, own, arm) = run(|_| true, 16);
     println!(
         "(a) no centre summary (own {own:?}); the neighbours' +z summaries (the before) {neighbors:?}; \
-         under the roof: arm A mean {:.4} over {} px, words {:?}; arm B mean {:.4} over {} px, words {:?}",
-        arms[0].0, arms[0].1, arms[0].2, arms[1].0, arms[1].1, arms[1].2
+         under the roof: mean {:.4} over {} px, words {:?}",
+        arm.0, arm.1, arm.2
     );
     assert!(own.is_none(), "the centre holds a summary: {own:?}");
-    assert!(
-        arms[0].1 > 100 && arms[1].1 > 100,
-        "rig fault: few read pixels"
-    );
-    assert!(
-        arms[1].0 <= 1e-4,
-        "arm B: {} against the column's 0",
-        arms[1].0
-    );
-    let (_, own, arms) = run(|v| v[0] < 96, 4);
+    assert!(arm.1 > 100, "rig fault: few read pixels");
+    let (_, own, arm) = run(|v| v[0] < 96, 4);
     let own = own.expect("the centre's open half summarises");
     println!(
-        "(b) the centre's summary {own:.4}: under the roof arm A mean {:.4} over {} px, words {:?}",
-        arms[0].0, arms[0].1, arms[0].2
+        "(b) the centre's summary {own:.4}: under the roof mean {:.4} over {} px, words {:?}",
+        arm.0, arm.1, arm.2
     );
-    assert!(arms[0].1 > 100, "rig fault: few read pixels");
+    assert!(arm.1 > 100, "rig fault: few read pixels");
     assert_eq!(
-        arms[0].2[usize::from(debug::SOURCE_OWN_SUMMARY)],
-        arms[0].1,
+        arm.2[usize::from(debug::SOURCE_OWN_SUMMARY)],
+        arm.1,
         "{:?}",
-        arms[0].2
+        arm.2
     );
     assert!(
-        (arms[0].0 / f64::from(own) - 1.0).abs() <= 0.10,
+        (arm.0 / f64::from(own) - 1.0).abs() <= 0.10,
         "{} against the summary's {own}",
-        arms[0].0
+        arm.0
     );
 }
 
@@ -485,8 +465,7 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
 /// (chunks (0, 0, 1) and (1, 0, 1)), the chunk beside the floor's, (1, 0, 0), held by the
 /// window and absent from the world. Under `Sky::uniform(1.0)` with one sky ray and the key
 /// light off, a sky ray into the absent chunk ends on its face below the roof, so it is rock
-/// by the column map (ADR-0070's amendment): the floor reads under 1 % of `pi`. The same rig
-/// with every end counted as sky (`LightHooks::sky_end_is_sky`) is printed. 16-frame means.
+/// by the column map (ADR-0070's amendment): the floor reads under 1 % of `pi`. 16-frame means.
 /// Soak: 11.0 s on lavapipe in Plan 0086 Phase 24i's quiet gate.
 #[test]
 #[ignore = "soak"]
@@ -513,29 +492,18 @@ fn an_absent_chunk_below_the_column_top_is_rock_to_the_sky_ray() {
         ..camera([0.0, 0.0])
     };
     let gpu = mirror(&device, &queue, &world, Some(extent));
-    let read = |hooks: svet_render::settings::LightHooks| {
-        let mut fr = frame(&device, &queue, SIZE);
-        fr.light_mut()
-            .set_light_hooks(svet_render::settings::LightHooks {
-                key_off: true,
-                ..hooks
-            });
-        fr.set_sky(Some(uniform));
-        let lit = center_lit(&device, &queue, &mut fr, &gpu, &cam, 16);
-        let pair = center_pair(&device, &queue, &fr);
-        println!(
-            "the centre pixel's visibility pair at the last frame: mean {:.4} at age {}",
-            pair[0], pair[3]
-        );
-        lit
-    };
-    let rule = read(Default::default());
-    let as_built = read(svet_render::settings::LightHooks {
-        sky_end_is_sky: true,
-        ..Default::default()
-    });
+    let mut fr = frame(&device, &queue, SIZE);
+    fr.light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            key_off: true,
+            ..Default::default()
+        });
+    fr.set_sky(Some(uniform));
+    let rule = center_lit(&device, &queue, &mut fr, &gpu, &cam, 16);
+    let pair = center_pair(&device, &queue, &fr);
     println!(
-        "under a roof beside an absent chunk: column rule {rule:?}, every end sky {as_built:?}"
+        "the centre pixel's visibility pair at the last frame: mean {:.4} at age {}; column rule {rule:?}",
+        pair[0], pair[3]
     );
     let bar = 0.01 * std::f32::consts::PI;
     assert!(rule.iter().all(|&v| v < bar), "{rule:?} against {bar}");

@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// One held dig AABB with its remaining fade frames (`History::dig_held`, Plan 0218 Phase 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct HeldEdit {
+    pub(super) aabb: [[i32; 3]; 2],
+    pub(super) frames_left: u8,
+}
+
 /// What the next frame's temporal pass reads of the past.
 #[derive(Default)]
 pub(super) struct History {
@@ -20,10 +27,9 @@ pub(super) struct History {
     /// arrived.
     pub(super) edits: Vec<[[i32; 3]; 2]>,
     pub(super) overflow: bool,
-    /// The dig boxes held for the store's held records and the frames left after the queue's
-    /// last dig landed (or after the last box, with no live queue).
-    pub(super) dig_held: Vec<[[i32; 3]; 2]>,
-    pub(super) dig_left: u32,
+    /// Bounded (`<= MAX_EDITS`) newest-retained held dig boxes for `bake::held` (`in_held_box`),
+    /// each expiring once `frames_left == 0` after the live queue holds no dig (Plan 0218 Phase 4).
+    pub(super) dig_held: Vec<HeldEdit>,
     /// The view mode changed since the last encode: the upscaler's history holds another
     /// view's image.
     pub(super) view_changed: bool,
@@ -247,7 +253,8 @@ pub(super) struct FrameState {
     pub(super) water_foam: f32,
     /// Seabed caustics and submerged volumetric sun-shaft intensity multiplier (`0.0..=2.0`, ADR-0146).
     pub(super) water_caustics: f32,
-    /// The reading hooks ([`LightStoreMut::set_light_hooks`]).
+    /// The reading hooks (`LightStoreMut::set_light_hooks`).
+    #[cfg(feature = "test-support")]
     pub(super) hooks: LightHooks,
     /// The per-material emission scales, 1.0 unless set: an `f32` per material id for the
     /// light the frame's pixels sample, then [`EMISSION_ROWS`] more for the light the probe
@@ -339,6 +346,7 @@ impl FrameState {
             water_reflection: WaterReflection::default(),
             water_foam: 1.0,
             water_caustics: 1.0,
+            #[cfg(feature = "test-support")]
             hooks: LightHooks::default(),
             emission_scale: wgpu::util::DeviceExt::create_buffer_init(
                 device,

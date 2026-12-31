@@ -4,7 +4,6 @@
 
 use super::table::{Flag, Section, Table, Val};
 use super::{Args, LightingArgs};
-use crate::audio::Mix;
 use crate::castle;
 use crate::fly::CutawayMode;
 use crate::hud;
@@ -627,21 +626,6 @@ fn light_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
-        Flag::value(
-            &["--metering"],
-            "center|average",
-            "how the meter weights the frame",
-            |p: &mut Parsing, v| {
-                p.args.light.metering = v.word(
-                    &[
-                        ("center", svet_render::exposure::Metering::default()),
-                        ("average", svet_render::exposure::Metering::Average),
-                    ],
-                    "center or average",
-                )?;
-                Ok(())
-            },
-        ),
     ]);
     rows.extend(super::light::lamp_flags());
     rows
@@ -746,40 +730,6 @@ fn audio_flags() -> Vec<Flag<Parsing>> {
             |p: &mut Parsing| {
                 p.args.audio.mic = true;
                 p.args.audio.on = true;
-            },
-        ),
-        Flag::value(
-            &["--echo-db"],
-            "DB",
-            "the echoes' trim",
-            |p: &mut Parsing, v| {
-                p.args.audio.mix.echo_db = Mix::parse(v.flag, v.text)?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--tail-db"],
-            "DB",
-            "the tail's trim",
-            |p: &mut Parsing, v| {
-                p.args.audio.mix.tail_db = Mix::parse(v.flag, v.text)?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--predelay-ms"],
-            "MS",
-            "the tail's pre-delay",
-            |p: &mut Parsing, v| {
-                p.args.audio.mix.predelay_ms = Mix::parse(v.flag, v.text)?;
-                Ok(())
-            },
-        ),
-        Flag::switch(
-            &["--tail-glide"],
-            "the tail's lines glide instead of handing over",
-            |p: &mut Parsing| {
-                p.args.audio.mix.glide = true;
             },
         ),
         Flag::switch(

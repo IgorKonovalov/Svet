@@ -269,18 +269,16 @@ impl RingTracker {
             }
         }
 
-        // Chunks that just finished streaming into level-0 residency inside the ring.
+        // Chunks that streamed into or out of level-0 residency inside the ring.
         let now_chunks = collect_full_chunks(cam_brick, r_bricks, &mut is_full_chunk);
-        for &c in &now_chunks {
-            if !self.resident_chunks.contains(&c) {
-                for lz in -2..=8 {
-                    for ly in -1..=8 {
-                        for lx in -1..=8 {
-                            let b = [c.0[0] * 8 + lx, c.0[1] * 8 + ly, c.0[2] * 8 + lz];
-                            if brick_in_ring(b, cam_brick, r_bricks) {
-                                clear_set.insert(b);
-                                fill_set.insert(b);
-                            }
+        for &c in self.resident_chunks.symmetric_difference(&now_chunks) {
+            for lz in -2..=8 {
+                for ly in -1..=8 {
+                    for lx in -1..=8 {
+                        let b = [c.0[0] * 8 + lx, c.0[1] * 8 + ly, c.0[2] * 8 + lz];
+                        if brick_in_ring(b, cam_brick, r_bricks) {
+                            clear_set.insert(b);
+                            fill_set.insert(b);
                         }
                     }
                 }
@@ -966,5 +964,45 @@ mod tests {
                 "fill brick {b:?} missing from clear_bricks"
             );
         }
+    }
+
+    /// Evicting or demoting a level-0 chunk inside the active ring must queue its bricks in
+    /// `clear_bricks` so orphaned pool slots return to `free_stack` (`Plan 0218 Phase 1`).
+    #[test]
+    fn chunk_eviction_inside_ring_clears_slots() {
+        let mut tracker = RingTracker::default();
+        let _ = tracker.step(
+            RingStep {
+                eye_vox: [32.0, 32.0, 32.0],
+                mode_mask: SV_MODE_GRASS,
+                radius_m: 12.0,
+                voxel_size: 0.1,
+                world_id: 1,
+                boxes: &[],
+                edit_overflow: false,
+            },
+            |_c| true,
+        );
+        let evicted = ChunkCoord([0, 0, 0]);
+        let work = tracker.step(
+            RingStep {
+                eye_vox: [32.0, 32.0, 32.0],
+                mode_mask: SV_MODE_GRASS,
+                radius_m: 12.0,
+                voxel_size: 0.1,
+                world_id: 1,
+                boxes: &[],
+                edit_overflow: false,
+            },
+            |c| c != evicted,
+        );
+        let RingWork::Incremental { clear_bricks, .. } = work else {
+            panic!("expected Incremental work on chunk eviction, got {work:?}");
+        };
+        let cw = (4u32 & 127) | ((4u32 & 127) << 7) | ((4u32 & 31) << 14);
+        assert!(
+            clear_bricks.contains(&cw),
+            "evicted chunk interior brick [4, 4, 4] must be in clear_bricks"
+        );
     }
 }

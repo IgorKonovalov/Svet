@@ -78,7 +78,7 @@ fn svf_is_vine_host(m: u32) -> bool {
 }
 
 fn svf_is_slot(entry: u32) -> bool {
-    return entry != 0u && entry != SUBVOXEL_DIR_EMPTY;
+    return entry != 0u && entry != SUBVOXEL_DIR_EMPTY && (entry - 1u) < sv.pool_info.y;
 }
 
 fn svf_dir_idx(b: vec3<i32>) -> u32 {
@@ -548,12 +548,14 @@ fn svf_eval_vine_cell(
     return 0u;
 }
 
-// Clamps `free_top` to `>= 0` before `subvoxel_clear` pushes newly freed slots.
+// Clamps `free_top` to `0..=i32(SUBVOXEL_FREE_STACK_LEN)` before `subvoxel_clear` pushes
+// newly freed slots (`Plan 0218 Phase 1`).
 @compute @workgroup_size(1, 1, 1)
 fn subvoxel_clamp() {
     let cur = atomicLoad(&sv_buf.free_top);
-    if (cur < 0) {
-        atomicStore(&sv_buf.free_top, 0);
+    let clamped = clamp(cur, 0, i32(SUBVOXEL_FREE_STACK_LEN));
+    if (clamped != cur) {
+        atomicStore(&sv_buf.free_top, clamped);
     }
 }
 
@@ -1040,14 +1042,35 @@ fn subvoxel_fill(
             if (outer_defer) {
                 svf_write_empty(dir_idx);
             } else {
-                let popped = atomicSub(&sv_buf.free_top, 1);
                 var s = 0xFFFFFFFFu;
-                if (popped > 0 && u32(popped - 1) < SUBVOXEL_FREE_STACK_LEN) {
-                    s = sv_buf.free_stack[u32(popped - 1)];
-                } else {
-                    let c = atomicAdd(&sv_buf.alloc_cursor, 1u);
-                    if (c < max_slots) {
-                        s = c;
+                var cur = atomicLoad(&sv_buf.free_top);
+                for (var attempt = 0u; attempt < SUBVOXEL_FREE_STACK_LEN; attempt++) {
+                    if (cur <= 0) {
+                        break;
+                    }
+                    let top = min(cur, i32(SUBVOXEL_FREE_STACK_LEN));
+                    let res = atomicCompareExchangeWeak(&sv_buf.free_top, cur, top - 1);
+                    if (res.exchanged) {
+                        let cand = sv_buf.free_stack[u32(top - 1)];
+                        if (cand < max_slots) {
+                            s = cand;
+                        }
+                        break;
+                    }
+                    cur = res.old_value;
+                }
+                if (s == 0xFFFFFFFFu) {
+                    var cur_c = atomicLoad(&sv_buf.alloc_cursor);
+                    for (var attempt = 0u; attempt < max_slots; attempt++) {
+                        if (cur_c >= max_slots) {
+                            break;
+                        }
+                        let res = atomicCompareExchangeWeak(&sv_buf.alloc_cursor, cur_c, cur_c + 1u);
+                        if (res.exchanged) {
+                            s = cur_c;
+                            break;
+                        }
+                        cur_c = res.old_value;
                     }
                 }
                 if (s < max_slots) {

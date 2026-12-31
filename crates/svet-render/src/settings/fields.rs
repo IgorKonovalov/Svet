@@ -10,8 +10,10 @@ pub use crate::color::{
     ColorLayers, DRIFT_CELL_M, DRIFT_CELL_RANGE_M, DRIFT_OCTAVE_CELL_M, GRAIN_CELLS_RANGE,
     MaterialColor,
 };
+#[cfg(feature = "test-support")]
+pub use crate::frame::LightHooks;
 pub use crate::frame::{
-    EntitySunShadow, LightHooks, Lighting, LodSettings, LookSettings, MAX_BLOOM_LEVELS, NormalMode,
+    EntitySunShadow, Lighting, LodSettings, LookSettings, MAX_BLOOM_LEVELS, NormalMode,
     RenderScale, SHADOW_ABSORB, SHADOW_AS_BRICK, SHADOW_SIGMA_SHIFT, SMOOTH_NORMAL, ToneMap,
     ViewMode, WaterReflection, shadow_absorb,
 };

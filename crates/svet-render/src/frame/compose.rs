@@ -69,6 +69,9 @@ pub(crate) const LIQUID_WAVES_WGSL: &str = include_str!("../shaders/liquid_waves
 pub(crate) const LIQUID_OPTICS_WGSL: &str = include_str!("../shaders/liquid_optics.wgsl");
 pub(crate) const LIQUID_WGSL: &str = include_str!("../shaders/liquid.wgsl");
 pub(crate) const WATER_WAVE_WGSL: &str = include_str!("../shaders/water_wave.wgsl");
+pub(crate) const WATER_BATHY_WGSL: &str = include_str!("../shaders/water_bathy.wgsl");
+pub(crate) const FALL_MAP_TRACE_WGSL: &str = include_str!("../shaders/fall_map_trace.wgsl");
+pub(crate) const PROBE_TRACE_WGSL: &str = include_str!("../shaders/probe_trace.wgsl");
 pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
 pub(crate) const SUN_TERM_WGSL: &str = include_str!("../shaders/sun_term.wgsl");
 pub(crate) const EMISSIVE_WGSL: &str = include_str!("../shaders/emissive.wgsl");
@@ -167,12 +170,8 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_SKY_RAY_ALWAYS", LIGHTING_HOOK_SKY_RAY_ALWAYS),
     ("LIGHTING_HOOK_NO_CLAMP", LIGHTING_HOOK_NO_CLAMP),
     ("LIGHTING_HOOK_SKY_RAYS_OFF", LIGHTING_HOOK_SKY_RAYS_OFF),
-    ("LIGHTING_HOOK_SKY_END_IS_SKY", LIGHTING_HOOK_SKY_END_IS_SKY),
     ("LIGHTING_HOOK_KEY_NO_JITTER", LIGHTING_HOOK_KEY_NO_JITTER),
-    ("LIGHTING_HOOK_COLUMN_PRIOR", LIGHTING_HOOK_COLUMN_PRIOR),
     ("LIGHTING_HOOK_NO_FADE", LIGHTING_HOOK_NO_FADE),
-    ("LIGHTING_HOOK_POOL", LIGHTING_HOOK_POOL),
-    ("LIGHTING_HOOK_SEED_STALE_F", LIGHTING_HOOK_SEED_STALE_F),
     ("SKY_HISTORY", SKY_HISTORY),
     // The list of lights (`frame/lights.rs`).
     ("MAX_LIGHTS", MAX_LIGHTS as u32),
@@ -375,17 +374,25 @@ pub(crate) fn device_has_f16(device: &wgpu::Device) -> bool {
     device.features().contains(wgpu::Features::SHADER_F16)
 }
 
-/// [`PRELUDE`] as WGSL, prefixed with [`hf_header`] only when `hf_mode` is `Some(shader_f16)`.
-fn prelude_with_hf(hf_mode: Option<bool>) -> String {
+/// [`PRELUDE`] as WGSL, prefixed with [`hf_header`] only when `hf_mode` is `Some(shader_f16)`,
+/// and `const ENABLE_LIGHT_HOOKS: bool` set from `enable_hooks` so non-`test-support` builds
+/// constant-fold every `light_hook` / `light2_hook` check to `false` (Plan 0220 Phase 3).
+pub(crate) fn prelude_with_hf_and_hooks(hf_mode: Option<bool>, enable_hooks: bool) -> String {
     let mut s = match hf_mode {
         Some(shader_f16) => String::from(hf_header(shader_f16)),
         None => String::new(),
     };
     s.push_str("// The constants Rust defines (frame/compose.rs).\n");
+    let _ = writeln!(s, "const ENABLE_LIGHT_HOOKS: bool = {enable_hooks};");
     for (name, value) in PRELUDE {
         let _ = writeln!(s, "const {name}: u32 = {value}u;");
     }
     s
+}
+
+/// [`PRELUDE`] as WGSL, prefixed with [`hf_header`] only when `hf_mode` is `Some(shader_f16)`.
+fn prelude_with_hf(hf_mode: Option<bool>) -> String {
+    prelude_with_hf_and_hooks(hf_mode, cfg!(feature = "test-support"))
 }
 
 /// [`PRELUDE`] as WGSL with no `hf` header.
@@ -461,6 +468,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         "water_wave.wgsl",
         include_str!("../shaders/water_wave.wgsl"),
     ),
+    (
+        "water_bathy.wgsl",
+        include_str!("../shaders/water_bathy.wgsl"),
+    ),
     ("light.wgsl", include_str!("../shaders/light.wgsl")),
     ("emissive.wgsl", include_str!("../shaders/emissive.wgsl")),
     ("edits.wgsl", include_str!("../shaders/edits.wgsl")),
@@ -484,6 +495,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     (
         "probe_update.wgsl",
         include_str!("../shaders/probe_update.wgsl"),
+    ),
+    (
+        "probe_trace.wgsl",
+        include_str!("../shaders/probe_trace.wgsl"),
     ),
     ("sky_light.wgsl", include_str!("../shaders/sky_light.wgsl")),
     ("shade.wgsl", include_str!("../shaders/shade.wgsl")),
@@ -543,6 +558,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ("cloud_bsm.wgsl", include_str!("../shaders/cloud_bsm.wgsl")),
     ("weather.wgsl", include_str!("../shaders/weather.wgsl")),
     ("fall_map.wgsl", include_str!("../shaders/fall_map.wgsl")),
+    (
+        "fall_map_trace.wgsl",
+        include_str!("../shaders/fall_map_trace.wgsl"),
+    ),
     ("lightning.wgsl", include_str!("../shaders/lightning.wgsl")),
     ("precip.wgsl", include_str!("../shaders/precip.wgsl")),
     (

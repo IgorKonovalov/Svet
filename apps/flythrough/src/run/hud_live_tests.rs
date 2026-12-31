@@ -28,7 +28,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("build.light_samples", "the mirror's default"),
     ("build.light_chunk_cap", "the mirror's default"),
     ("build.light_sync_samples", "the mirror's default"),
-    ("mark_colors", "the library's colours"),
 ];
 
 /// The rows a flag sets that the HUD and the banner do not name, and why. None is a key's or

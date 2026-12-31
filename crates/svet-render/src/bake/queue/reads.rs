@@ -175,6 +175,27 @@ impl QueueRead<'_> {
         held || self.inbox.has_box()
     }
 
+    /// Blocks currently below their band's target sample count (`BakeQueue::lesser`).
+    pub fn to_refine(&self) -> u64 {
+        match self.src {
+            Source::Live { queue, store } => store
+                .blocks
+                .keys()
+                .filter(|&&c| queue.lesser(store, c))
+                .count() as u64,
+            Source::Books(b) => b.lesser.len() as u64,
+        }
+    }
+
+    /// Whether the candidate pool is non-empty and every remaining candidate is blocked on a
+    /// chunk neither pending upload nor mirrored full (outside the residency sphere).
+    pub fn pool_border_blocked(&self) -> bool {
+        match self.src {
+            Source::Live { queue, .. } => queue.pool_border_blocked,
+            Source::Books(b) => b.pool_border_blocked,
+        }
+    }
+
     /// No edit box, dig brick or ring-3 chunk waits, and no dig job runs.
     pub fn digs_settled(&self) -> bool {
         let quiet = match self.src {

@@ -6,14 +6,15 @@ mod thumb;
 
 pub use thumb::{THUMB_BYTES, THUMB_HEIGHT, THUMB_RING_SLOTS, THUMB_WIDTH, ThumbnailTap};
 
-/// Bytes of `buffer` in `offset..offset + size` (both multiples of 4).
-pub fn read_buffer(
+/// Bytes of `buffer` in `offset..offset + size` (both multiples of 4), or `None` when
+/// `device.poll` or buffer mapping fails (such as after device loss).
+pub fn try_read_buffer(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     buffer: &wgpu::Buffer,
     offset: u64,
     size: u64,
-) -> Vec<u8> {
+) -> Option<Vec<u8>> {
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("readback"),
         size,
@@ -23,7 +24,29 @@ pub fn read_buffer(
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     enc.copy_buffer_to_buffer(buffer, offset, &staging, 0, size);
     queue.submit([enc.finish()]);
-    map_and_copy(device, &staging, |bytes| bytes.to_vec())
+    try_map_and_copy(device, &staging, |bytes| bytes.to_vec())
+}
+
+/// Bytes of `buffer` in `offset..offset + size` (both multiples of 4); returns zero-filled
+/// bytes of length `size` when mapping fails on a lost device.
+pub fn read_buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    offset: u64,
+    size: u64,
+) -> Vec<u8> {
+    try_read_buffer(device, queue, buffer, offset, size).unwrap_or_else(|| vec![0; size as usize])
+}
+
+/// The pixels of an `rgba8unorm` texture, tightly packed, rows top to bottom, or `None` when
+/// `device.poll` or buffer mapping fails.
+pub fn try_read_rgba8(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+) -> Option<Vec<u8>> {
+    try_read_texels_mip(device, queue, texture, 4, 0)
 }
 
 /// The pixels of an `rgba8unorm` texture, tightly packed, rows top to bottom.
@@ -42,7 +65,8 @@ fn read_texels(
     read_texels_mip(device, queue, texture, texel, 0)
 }
 
-/// [`read_texels`] of mip `mip`.
+/// [`read_texels`] of mip `mip`, returning zero-filled bytes when mapping fails on a lost
+/// device.
 fn read_texels_mip(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -50,6 +74,22 @@ fn read_texels_mip(
     texel: u32,
     mip: u32,
 ) -> Vec<u8> {
+    let (w, h) = (
+        (texture.width() >> mip).max(1),
+        (texture.height() >> mip).max(1),
+    );
+    let layers = texture.depth_or_array_layers();
+    let expected = (u64::from(w) * u64::from(h) * u64::from(layers) * u64::from(texel)) as usize;
+    try_read_texels_mip(device, queue, texture, texel, mip).unwrap_or_else(|| vec![0; expected])
+}
+
+fn try_read_texels_mip(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    texel: u32,
+    mip: u32,
+) -> Option<Vec<u8>> {
     let (w, h) = (
         (texture.width() >> mip).max(1),
         (texture.height() >> mip).max(1),
@@ -85,7 +125,7 @@ fn read_texels_mip(
         },
     );
     queue.submit([enc.finish()]);
-    map_and_copy(device, &staging, |bytes| {
+    try_map_and_copy(device, &staging, |bytes| {
         bytes
             .chunks(padded as usize)
             .flat_map(|r| &r[..row as usize])
@@ -97,7 +137,7 @@ fn read_texels_mip(
 /// The texels of an `r32sint` texture, rows top to bottom.
 pub fn read_r32i(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<i32> {
     read_texels(device, queue, texture, 4)
-        .chunks(4)
+        .chunks_exact(4)
         .map(|p| i32::from_le_bytes([p[0], p[1], p[2], p[3]]))
         .collect()
 }
@@ -134,7 +174,7 @@ pub fn read_rgba16u(
     texture: &wgpu::Texture,
 ) -> Vec<[u16; 4]> {
     read_texels(device, queue, texture, 8)
-        .chunks(8)
+        .chunks_exact(8)
         .map(|p| [0, 1, 2, 3].map(|k| u16::from_le_bytes([p[2 * k], p[2 * k + 1]])))
         .collect()
 }
@@ -146,7 +186,7 @@ pub fn read_rgba16f(
     texture: &wgpu::Texture,
 ) -> Vec<[f32; 4]> {
     read_texels(device, queue, texture, 8)
-        .chunks(8)
+        .chunks_exact(8)
         .map(|p| [0, 1, 2, 3].map(|k| f16_to_f32(u16::from_le_bytes([p[2 * k], p[2 * k + 1]]))))
         .collect()
 }
@@ -177,14 +217,24 @@ pub(crate) fn f16_to_f32(h: u16) -> f32 {
     }
 }
 
-fn map_and_copy<T>(device: &wgpu::Device, staging: &wgpu::Buffer, f: impl FnOnce(&[u8]) -> T) -> T {
-    staging.map_async(wgpu::MapMode::Read, .., |r| {
-        r.expect("readback buffer maps");
+fn try_map_and_copy<T>(
+    device: &wgpu::Device,
+    staging: &wgpu::Buffer,
+    f: impl FnOnce(&[u8]) -> T,
+) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    staging.map_async(wgpu::MapMode::Read, .., move |r| {
+        let _ = tx.send(r.is_ok());
     });
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("device poll for readback");
-    let out = f(&staging.get_mapped_range(..).expect("mapped range"));
+    if device.poll(wgpu::PollType::wait_indefinitely()).is_err() {
+        return None;
+    }
+    // Wait for `tx`: when a sibling thread's `device.poll` drained this callback onto its
+    // `UserClosures` stack, `recv` waits for that closure to finish or drop `tx` on device loss.
+    if !rx.recv().unwrap_or(false) {
+        return None;
+    }
+    let out = staging.get_mapped_range(..).ok().map(|b| f(&b));
     staging.unmap();
     out
 }
